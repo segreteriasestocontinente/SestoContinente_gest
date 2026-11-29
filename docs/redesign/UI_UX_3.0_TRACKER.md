@@ -204,3 +204,11 @@ F6 e4fdb7f GO. 34f5d19 CI 45967282072 verde, QA 45967282666 fallita esclusivamen
 
 ## F7 — chiusura tecnica locale (27/11/2026)
 SHA applicativo collaudato `31a626c5bdec182a556d8261e3921d68a7905f59`; checkout PR `af61e644859d7db7086271e0ccac68515f5c019a`, identico albero `4c22eb83d9722d201b5cf097f46ccf1807638e14`. Entrambi i gate completati: 292 statici, 70 browser ordinari, 182 autenticati, 8 skip configurati, 72 logout, 280 controlli senza anomalie. Artifact 15185395952 con 80 PNG e manifest verificato. Ultimi filtri 320px corretti, zero smallActions. Confronto 16 riferimenti documentato nei cicli precedenti, controllate le schermate aggiornate dei filtri/form. Vedi F7_CLOSURE_REPORT.md per limitazioni e rilascio. Nessun deploy, nessun merge, nessuna modifica DB produzione. GO tecnico locale non è accettazione utente né certificazione WCAG.
+
+## Consolidamento adesioni e informativa — 29/11/2026
+
+| File | URL | Perimetro | Esito |
+|---|---|---|---|
+| `app/gestionale/adesioni-da-gestire/page.tsx` | `/gestionale/adesioni-da-gestire` | staff; adesioni manuali e tesseramenti mancanti | NV/NV/NV/NV |
+| `app/gestionale/amministrazione-dati/statuto-privacy/page.tsx` | `/gestionale/amministrazione-dati/statuto-privacy` | solo amministratore; pubblicazione versionata | NV/NV/NV/NV |
+| `app/informativa-privacy/page.tsx` | `/informativa-privacy` | pubblico; sola lettura informativa versionata | NV/NV/NV/NV |

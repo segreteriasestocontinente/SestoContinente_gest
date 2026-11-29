@@ -90,6 +90,22 @@ try{
  await s.goto(origin+legalPath);check(new URL(s.url()).pathname!==legalPath,'Segreteria non può modificare informativa');
  await s.goto(origin+'/gestionale/richieste');await s.getByRole('heading',{name:/Adesioni da perfezionare/}).waitFor();
  check(await s.getByRole('table',{name:'Adesioni da perfezionare'}).getByText('QA socio Collaudo',{exact:true}).count()===1,'Adesione manuale visibile nella coda domande');
+ // Riproduzione Sarah: anagrafica manuale, nessuna domanda online, adesione in stagione attiva senza tessera.
+ const activeSeason=(await ok(db.from('stagioni').select('id').eq('attiva',true).maybeSingle()))?.id;
+ const qaActive=activeSeason??(await ok(db.from('stagioni').insert({nome:'QA attiva '+run,dal:date(-30),al:date(120),attiva:true}).select('id').single())).id;
+ const manual=await person(null,'QA manuale '+run);
+ const manualAdhesion=(await ok(db.from('adesioni').insert({persona_id:manual.id,stagione_id:qaActive,stato:'da_perfezionare'}).select('id').single())).id;
+ await s.goto(origin+'/gestionale/richieste?q='+encodeURIComponent('QA manuale '+run));
+ const manualRow=s.getByRole('table',{name:'Adesioni da perfezionare'}).getByRole('row').filter({hasText:manual.label});
+ check(await manualRow.count()===1,'Caso manuale: nominativo visibile senza domanda online');
+ await s.goto(origin+'/organi-sociali');
+ check(await s.getByRole('table',{name:'Adesioni da perfezionare'}).getByText(manual.label+' Collaudo',{exact:true}).count()===1,'Caso manuale: visibile in Organi sociali');
+ await s.goto(origin+'/gestionale/moduli/tesseramenti?persona='+manual.id);
+ const missing=s.getByRole('table',{name:'Tesseramenti da registrare'}).getByRole('row').filter({hasText:manual.label});
+ await missing.getByRole('link',{name:'Registra tesseramento'}).click();
+ const cardEditor=s.getByRole('dialog',{name:'Registra tesseramento',exact:true});await cardEditor.waitFor();
+ check(await cardEditor.locator('select[name=adesione_id]').inputValue()===manualAdhesion,'Tesseramento mancante: adesione preselezionata');
+ await cardEditor.getByRole('button',{name:'Chiudi pannello'}).click();await cardEditor.waitFor({state:'hidden'});
  async function waitProvince(page,field,expected){
   await page.waitForFunction(([name,value])=>document.querySelector('input[name="'+name+'"]')?.value===value,[field,expected],{timeout:15000});
  }
@@ -187,14 +203,14 @@ try{
  const verbale=randomUUID();
  await ok(db.from('cda_verbali').insert({id:verbale,data_consiglio:date(0),oggetto:'QA delibera',tipo:'Approvazione Adesioni Soci',stato:'approvato',percorso_docx:verbale+'/bozza.docx',percorso_pdf:verbale+'/delibera.pdf',approvato_il:new Date().toISOString(),creato_da:staff.id}));
  // Il verbale è una fixture sintetica; l'attivazione avviene dal vero modulo di segreteria.
- await s.reload();
+ await s.goto(origin+'/gestionale/moduli/adesioni?edit='+adhesion+'&persona='+student.id);
  await adhesionDialog.locator('select[name=stato]').selectOption('attiva');
  const minutesField=adhesionDialog.locator('[name=verbale_cda_id]');
  const minutesType=await minutesField.evaluate(el=>el.tagName);
  if(minutesType==='SELECT')await minutesField.selectOption(verbale);
  else {const wrapper=minutesField.locator('xpath=..');await wrapper.locator('button').first().click();await wrapper.getByRole('option').first().click();}
  await adhesionDialog.getByRole('button',{name:'Salva modifiche',exact:true}).click();
- await s.waitForURL(u=>u.pathname==='/gestionale/soci/'+student.id&&u.searchParams.get('msg')==='elemento_salvato');
+ await s.waitForURL(u=>u.pathname==='/gestionale/soci/'+student.id&&u.searchParams.get('msg')==='elemento_salvato',{timeout:15000});
  const activated=await ok(db.from('adesioni').select('stato,verbale_cda_id').eq('id',adhesion).single());
  check(activated.stato==='attiva'&&activated.verbale_cda_id===verbale,'Segreteria attiva adesione dal modulo con delibera approvata');
  await ok(db.from('tesseramenti').insert({adesione_id:adhesion,ente:'QA',stato:'attiva',scade_il:date(100)}));
