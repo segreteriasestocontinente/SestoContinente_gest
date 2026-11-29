@@ -49,14 +49,15 @@ test('QA nuova registrazione effettiva confinata a localhost con documenti versi
  assert.match(workflow,/SC_STRUCTURAL_RPC_RELEASE: 'false'/);
 });
 
-test('Adesioni: errore esplicito prima della scrittura e conservazione della delibera',()=>{
- const action=read('app/module-actions.ts'),editor=read('app/gestionale/moduli/[modulo]/page.tsx'),qa=read('scripts/member-patch-e2e.mjs');
- assert.match(action,/activation&&!changes.verbale_cda_id/);
- assert.match(action,/previous.data.stato!=='attiva'/);
- assert.match(action,/field:'verbale_cda_id',error:'Per attivare l’adesione/);
- assert.match(action,/error.message.includes\('Attivazione senza delibera'\)/);
- assert.match(editor,/Per passare ad Attiva occorre una delibera CdA approvata/);
- assert.match(qa,/Segreteria attiva adesione dal modulo con delibera approvata/);
+test('Adesioni: attivazione diretta staff, verbale facoltativo, storico e tessera preservati',()=>{
+ const action=read('app/module-actions.ts'),editor=read('app/gestionale/moduli/[modulo]/page.tsx'),qa=read('scripts/member-patch-e2e.mjs'),sql=read('supabase/migrations/20261129171500_attivazione_adesioni_staff.sql');
+ assert.match(action,/await requireStaff\(\)/);
+ assert.match(action,/previous.data.verbale_cda_id/);
+ assert.doesNotMatch(action,/activation&&!changes.verbale_cda_id/);
+ assert.match(editor,/delibera CdA è facoltativo/);
+ assert.match(qa,/Segreteria attiva adesione dal modulo senza delibera/);
+ assert.match(sql,/public.is_staff\(\)/);
+ assert.match(sql,/Delibera non valida/);
 });
 
 test('Adesioni manuali e tesseramenti mancanti: elenco derivato da adesioni reali',()=>{

@@ -40,7 +40,14 @@ async function main(){
   assert.equal(await scalar(ss,"select count(*)::int from public.iscrizioni_corsi where edizione_id=$1 and stato='iscritto'",[edition]),2);
   await assert.rejects(ss.query(enroll,[edition,dir]),{code:'P3421'});
   await assert.rejects(ss.query(enroll,[edition,b]),{code:'23505'});
-  // Delibera sintetica approvata nel database effimero: non disabilitare i vincoli.
+  // L'attivazione diretta resta riservata allo staff, anche attraverso il database.
+  assert.equal((await sa.query("update public.adesioni set stato='attiva' where id=$1",[adhesionA])).rowCount,0);
+  await ss.query("update public.adesioni set stato='attiva' where id=$1",[adhesionA]);
+  assert.equal(await scalar(ss,"select stato from public.adesioni where id=$1",[adhesionA]),'attiva');
+  assert.equal(await scalar(ss,"select verbale_cda_id from public.adesioni where id=$1",[adhesionA]),null);
+  await assert.rejects(ss.query("update public.iscrizioni_corsi set stato='iscritto' where id=$1",[request]),{code:'P3413'});
+  console.log('OK attivazione staff senza delibera, socio non autorizzato, tessera ancora obbligatoria');
+  // Il collegamento facoltativo a una delibera valida rimane possibile.
   const verbale=randomUUID();
   await root.query("insert into public.cda_verbali(id,data_consiglio,oggetto,tipo,stato,percorso_docx,percorso_pdf,approvato_il,creato_da) values($1,current_date,'Delibera QA','Approvazione Adesioni Soci','approvato',$2,$3,now(),$4)",[verbale,verbale+'/bozza.docx',verbale+'/delibera.pdf',users[4]]);
   await root.query("update public.adesioni set stato='attiva',verbale_cda_id=$2 where id=$1",[adhesionA,verbale]);

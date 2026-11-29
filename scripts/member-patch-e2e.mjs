@@ -200,21 +200,11 @@ try{
  const adhesionDialog=s.getByRole('dialog',{name:/Modifica adesione/i});
  await adhesionDialog.locator('select[name=stato]').selectOption('attiva');
  await adhesionDialog.getByRole('button',{name:'Salva modifiche',exact:true}).click();
- await adhesionDialog.getByText(/Per attivare l’adesione seleziona una delibera CdA approvata/).waitFor();
- check((await ok(db.from('adesioni').select('stato').eq('id',adhesion).single())).stato==='da_perfezionare','Attivazione senza delibera bloccata con errore esplicito');
- const verbale=randomUUID();
- await ok(db.from('cda_verbali').insert({id:verbale,data_consiglio:date(0),oggetto:'QA delibera',tipo:'Approvazione Adesioni Soci',stato:'approvato',percorso_docx:verbale+'/bozza.docx',percorso_pdf:verbale+'/delibera.pdf',approvato_il:new Date().toISOString(),creato_da:staff.id}));
- // Il verbale è una fixture sintetica; l'attivazione avviene dal vero modulo di segreteria.
- await s.goto(origin+'/gestionale/moduli/adesioni?edit='+adhesion+'&persona='+student.id);
- await adhesionDialog.locator('select[name=stato]').selectOption('attiva');
- const minutesField=adhesionDialog.locator('[name=verbale_cda_id]');
- const minutesType=await minutesField.evaluate(el=>el.tagName);
- if(minutesType==='SELECT')await minutesField.selectOption(verbale);
- else {const wrapper=minutesField.locator('xpath=..');await wrapper.locator('button').first().click();await wrapper.getByRole('option').first().click();}
- await adhesionDialog.getByRole('button',{name:'Salva modifiche',exact:true}).click();
  await s.waitForURL(u=>u.pathname==='/gestionale/soci/'+student.id&&u.searchParams.get('msg')==='elemento_salvato',{timeout:15000});
  const activated=await ok(db.from('adesioni').select('stato,verbale_cda_id').eq('id',adhesion).single());
- check(activated.stato==='attiva'&&activated.verbale_cda_id===verbale,'Segreteria attiva adesione dal modulo con delibera approvata');
+ check(activated.stato==='attiva'&&activated.verbale_cda_id===null,'Segreteria attiva adesione dal modulo senza delibera');
+ await s.getByRole('link',{name:'Registra tesseramento',exact:true}).waitFor();
+ check(true,'Scheda adesioni: accesso diretto al tesseramento dopo attivazione');
  await s.goto(origin+'/gestionale/moduli/tesseramenti?nuovo=1&persona='+student.id+'&adesione='+adhesion);
  const studentCard=s.getByRole('dialog',{name:'Registra tesseramento',exact:true});await studentCard.waitFor();
  check(await studentCard.locator('select[name=adesione_id]').inputValue()===adhesion,'Segreteria: tessera collegata alla corretta adesione');

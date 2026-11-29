@@ -150,12 +150,11 @@ export async function saveModuleRecord(form:FormData) {
   if(!qualified?.length)return {error:"Operazione non consentita: controlla duplicati, date e collegamenti."};
  }
  if(key==='adesioni'){
-  // Non inventare delibere e non bloccare modifiche non correlate di adesioni storiche già attive.
+  // Attivazione amministrativa diretta; un eventuale verbale rimane un riferimento storico.
   const previous=id?await supabase.from('adesioni').select('stato,verbale_cda_id').eq('id',id).maybeSingle():null;
   if(id&&(previous?.error||!previous?.data))return {error:'Adesione non disponibile. Riapri la scheda.'};
-  const activation=changes.stato==='attiva'&&(!previous?.data||previous.data.stato!=='attiva'||(changes.verbale_cda_id??null)!==previous.data.verbale_cda_id);
-  if(activation&&!changes.verbale_cda_id)return {field:'verbale_cda_id',error:'Per attivare l’adesione seleziona una delibera CdA approvata di ammissione soci. Se manca, gestiscila in Organi sociali.',href:'/organi-sociali'};
-  if(changes.verbale_cda_id){
+  if(previous?.data?.verbale_cda_id&&!changes.verbale_cda_id)changes.verbale_cda_id=previous.data.verbale_cda_id;
+  if(changes.verbale_cda_id&&changes.verbale_cda_id!==previous?.data?.verbale_cda_id){
    const {data:verbale,error:verbaleError}=await supabase.from('cda_verbali').select('id').eq('id',String(changes.verbale_cda_id)).eq('stato','approvato').in('tipo',['Approvazione Adesioni Soci','Misto']).maybeSingle();
    if(verbaleError||!verbale)return {field:'verbale_cda_id',error:'La delibera selezionata non è disponibile o non è approvata per l’ammissione soci.',href:'/organi-sociali'};
   }
@@ -212,7 +211,8 @@ export async function saveModuleRecord(form:FormData) {
  else query=supabase.from(module.table).insert(changes).select('id').single();
  const {error}=await query;
  if(error) {
-  if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Attivazione senza delibera'))return {field:'verbale_cda_id',error:'Attivazione non eseguita: occorre una delibera CdA approvata di ammissione soci.',href:'/organi-sociali'};
+  if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Attivazione senza delibera'))return {error:'La nuova procedura di attivazione non è ancora disponibile. Contatta l’amministratore.'};
+  if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Delibera non valida'))return {field:'verbale_cda_id',error:'La delibera facoltativa selezionata non è approvata per l’ammissione soci.'};
   if(key==='adesioni'&&error.code==='23505')return {field:'stagione_id',error:'Esiste già un’adesione per questa persona e stagione.'};
   if(key==='revisioni'&&error.code==='P3504')return {field:'data_intervento',error:'La correzione cambierebbe una scadenza di origine incerta. Verifica le date nello storico.'};
   if(key==='revisioni'&&error.code==='PGRST116')return {error:'La revisione è cambiata. Riapri la scheda prima di riprovare.'};
