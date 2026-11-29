@@ -1,3 +1,4 @@
+import CodaAdesioni from '@/components/CodaAdesioni';
 import {DataTable,FilterBar,SearchBar,Pagination} from '@/components/ui/DataTable';
 import {PageHeader,StatusBadge,Alert} from '@/components/ui/Primitives';
 import {pageNumber,listHref,singleSearchParams} from '@/lib/module-ui';
@@ -35,6 +36,7 @@ export default async function Requests({searchParams}:{searchParams:Promise<{fil
  const href=(p:number,f=filtro)=>listHref({q,filtro:f,dal,al,ordine,p:String(p)});
  return <><PageHeader eyebrow="Segreteria" title="Domande di adesione" area="secretariat" icon="clipboard" marine description="Esamina le pratiche ricevute, le integrazioni e gli esiti."/>
  <SecretariatNav active="/gestionale/richieste"/>
+ <CodaAdesioni supabase={supabase} tipo="adesioni" q={q}/>
  {msg&&<Alert tone={msg==='eliminato'?'success':'info'} announce>{Object.hasOwn(messages,msg)?messages[msg]:queryMessage(msg)}</Alert>}
  <nav className="sc-secretariat-tabs" aria-label="Stato della domanda">{filters.map((item,i)=><Link key={item.key} aria-current={filtro===item.key?'page':undefined} href={href(1,item.key)}>{item.label} ({exactCount(totals[i])})</Link>)}</nav>
  <FilterBar><SearchBar query={q} placeholder="Cerca nominativo o riferimento" resetHref="/gestionale/richieste">{filtro&&<input type="hidden" name="filtro" value={filtro}/>}<label>Invio dal<input type="date" name="dal" defaultValue={dal}/></label><label>Invio al<input type="date" name="al" defaultValue={al}/></label><label>Ordina per<select name="ordine" defaultValue={ordine}><option value="nome">Cognome A–Z</option><option value="nome_desc">Cognome Z–A</option><option value="recenti">Invio più recente</option><option value="meno_recenti">Invio meno recente</option></select></label></SearchBar></FilterBar>

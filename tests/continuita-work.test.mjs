@@ -24,8 +24,8 @@ test('Panoramica socio: brevetti verificati distinti dalle richieste pendenti',(
 
 test('Regressioni Work: doppio clic, reset solo dopo successo e data italiana',()=>{
  const drawer=read('components/ui/Drawer.tsx'),edit=read('components/EditForm.tsx'),profile=read('app/area-personale/profilo/page.tsx'),action=read('app/area-personale/profilo/actions.ts');
- assert.match(drawer,/onPointerDown=.*openedAt.current>500/);
- assert.match(drawer,/if\(deliberate&&e.target===e.currentTarget\)close\(\)/);
+ assert.match(drawer,/e.detail>0&&performance.now\(\)-openedAt.current<500/);
+ assert.doesNotMatch(drawer,/backdropPress/);
  assert.match(edit,/if\(resetOnSuccess\)\{form.reset\(\);requestId.current=null;\}/);
  assert.match(profile,/resetOnSuccess=\{!record\}/);
  assert.match(profile,/name="ottenuto_il" max=\{todayRome\(\)\}/);
@@ -51,4 +51,11 @@ test('Adesioni: errore esplicito prima della scrittura e conservazione della del
  assert.match(action,/error.message.includes\('Attivazione senza delibera'\)/);
  assert.match(editor,/Per passare ad Attiva occorre una delibera CdA approvata/);
  assert.match(qa,/Segreteria attiva adesione dal modulo con delibera approvata/);
+});
+
+test('Adesioni manuali e tesseramenti mancanti: elenco derivato da adesioni reali',()=>{
+ const queue=read('components/CodaAdesioni.tsx');
+ assert.match(queue,/from\('adesioni'\)/);assert.match(queue,/row.tesseramenti.length===0/);
+ for(const p of ['app/gestionale/richieste/page.tsx','app/organi-sociali/page.tsx','app/gestionale/moduli/[modulo]/page.tsx'])assert.match(read(p),/<CodaAdesioni/);
+ assert.match(read('app/gestionale/moduli/[modulo]/page.tsx'),/f.name==='adesione_id'&&references.adesioni\?\.some/);
 });

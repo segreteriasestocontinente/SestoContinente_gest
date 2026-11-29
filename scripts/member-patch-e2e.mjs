@@ -85,7 +85,7 @@ try{
  await identityDialog.locator('input[name=stato_residenza]').fill('Italia');
  await identityDialog.locator('input[name=comune]').fill('Bologna');
  await waitProvince(ad,'provincia_residenza','BO');check(true,'Amministratore: provincia di residenza automatica');
- await identityDialog.getByRole('button',{name:'Chiudi pannello'}).click();
+ await ad.waitForTimeout(550);await identityDialog.getByRole('button',{name:'Chiudi pannello'}).click();
  await ad.getByRole('button',{name:'Esci senza salvare'}).click();
  await identityDialog.waitFor({state:'hidden'});
  check((await ok(db.from('persone').select('provincia_nascita,provincia_residenza').eq('id',student.id).single())).provincia_nascita===null,'Prova provincia non modifica anagrafica senza salvataggio');
@@ -148,7 +148,7 @@ try{
  const courseCard=p.locator('article').filter({has:p.getByRole('heading',{name:editionName,exact:true})});await courseCard.waitFor();
  await courseCard.getByRole('button',{name:'Richiedi iscrizione',exact:true}).dblclick();
  const courseDialog=p.getByRole('dialog',{name:'Richiedi iscrizione · '+editionName});
- await courseDialog.waitFor();check(true,'Doppio clic mantiene aperta edizione scelta');
+ await courseDialog.waitFor();await p.waitForTimeout(600);check(await courseDialog.isVisible(),'Doppio clic mantiene aperta edizione scelta');
  await courseDialog.getByRole('button',{name:'Chiudi pannello'}).click();await courseDialog.waitFor({state:'hidden'});
  await courseCard.getByRole('button',{name:'Richiedi iscrizione',exact:true}).click();await courseDialog.waitFor();
  check(await courseDialog.locator('[name^=emergenza_]').count()===0,'Richiesta senza contatto emergenza');
