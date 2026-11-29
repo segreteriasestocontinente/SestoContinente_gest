@@ -107,7 +107,9 @@ jobs:
           supabase status --output env > "$status"
           work=$(mktemp -d "$RUNNER_TEMP/sesto-qa.XXXXXX")
           chmod 700 "$work"
-          python3 scripts/qa-local-status.py "$status" "$work"
+          # Il parser richiede il flag TEST come guardia aggiuntiva. Limitato a questo comando:
+          # l'app Next.js continua a usare SESTO_TEST_MODE=false per il collaudo privacy reale.
+          SESTO_TEST_MODE=true python3 scripts/qa-local-status.py "$status" "$work"
       - name: PostgreSQL e RLS
         run: MEMBER_QA_DATABASE_URL="$QA_DB_URL" node scripts/test-area-personale-iscrizioni-brevetti.cjs
       - name: Build Next.js con endpoint locale
