@@ -39,7 +39,8 @@ async function cert(person,offset,esito){
 async function session(a){const c=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false}});await ok(c.auth.signInWithPassword({email:a.email,password}));return c;}
 const admin=await account('qa-admin','amministratore'), secretary=await account('qa-secretary','segreteria'), a=await account('qa-owner','socio'),b=await account('qa-other','socio');
 const seasons=await ok(db.from('stagioni').select('id').eq('attiva',true));assert.equal(seasons.length,1);const season=seasons[0].id;
-const owner=await person('QA Valido',a,season), missing=await person('QA Mancante',b,season), due=await person('QA Scadenza',a,season), expired=await person('QA Scaduto',a,season), pending=await person('QA Verifica',a,season), noAccount=await person('QA Senza account',null,season), historical=await person('QA Storico',null,null);
+const dueAccount=await account('qa-due','socio'),expiredAccount=await account('qa-expired','socio'),pendingAccount=await account('qa-pending','socio');
+const owner=await person('QA Valido',a,season), missing=await person('QA Mancante',b,season), due=await person('QA Scadenza',dueAccount,season), expired=await person('QA Scaduto',expiredAccount,season), pending=await person('QA Verifica',pendingAccount,season), noAccount=await person('QA Senza account',null,season), historical=await person('QA Storico',null,null);
 const validCert=await cert(owner,90,'valido'), dueCert=await cert(due,30,'valido'), expiredCert=await cert(expired,-1,'valido'), pendingCert=await cert(pending,15,'in_attesa');
 const ca=await session(a),cb=await session(b),cs=await session(secretary);
 check((await ok(ca.from('stato_certificati').select('id').eq('id',validCert.id))).length===1,'RLS titolare legge proprio certificato');
