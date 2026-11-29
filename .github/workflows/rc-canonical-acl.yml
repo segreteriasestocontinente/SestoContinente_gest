@@ -106,15 +106,14 @@ jobs:
           supabase migration up --local
           after=$(psql "$QA_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "$acl_query")
           test "$before" = "$after"
+          mv supabase/migrations "$RUNNER_TEMP/rc-applied"
+          mv "$RUNNER_TEMP/rc-historical" supabase/migrations
           node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/rc-final" --with-acl
-          diff -qr supabase/migrations "$RUNNER_TEMP/rc-final"
+          diff -qr "$RUNNER_TEMP/rc-applied" "$RUNNER_TEMP/rc-final"
           node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/rc-final.manifest.json"
           node scripts/test-minimum-privileges.cjs
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
-          # Restore historical source paths for pre-existing static tests.
-          rm -r supabase/migrations
-          mv "$RUNNER_TEMP/rc-historical" supabase/migrations
       - name: Six-role PostgREST privilege matrix
         run: node scripts/minimum-privileges-api.mjs
       - name: PostgreSQL e RLS
