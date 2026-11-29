@@ -206,3 +206,18 @@ test('AuthForm: successo mantiene il pulsante occupato e non mostra errori; rifi
  const unavailable=await simulate(async()=>{throw Error('network');});
  assert.equal(unavailable.state[2],'Operazione non completata. Riprova.');assert.equal(unavailable.state[1],false);
 });
+
+test('Login endpoint: same-origin only, no caching, one explicit navigation target',async()=>{
+ const calls=[];
+ const {POST}=load('app/auth/login/route.ts',{'@/app/actions':{loginAction:async f=>{calls.push(f.get('email'));return {next:'/smista'};}}});
+ const request=(origin,site='same-origin')=>new Request('https://example.test/auth/login',{method:'POST',headers:{host:'example.test',...(origin?{origin}:{}),'sec-fetch-site':site},body:form({email:'synthetic@example.test',password:'synthetic'})});
+ for(const r of [request('https://evil.example'),request(null),request('https://example.test','cross-site'),request('http://example.test')]){
+  assert.equal((await POST(r)).status,403);
+ }
+ assert.equal(calls.length,0);
+ const ok=await POST(request('https://example.test'));
+ assert.equal(ok.status,200);assert.equal(ok.headers.get('cache-control'),'private, no-store');
+ assert.deepEqual(await ok.json(),{next:'/smista'});assert.equal(calls.length,1);
+ assert.match(read('app/accedi/page.tsx'),/action=\{loginAction\} loginEndpoint/);
+ assert.match(read('components/AuthForm.tsx'),/fetch\('\/auth\/login'/);
+});

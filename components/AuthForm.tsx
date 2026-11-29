@@ -2,7 +2,7 @@
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {Button,Alert} from '@/components/ui/Primitives';
 type Result={error?:string;field?:string;notice?:string;next?:'/smista'|'/registrati?ok=verifica'}|void;
-export default function AuthForm({action,children,label,pendingLabel,disabled=false}:{action:(form:FormData)=>Promise<Result>;children:ReactNode;label:string;pendingLabel:string;disabled?:boolean}){
+export default function AuthForm({action,children,label,pendingLabel,disabled=false,loginEndpoint=false}:{action:(form:FormData)=>Promise<Result>;children:ReactNode;label:string;pendingLabel:string;disabled?:boolean;loginEndpoint?:boolean}){
  const formRef=useRef<HTMLFormElement>(null),errorId=useId();
  const [errorField,setErrorField]=useState<string|undefined>();
  const busy=useRef(false),[pending,setPending]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -18,7 +18,11 @@ export default function AuthForm({action,children,label,pendingLabel,disabled=fa
   const form=event.currentTarget,data=new FormData(form);busy.current=true;setPending(true);setError('');setErrorField(undefined);setNotice('');
   let navigating=false;
   try{
-   const result=await action(data);
+   let result:Result;
+   if(loginEndpoint){
+    const response=await fetch('/auth/login',{method:'POST',body:data,credentials:'same-origin',cache:'no-store'});
+    result=await response.json() as Result;
+   }else result=await action(data);
    if(result?.error){setError(result.error);setErrorField(result.field);}
    else if(result?.next==='/smista'||result?.next==='/registrati?ok=verifica'){
     // Navigazione completa: i cookie di sessione appena scritti sono disponibili
