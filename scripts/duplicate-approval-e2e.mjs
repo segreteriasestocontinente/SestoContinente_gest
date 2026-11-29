@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {createClient} from '@supabase/supabase-js';
+import {chromium,webkit,devices} from 'playwright';
+const url=process.env.NEXT_PUBLIC_SUPABASE_URL,service=process.env.SUPABASE_SERVICE_ROLE_KEY;
+if(process.env.MEMBER_QA_LOCAL_ONLY!=='1'||!url||!['localhost','127.0.0.1'].includes(new URL(url).hostname)||!service)throw Error('Local QA only');
+const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
+const out='artifacts/duplicate-approval-e2e';await mkdir(out,{recursive:true});
+const report=[],origin='http://127.0.0.1:3314',password='LocalQA-'+randomUUID();
+async function ok(q){const {data,error}=await q;if(error)throw Error(error.code+' '+error.message);return data;}
+async function account(role){const email=randomUUID()+'@example.invalid';const {user}=await ok(db.auth.admin.createUser({email,password,email_confirm:true}));if(role)await ok(db.from('ruoli_utente').insert({utente_id:user.id,ruolo:role}));return {id:user.id,email};}
+const check=(condition,label)=>{assert.ok(condition,label);report.push(label);console.log('PASS '+label);};
+const staff=await account('segreteria'),admin=await account('amministratore');
+const season=(await ok(db.from('stagioni').select('id').eq('attiva',true).single())).id;
+const desktop=await chromium.launch(),mobile=await webkit.launch();
+try{
+ for(const [index,[name,engine,options,actor]] of [
+  ['desktop',desktop,{viewport:{width:1440,height:1000}},admin],
+  ['ipad',mobile,devices['iPad Pro 11'],staff],
+  ['iphone',mobile,devices['iPhone 13'],staff]
+ ].entries()){
+  const applicant=await account(null),person=randomUUID(),request=randomUUID(),cf='QATEST90A01H50'+index+'X';
+  const surname='Collaudo '+randomUUID().slice(0,8);
+  await ok(db.from('persone').insert({id:person,nome:'Mario',cognome:surname,data_nascita:'1990-01-01',codice_fiscale:cf,email:applicant.email}));
+  const ad=await ok(db.from('adesioni').insert({persona_id:person,stagione_id:season,stato:'da_perfezionare'}).select('id').single());
+  await ok(db.from('richieste').insert({id:request,utente_id:applicant.id,stato:'in_verifica',nome:'Mario',cognome:surname,data_nascita:'1990-01-01',luogo_nascita:'Reggio Emilia',codice_fiscale:cf,indirizzo:'Via QA',cap:'42100',comune:'Reggio Emilia',telefono:'000',presa_visione:true,informativa_versione:'QA',flag_statuto:true,flag_privacy:true,versione_statuto:'QA',versione_privacy:'QA'}));
+  const ctx=await engine.newContext(options);try{
+   const p=await ctx.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));
+   await p.goto(origin+'/accedi');await p.locator('input[name=email]').first().fill(actor.email);await p.locator('input[name=password]').fill(password);await p.getByRole('button',{name:'Accedi',exact:true}).click();
+   await p.waitForURL(u=>!['/accedi','/smista'].includes(u.pathname),{timeout:30000});
+   await p.goto(origin+'/gestionale/richieste/'+request);
+   const button=p.getByRole('button',{name:'Collega anagrafica e approva',exact:true});await button.waitFor();
+   check(await button.isDisabled(),name+' initial confirmation required');
+   await p.locator('input[name=verifiche_confermate]').check();check(await button.isDisabled(),name+' explicit linkage required');
+   await p.locator('input[name=collegamento_confermato]').check();check(await button.isDisabled(),name+' reason required');
+   await p.locator('textarea[name=motivo_interno]').fill('Identita verificata in collaudo.');
+   check(await button.isEnabled(),name+' enabled after confirmations');
+   await p.screenshot({path:out+'/'+name+'-before.png',fullPage:true});
+   await button.click();await p.waitForURL(u=>u.searchParams.get('msg')==='approvata',{timeout:20000});
+   await p.getByText('Apri scheda socio',{exact:true}).waitFor();
+   const r=await ok(db.from('richieste').select('stato,persona_id').eq('id',request).single());
+   check(r.stato==='approvata'&&r.persona_id===person,name+' approval reuses identity');
+   const links=await ok(db.from('collegamenti_persone').select('persona_id').eq('utente_id',applicant.id).eq('relazione','titolare'));
+   check(links.length===1&&links[0].persona_id===person,name+' one owner link');
+   const ads=await ok(db.from('adesioni').select('id').eq('persona_id',person).eq('stagione_id',season));
+   check(ads.length===1&&ads[0].id===ad.id,name+' existing adhesion preserved');
+   check(errors.length===0,name+' no page exceptions');
+   await p.screenshot({path:out+'/'+name+'-after.png',fullPage:true});
+  }finally{await ctx.close();}
+ }
+}finally{await writeFile(out+'/report.json',JSON.stringify(report,null,2));await desktop.close();await mobile.close();}

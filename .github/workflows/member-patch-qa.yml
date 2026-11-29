@@ -3,12 +3,12 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
-    branches: ['fix/continuita-work-registrazioni-province']
+    branches: ['fix/continuita-work-registrazioni-province','fix/anagrafica-unica-prevenzione']
 permissions:
   contents: read
 jobs:
   member-qa:
-    if: (github.event_name == 'push' && github.ref_name == 'fix/continuita-work-registrazioni-province') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/area-personale-iscrizioni-brevetti' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.event_name == 'push' && (github.ref_name == 'fix/continuita-work-registrazioni-province' || github.ref_name == 'fix/anagrafica-unica-prevenzione')) || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/area-personale-iscrizioni-brevetti' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -110,6 +110,14 @@ jobs:
           # Il parser richiede il flag TEST come guardia aggiuntiva. Limitato a questo comando:
           # l'app Next.js continua a usare SESTO_TEST_MODE=false per il collaudo privacy reale.
           SESTO_TEST_MODE=true python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Candidati unicità solo nel database locale
+        if: github.ref_name == 'fix/anagrafica-unica-prevenzione'
+        run: |
+          set -euo pipefail
+          for candidate in P0_ANAGRAFICA_UNICA_CANDIDATE P0_DUPLICATI_TRASVERSALI_CANDIDATE P0_COLLEGAMENTO_ANAGRAFICA_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: PostgreSQL e RLS
         run: MEMBER_QA_DATABASE_URL="$QA_DB_URL" node scripts/test-area-personale-iscrizioni-brevetti.cjs
       - name: Build Next.js con endpoint locale
@@ -126,6 +134,9 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: Collaudo approvazione anagrafica unica su tre dispositivi
+        if: ${{ !cancelled() && steps.app.outcome == 'success' && github.ref_name == 'fix/anagrafica-unica-prevenzione' }}
+        run: node scripts/duplicate-approval-e2e.mjs
       - name: Collaudo PR 15 certificati, notifiche e schermi
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         run: node scripts/medical-e2e.mjs
@@ -140,6 +151,7 @@ jobs:
           path: |
             artifacts/member-patch-e2e
             artifacts/medical-e2e
+            artifacts/duplicate-approval-e2e
             /tmp/member-next.log
           if-no-files-found: warn
           retention-days: 7

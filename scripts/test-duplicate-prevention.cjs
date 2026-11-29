@@ -59,6 +59,27 @@ async function main(){
   assert.equal(await scalar(a,"select count(*)::int from public.persone where upper(codice_fiscale)='CLLMRA90A01H501A'"),1);
   assert.equal(await scalar(a,"select count(*)::int from public.collegamenti_persone where utente_id=$1 and persona_id=$2 and relazione='titolare'",[applicant,identity]),1);
   await assert.rejects(b.query(approve,[request,identity]),{code:'P0001'});
+  // Payment retry uses the same token; equal installments with different
+  // tokens remain possible, so amount/date alone must never be unique.
+  const quota=await scalar(a,"insert into public.quote_associative(persona_id,stagione_id,importo_dovuto) values($1,$2,100) returning id",[identity,season]);
+  const key=randomUUID();
+  const pay="select public.registra_pagamento_guidato($1,$2,null,$3,current_date,'contanti','QA','',$4)";
+  const first=await scalar(b,pay,[identity,quota,20,key]);
+  assert.equal(await scalar(b,pay,[identity,quota,20,key]),first);
+  await assert.rejects(b.query(pay,[identity,quota,21,key]),{code:'P3402'});
+  const second=await scalar(b,pay,[identity,quota,20,randomUUID()]);
+  assert.notEqual(first,second);
+  assert.equal(await scalar(a,"select count(*)::int from public.pagamenti where quota_id=$1",[quota]),2);
+  assert.equal(Number(await scalar(a,"select sum(importo) from public.pagamenti where quota_id=$1",[quota])),40);
+  console.log('PASS payment retry idempotency, changed payload rejected, legitimate second installment');
+  // Historical import must not duplicate an existing CF even when a caller
+  // forges an empty error list on the staging RPC.
+  const row={dati:{codice_fiscale:'  cllmra90a01h501a  ',nome:'Mario',cognome:'Collaudo'},errori:[]};
+  const batch=await scalar(b,"select public.crea_anteprima_importazione('soci',true,$1::jsonb)",[JSON.stringify([row])]);
+  await assert.rejects(b.query("select public.conferma_importazione($1)",[batch]),{code:'P0001'});
+  assert.equal(await scalar(a,"select stato from public.importazioni_batch where id=$1",[batch]),'anteprima');
+  assert.equal(await scalar(a,"select count(*)::int from public.persone where upper(btrim(codice_fiscale))='CLLMRA90A01H501A'"),1);
+  console.log('PASS historical import duplicate refused in database, batch preserved');
   console.log('PASS existing identity linkage, authorization, existing adhesion/document preserved, repeat approval rejected');
   console.log('PASS concurrent normalized equipment, one owner, one personal account, multiple tutor links, season adhesion and one certificate per document');
  }finally{await Promise.all([a.end(),b.end()]);}
