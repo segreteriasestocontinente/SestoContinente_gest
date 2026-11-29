@@ -115,6 +115,25 @@ async function main(){
   assert.equal(await scalar(a,"select count(*)::int from public.collegamenti_persone where utente_id=$1 and persona_id=$2 and relazione='tutore'",[guardianAccount,minor]),1);
   assert.equal(await scalar(a,"select count(*)::int from public.collegamenti_persone where utente_id=$1 and relazione='titolare'",[guardianAccount]),1);
   console.log('PASS minor linked only after pre-existing guardian relation, no new guardian identity');
+  // Exercise raw table writes as the same authenticated database roles
+  // used by PostgREST. The test data are synthetic, local and disposable.
+  const directPayment="insert into public.pagamenti(persona_id,quota_id,importo,data_pagamento,metodo,idempotency_key,registrato_da) values($1,$2,5,current_date,'contanti',$3,$4)";
+  await assert.rejects(b.query(directPayment,[identity,quota,randomUUID(),staff]),{code:'42501'});
+  await b.query("select set_config('request.jwt.claim.sub',$1,false)",[applicant]);
+  await assert.rejects(b.query(directPayment,[identity,quota,randomUUID(),applicant]),{code:'42501'});
+  await assert.rejects(b.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'tutore')",[applicant,other]),{code:'42501'});
+  await assert.rejects(b.query("insert into public.relazioni_tutori(minore_id,tutore_id,parentela) values($1,$2,'genitore')",[minor,identity]),{code:'42501'});
+  assert.equal((await b.query("update public.richieste set stato='approvata' where id=$1 returning id",[minorRequest])).rowCount,0);
+  assert.equal((await b.query("update public.certificati_medici set esito_verifica='valido' where id=(select id from public.certificati_medici where documento_id=$1) returning id",[doc])).rowCount,0);
+  await assert.rejects(b.query(verified,[identity,quota,5,randomUUID()]),{code:'42501'});
+  const writeDocument="insert into public.documenti(nome,categoria,ambito,visibilita,utente_id,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da,impronta_invii_p0) values('QA','Certificato medico','personale','proprietario',$1,$2,$3,'application/pdf',10,$1,$4)";
+  await assert.rejects(b.query(writeDocument,[applicant,other,applicant+'/certificati/foreign-'+suffix+'.pdf','b'.repeat(64)]),{code:'42501'});
+  await b.query(writeDocument,[applicant,identity,applicant+'/certificati/own-'+suffix+'.pdf','b'.repeat(64)]);
+  assert.equal(await scalar(a,"select count(*)::int from public.documenti where persona_id=$1 and impronta_invii_p0=$2",[identity,'b'.repeat(64)]),1);
+  assert.equal(await scalar(a,"select count(*)::int from public.documenti where persona_id=$1 and impronta_invii_p0=$2",[other,'b'.repeat(64)]),0);
+  assert.equal(await scalar(a,"select count(*)::int from public.pagamenti where quota_id=$1",[quota]),2);
+  console.log('PASS direct authenticated table writes: payments, links, guardian relation, approval, medical status and foreign document namespace protected');
+
   console.log('PASS existing identity linkage, authorization, existing adhesion/document preserved, repeat approval rejected');
   console.log('PASS concurrent normalized equipment, one owner, one personal account, multiple tutor links, season adhesion and one certificate per document');
  }finally{await Promise.all([a.end(),b.end()]);}

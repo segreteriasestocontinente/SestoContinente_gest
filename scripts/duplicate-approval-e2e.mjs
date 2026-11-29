@@ -51,6 +51,16 @@ try{
    check(links.length===1&&links[0].persona_id===person,name+' one owner link');
    const ads=await ok(db.from('adesioni').select('id').eq('persona_id',person).eq('stagione_id',season));
    check(ads.length===1&&ads[0].id===ad.id,name+' existing adhesion preserved');
+   // Exercise actual PostgREST with the applicant's JWT, not the service key.
+   const api=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+   await ok(api.auth.signInWithPassword({email:applicant.email,password}));
+   const foreign=await api.from('documenti').insert({nome:'QA API',categoria:'Certificato medico',ambito:'personale',visibilita:'proprietario',utente_id:applicant.id,persona_id:admin.id,percorso_storage:applicant.id+'/certificati/foreign-'+request+'.pdf',mime:'application/pdf',dimensione_bytes:10,caricato_da:applicant.id,impronta_invii_p0:'c'.repeat(64)});
+   check(foreign.error?.code==='42501',name+' PostgREST foreign document rejected');
+   const linked=await api.from('collegamenti_persone').insert({utente_id:applicant.id,persona_id:person,relazione:'tutore'});
+   check(linked.error?.code==='42501',name+' PostgREST direct link rejected');
+   const denied=await api.rpc('collega_anagrafica_e_approva',{p_id:request,p_persona:person,p_verifiche_confermate:true,p_nota_interna:'QA direct unauthorized'});
+   check(denied.error?.code==='42501',name+' PostgREST approval RPC rejected for member');
+
    await p.screenshot({path:out+'/'+name+'-after.png',fullPage:true});
    check(errors.length===0,name+' no page exceptions: '+JSON.stringify(errors));
   }catch(e){failures.push({name,error:String(e),pageErrors:errors});console.error(name+' QA failure: '+String(e));await p.screenshot({path:out+'/'+name+'-failure.png',fullPage:true}).catch(()=>undefined);}
