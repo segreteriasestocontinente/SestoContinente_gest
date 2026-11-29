@@ -3,13 +3,13 @@ on:
   push:
     branches: ['release/3.2-consolidated-rc']
   pull_request:
-    branches: ['release/3.2-consolidated-rc']
+    branches: ['release/3.2-consolidated-rc','fix/continuita-work-registrazioni-province']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   member-qa:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'release/3.2-consolidated-rc' || github.base_ref == 'release/3.2-consolidated-rc'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -145,7 +145,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: integrated-member-medical-e2e
+          name: rc-integrated-member-medical-e2e
           path: |
             artifacts/member-patch-e2e
             artifacts/medical-e2e

@@ -1,7 +1,7 @@
 name: Audit duplicati - PostgreSQL effimero
 on:
   push:
-    branches: ['fix/anagrafica-unica-prevenzione','fix/sql-minimo-privilegio']
+    branches: ['fix/anagrafica-unica-prevenzione','fix/sql-minimo-privilegio','release/3.2-consolidated-rc']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,8 +24,8 @@ jobs:
           --health-retries 10
     env:
       TEST_0019_DATABASE_URL: postgres://postgres:solo-ci-locale@127.0.0.1:5432/sesto_test_duplicates
-      NEXT_PUBLIC_SESTO_PERF_RPC: 'false'
-      SESTO_PERF_RPC: 'false'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -54,7 +54,7 @@ jobs:
           cmp docs/release/P0_UNICITA_CONSOLIDATA_QA.sql "supabase/migrations/20261129191500_prevenzione_duplicati_integrita.sql"
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "supabase/migrations/20261129191500_prevenzione_duplicati_integrita.sql"
       - name: Apply minimum privilege candidate only in disposable PostgreSQL
-        if: github.ref_name == 'fix/sql-minimo-privilegio'
+        if: github.ref_name == 'fix/sql-minimo-privilegio' || github.ref_name == 'release/3.2-consolidated-rc'
         run: |
           # Explicit synthetic ACLs demonstrate column revocations, not just table revocations.
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "GRANT SELECT(nome), REFERENCES(id) ON public.persone TO anon; GRANT REFERENCES(id) ON public.persone TO authenticated; GRANT ALL ON SEQUENCE public.eventi_pratica_id_seq, public.registro_operazioni_id_seq, public.scelte_iscrizione_id_seq TO anon, authenticated;"
