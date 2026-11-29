@@ -33,6 +33,33 @@ async function main(){
   await race("insert into public.certificati_medici(persona_id,documento_id,rilasciato_il,scade_il) values($1,$2,current_date,current_date+365)",[p1,doc],[p1,doc]);
   assert.equal(await scalar(a,'select count(*)::int from public.documenti where id=$1',[doc]),1);
   assert.equal(await scalar(a,'select count(*)::int from public.certificati_medici where documento_id=$1',[doc]),1);
+  // Existing person with an existing adhesion and document, not a second person.
+  const applicant=randomUUID(),identity=randomUUID(),other=randomUUID(),request=randomUUID();
+  const staff='00000000-0000-4000-8000-000000000020';
+  const email=applicant+'@example.invalid';
+  await a.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())",[applicant,email]);
+  await a.query("insert into public.persone(id,nome,cognome,data_nascita,codice_fiscale) values($1,'Mario','Collaudo','1990-01-01',$2)",[identity,'CLLMRA90A01H501A']);
+  await a.query("insert into public.persone(id,nome,cognome) values($1,'Altra','Persona')",[other]);
+  await a.query("update public.persone set email=$2,stato_nascita='Italia',provincia_nascita='RE',codice_catastale_nascita='H223' where id=$1",[identity,email]);
+  const existingAdhesion=await scalar(a,"insert into public.adesioni(persona_id,stagione_id,stato) values($1,$2,'da_perfezionare') returning id",[identity,season]);
+  const existingDoc=await scalar(a,"insert into public.documenti(nome,categoria,ambito,visibilita,utente_id,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da) values('Storico','Altro','personale','proprietario',$1,$2,$3,'application/pdf',10,$1) returning id",[applicant,identity,applicant+'/storico-'+suffix+'.pdf']);
+  await a.query("insert into public.richieste(id,utente_id,stato,nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,cap,comune,telefono,presa_visione,informativa_versione,flag_statuto,flag_privacy,versione_statuto,versione_privacy,stato_nascita,provincia_nascita) values($1,$2,'in_verifica','Mario','Collaudo','1990-01-01','Reggio Emilia','CLLMRA90A01H501A','Via QA','42100','Reggio Emilia','000',true,'QA',true,true,'QA','QA','Italia','RE')",[request,applicant]);
+  await b.query('set role authenticated');
+  await b.query("select set_config('request.jwt.claim.sub',$1,false)",[applicant]);
+  const approve="select public.collega_anagrafica_e_approva($1,$2,true,'Identita verificata in collaudo')";
+  await assert.rejects(b.query(approve,[request,identity]),{code:'42501'});
+  await b.query("select set_config('request.jwt.claim.sub',$1,false)",[staff]);
+  await assert.rejects(b.query(approve,[request,other]),{code:'P0001'});
+  assert.equal(await scalar(a,"select stato::text from public.richieste where id=$1",[request]),'in_verifica');
+  await b.query(approve,[request,identity]);
+  assert.equal(await scalar(a,"select persona_id from public.richieste where id=$1 and stato='approvata'",[request]),identity);
+  assert.equal(await scalar(a,"select id from public.adesioni where persona_id=$1 and stagione_id=$2",[identity,season]),existingAdhesion);
+  assert.equal(await scalar(a,"select persona_id from public.documenti where id=$1",[existingDoc]),identity);
+  assert.equal(await scalar(a,"select codice_catastale_nascita from public.persone where id=$1",[identity]),'H223');
+  assert.equal(await scalar(a,"select count(*)::int from public.persone where upper(codice_fiscale)='CLLMRA90A01H501A'"),1);
+  assert.equal(await scalar(a,"select count(*)::int from public.collegamenti_persone where utente_id=$1 and persona_id=$2 and relazione='titolare'",[applicant,identity]),1);
+  await assert.rejects(b.query(approve,[request,identity]),{code:'P0001'});
+  console.log('PASS existing identity linkage, authorization, existing adhesion/document preserved, repeat approval rejected');
   console.log('PASS concurrent normalized equipment, one owner, one personal account, multiple tutor links, season adhesion and one certificate per document');
  }finally{await Promise.all([a.end(),b.end()]);}
 }
