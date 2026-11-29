@@ -46,10 +46,13 @@ export async function uploadDocument(form:FormData){
  }
  // Stable only for identical bytes and the same uploader/destination/metadata.
  const fingerprint=createHash('sha256').update(JSON.stringify(['archive-v1',user.id,nome,categoria,ambito,visibilita,utente,persona,edizione,versione,conservazione,file.type])).update(buffer).digest('hex');
+ // This scoped content key is independent of the uploading account; it
+ // does not change the Storage path or access permissions.
+ const contentKey=createHash('sha256').update(JSON.stringify(['archive-scope-v2',ambito,visibilita,utente.toLowerCase(),persona.toLowerCase(),edizione.toLowerCase(),versione.toLowerCase(),categoria.toLowerCase()])).update(buffer).digest('hex');
  const path=`${user.id}/${fingerprint}.${mimeToExt[file.type]}`;
  const {data,error}=await supabase.from('documenti').insert({nome,categoria,ambito,visibilita,
   utente_id:utente||null,persona_id:persona||null,edizione_id:edizione||null,programma_versione_id:versione||null,
-  percorso_storage:path,mime:file.type,dimensione_bytes:file.size,caricato_da:user.id,scadenza_conservazione:conservazione||null}).select('id').single();
+  percorso_storage:path,impronta_invii_p0:contentKey,mime:file.type,dimensione_bytes:file.size,caricato_da:user.id,scadenza_conservazione:conservazione||null}).select('id').single();
  if(error?.code==='23505')return {error:'Invio identico già registrato o in corso. Controlla l’archivio prima di ripetere il caricamento.'};
  if(error||!data)return {error:'Caricamento non completato. Verifica il file e i permessi.'};
  const uploaded=await supabase.storage.from('sesto-documenti').upload(path,buffer,{contentType:file.type,upsert:false});

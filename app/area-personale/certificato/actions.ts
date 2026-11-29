@@ -41,10 +41,11 @@ export async function caricaCertificato(form:FormData){
  // Repeated finalization of identical bytes and metadata must not create
  // another document. The database path unique index decides concurrent races.
  const fingerprint=createHash('sha256').update(JSON.stringify(['medical-v1',user.id,persona,dal,al,ext])).update(bytes).digest('hex');
+ const contentKey=createHash('sha256').update(JSON.stringify(['medical-person-v2',persona.toLowerCase()])).update(bytes).digest('hex');
  const path=`${user.id}/certificati/${fingerprint}.${ext}`;
  const {data:document,error}=await supabase.from('documenti').insert({
   nome:'Certificato medico '+dal,categoria:'Certificato medico',ambito:'personale',visibilita:'proprietario',
-  utente_id:user.id,persona_id:persona,percorso_storage:path,mime:file.type,dimensione_bytes:file.size,caricato_da:user.id
+  utente_id:user.id,persona_id:persona,percorso_storage:path,impronta_invii_p0:contentKey,mime:file.type,dimensione_bytes:file.size,caricato_da:user.id
  }).select('id').single();
  if(error?.code==='23505')return {error:'Invio identico già registrato o in corso. Controlla il certificato nell’area personale prima di ripetere il caricamento.'};
  if(error||!document)return {error:'Impossibile registrare il documento.'};

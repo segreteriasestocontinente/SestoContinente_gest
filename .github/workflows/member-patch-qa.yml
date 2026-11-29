@@ -114,7 +114,7 @@ jobs:
         if: github.ref_name == 'fix/anagrafica-unica-prevenzione'
         run: |
           set -euo pipefail
-          for candidate in P0_ANAGRAFICA_UNICA_CANDIDATE P0_DUPLICATI_TRASVERSALI_CANDIDATE P0_COLLEGAMENTO_ANAGRAFICA_CANDIDATE P0_INCASSI_DISTINTI_CANDIDATE; do
+          for candidate in P0_ANAGRAFICA_UNICA_CANDIDATE P0_DUPLICATI_TRASVERSALI_CANDIDATE P0_COLLEGAMENTO_ANAGRAFICA_CANDIDATE P0_INCASSI_DISTINTI_CANDIDATE P0_IDENTITA_SENZA_CF_CANDIDATE P0_DOCUMENTI_CONTENUTO_CANDIDATE; do
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
           done
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"

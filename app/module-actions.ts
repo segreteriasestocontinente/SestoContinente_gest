@@ -142,6 +142,7 @@ export async function saveModuleRecord(form:FormData) {
   changes.cf_omocodia_verificata=check.omocodia;
   changes.cf_override_motivo=check.reason;
   changes.codice_fiscale=String(changes.codice_fiscale??'').trim().toUpperCase()||null;
+  if(!id&&!changes.codice_fiscale&&!changes.data_nascita)return {field:'data_nascita',error:'Per una nuova anagrafica senza codice fiscale inserisci almeno la data di nascita e verifica il documento di identità.'};
   // Staff-only preflight: the unique database index remains authoritative
   // if another request writes between this lookup and the save.
   if(changes.codice_fiscale){
@@ -247,6 +248,7 @@ export async function saveModuleRecord(form:FormData) {
   if(key==='prenotazioni'&&error.code==='23505')return {error:"Questa corsia è già associata alla lezione."};
   if(key==='iscrizioni'&&error.code==='P3413')return {error:"Il socio non soddisfa i requisiti di iscrizione."};
   if(key==='addebiti'&&error.code==='P3412')return {error:id?'La quota non può essere riassegnata.':'Seleziona un’iscrizione attiva.'};
+  if(key==='anagrafiche'&&error.code==='P3512')return {field:'codice_fiscale',error:'Identità incompleta potenzialmente già presente. Verifica le anagrafiche esistenti prima di registrare una nuova persona.',href:'/gestionale/moduli/anagrafiche'};
   if(key==='anagrafiche'&&error.code==='23505')return {field:'codice_fiscale',error:'Un’anagrafica con questi dati esiste già. Apri l’archivio e usa quella esistente.',href:'/gestionale/moduli/anagrafiche'};
   const constraint=['23505','23P01','23503','23514'].includes(error.code??'');
   return {error:constraint?'Controlla duplicati, date e collegamenti.':'Impossibile salvare le modifiche.'};

@@ -33,6 +33,19 @@ async function main(){
   await race("insert into public.certificati_medici(persona_id,documento_id,rilasciato_il,scade_il) values($1,$2,current_date,current_date+365)",[p1,doc],[p1,doc]);
   assert.equal(await scalar(a,'select count(*)::int from public.documenti where id=$1',[doc]),1);
   assert.equal(await scalar(a,'select count(*)::int from public.certificati_medici where documento_id=$1',[doc]),1);
+  // Missing CF: matching normalized identity is quarantined atomically,
+  // but same names with different birth dates remain legitimate.
+  const nm='QA '+suffix;
+  const noCF="insert into public.persone(nome,cognome,data_nascita) values($1,$2,$3)";
+  const collision=await Promise.allSettled([a.query(noCF,[nm,'Omonimo','1980-01-01']),b.query(noCF,[' '+nm.toLowerCase()+' ',' OMONIMO ','1980-01-01'])]);
+  assert.equal(collision.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(collision.map(x=>x.status==='rejected'?{code:x.reason.code,message:x.reason.message}:x.status)));
+  assert.equal(collision.filter(x=>x.status==='rejected'&&x.reason.code==='P3512').length,1);
+  await a.query(noCF,[nm,'Omonimo','1981-01-01']);
+  console.log('PASS incomplete identity duplicate refused, distinct birth date allowed');
+  const hash='a'.repeat(64),docScope="insert into public.documenti(nome,categoria,ambito,visibilita,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da,impronta_invii_p0) values('QA','Altro','associazione','staff',$1,$2,'application/pdf',10,$3,$4)";
+  await race(docScope,[p1,u1+'/qa-'+suffix+'.pdf',u1,hash],[p1,u2+'/qa-'+suffix+'.pdf',u2,hash]);
+  await a.query(docScope,[p2,u1+'/other-'+suffix+'.pdf',u1,hash]);
+  console.log('PASS scoped document duplicate from distinct uploaders, distinct destination allowed');
   // Existing person with an existing adhesion and document, not a second person.
   const applicant=randomUUID(),identity=randomUUID(),other=randomUUID(),request=randomUUID();
   const staff='00000000-0000-4000-8000-000000000020';
