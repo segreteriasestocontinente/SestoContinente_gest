@@ -117,6 +117,11 @@ async function main(){
   console.log('PASS minor linked only after pre-existing guardian relation, no new guardian identity');
   // Exercise raw table writes as the same authenticated database roles
   // used by PostgREST. The test data are synthetic, local and disposable.
+  for(const role of ['anon','authenticated']){
+   for(const permission of ['INSERT','UPDATE','DELETE','TRUNCATE']){
+    assert.equal(await scalar(a,"select has_table_privilege($1,'public.pagamenti',$2)",[role,permission]),false,role+' '+permission);
+   }
+  }
   const directPayment="insert into public.pagamenti(persona_id,quota_id,importo,data_pagamento,metodo,idempotency_key,registrato_da) values($1,$2,5,current_date,'contanti',$3,$4)";
   await assert.rejects(b.query(directPayment,[identity,quota,randomUUID(),staff]),{code:'42501'});
   await b.query("select set_config('request.jwt.claim.sub',$1,false)",[applicant]);

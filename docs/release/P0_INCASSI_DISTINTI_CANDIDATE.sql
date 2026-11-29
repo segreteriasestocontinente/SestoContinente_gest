@@ -41,6 +41,10 @@ REVOKE ALL ON FUNCTION public.registra_pagamento_verificato(uuid,uuid,uuid,numer
 REVOKE ALL ON FUNCTION public.registra_pagamento_guidato(uuid,uuid,uuid,numeric,date,text,text,text,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.registra_pagamento_verificato(uuid,uuid,uuid,numeric,date,text,text,text,uuid,boolean) TO authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.registra_pagamento_guidato(uuid,uuid,uuid,numeric,date,text,text,text,uuid) TO authenticated,service_role;
+-- Direct client DML must never precede the RLS/financial validation path.
+-- Guided payments and administrative correction run as SECURITY DEFINER.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pagamenti FROM anon, authenticated;
+
 COMMIT;
 -- A distinct real payment can be recorded only with additional attestation.
 -- Never use amount/date as an unconditional unique key.

@@ -227,4 +227,8 @@ CREATE POLICY documenti_destinazione_persona_p0 ON public.documenti
  AS RESTRICTIVE FOR INSERT TO authenticated
  WITH CHECK (public.is_staff() OR persona_id IS NULL OR public.owns_person(persona_id));
 
+-- Direct client DML must never precede the RLS/financial validation path.
+-- Guided payments and administrative correction run as SECURITY DEFINER.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pagamenti FROM anon, authenticated;
+
 COMMIT;
