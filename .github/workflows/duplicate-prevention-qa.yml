@@ -1,0 +1,59 @@
+name: Audit duplicati - PostgreSQL effimero
+on:
+  push:
+    branches: ['fix/anagrafica-unica-prevenzione']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: sesto_test_duplicates
+          POSTGRES_PASSWORD: solo-ci-locale
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_0019_DATABASE_URL: postgres://postgres:solo-ci-locale@127.0.0.1:5432/sesto_test_duplicates
+      NEXT_PUBLIC_SESTO_PERF_RPC: 'false'
+      SESTO_PERF_RPC: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Replay schema consolidated into isolated service
+        run: |
+          set -euo pipefail
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/postgres/platform.sql
+          for migration in supabase/migrations/*.sql; do
+            if [[ "$(basename "$migration")" > "20261125223000_patch_0019.sql" ]]; then break; fi
+            psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$migration" > /dev/null
+          done
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO auth.users(id,email,email_confirmed_at) VALUES ('00000000-0000-4000-8000-000000000020','upgrade-admin@example.invalid',now());
+          INSERT INTO public.ruoli_utente(utente_id,ruolo) VALUES ('00000000-0000-4000-8000-000000000020','amministratore');
+          SQL
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/redesign/AGGIORNAMENTO_UNICO_2_0.sql
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -1 -f supabase/migrations/20261126213000_deroga_istruttori_corsi.sql
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -1 -f supabase/migrations/20261127225433_audit006_private_medical_classification.sql
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -1 -f supabase/migrations/20261128190043_area_personale_iscrizioni_brevetti.sql
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -1 -f supabase/migrations/20261129171500_attivazione_adesioni_staff.sql
+      - name: Apply atomic consolidated candidate only in disposable PostgreSQL
+        run: |
+          cmp docs/release/P0_UNICITA_CONSOLIDATA_QA.sql "supabase/migrations/20261129191500_prevenzione_duplicati_integrita.sql"
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "supabase/migrations/20261129191500_prevenzione_duplicati_integrita.sql"
+      - name: Concurrent duplicate prevention and legitimate repeat operations
+        run: node scripts/test-duplicate-prevention.cjs
+      - name: Upload regression tests
+        run: node --test tests/duplicate-upload-paths.test.mjs tests/v38-certificate-save.test.mjs tests/v40-certificate-storage.test.mjs
