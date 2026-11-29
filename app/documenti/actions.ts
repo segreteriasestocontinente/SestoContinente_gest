@@ -4,7 +4,7 @@ import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireUser} from '@/lib/security';
 import {validPaymentDate} from '@/lib/payment-tools';
-import {randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 const mimeToExt:Record<string,string>={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
 const uuid=/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 function realMime(file:Buffer,mime:string){
@@ -44,10 +44,13 @@ export async function uploadDocument(form:FormData){
   const {data:relation,error:relationError}=await supabase.from('collegamenti_persone').select('utente_id').eq('utente_id',utente).eq('persona_id',persona).limit(1);
   if(relationError||!relation?.length)return {field:'utente_id',error:'L’account scelto non risulta collegato alla persona. Verifica gli intestatari.'};
  }
- const path=`${user.id}/${randomUUID()}.${mimeToExt[file.type]}`;
+ // Stable only for identical bytes and the same uploader/destination/metadata.
+ const fingerprint=createHash('sha256').update(JSON.stringify(['archive-v1',user.id,nome,categoria,ambito,visibilita,utente,persona,edizione,versione,conservazione,file.type])).update(buffer).digest('hex');
+ const path=`${user.id}/${fingerprint}.${mimeToExt[file.type]}`;
  const {data,error}=await supabase.from('documenti').insert({nome,categoria,ambito,visibilita,
   utente_id:utente||null,persona_id:persona||null,edizione_id:edizione||null,programma_versione_id:versione||null,
   percorso_storage:path,mime:file.type,dimensione_bytes:file.size,caricato_da:user.id,scadenza_conservazione:conservazione||null}).select('id').single();
+ if(error?.code==='23505')return {error:'Invio identico già registrato o in corso. Controlla l’archivio prima di ripetere il caricamento.'};
  if(error||!data)return {error:'Caricamento non completato. Verifica il file e i permessi.'};
  const uploaded=await supabase.storage.from('sesto-documenti').upload(path,buffer,{contentType:file.type,upsert:false});
  if(uploaded.error){

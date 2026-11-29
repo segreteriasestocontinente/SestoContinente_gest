@@ -1,6 +1,6 @@
 'use server';
 import {revalidatePath} from 'next/cache';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {createAuthAdmin} from '@/lib/supabase/admin';
 import {requireUser} from '@/lib/security';
 import {UUID_RE,isCalendarDate,todayRome} from '@/lib/course-tools';
@@ -38,11 +38,15 @@ export async function caricaCertificato(form:FormData){
  const ext=tipoCertificato(file.name,file.type,file.size);
  if(!ext)return {error:'Carica un JPG/JPEG o un PDF di massimo 10 MB.'};
  const bytes=Buffer.from(await file.arrayBuffer());if(!certificatoAmmesso(bytes,ext))return {error:'Il contenuto del file non corrisponde al formato selezionato.'};
- const path=`${user.id}/certificati/${randomUUID()}.${ext}`;
+ // Repeated finalization of identical bytes and metadata must not create
+ // another document. The database path unique index decides concurrent races.
+ const fingerprint=createHash('sha256').update(JSON.stringify(['medical-v1',user.id,persona,dal,al,ext])).update(bytes).digest('hex');
+ const path=`${user.id}/certificati/${fingerprint}.${ext}`;
  const {data:document,error}=await supabase.from('documenti').insert({
   nome:'Certificato medico '+dal,categoria:'Certificato medico',ambito:'personale',visibilita:'proprietario',
   utente_id:user.id,persona_id:persona,percorso_storage:path,mime:file.type,dimensione_bytes:file.size,caricato_da:user.id
  }).select('id').single();
+ if(error?.code==='23505')return {error:'Invio identico già registrato o in corso. Controlla il certificato nell’area personale prima di ripetere il caricamento.'};
  if(error||!document)return {error:'Impossibile registrare il documento.'};
  const upload=await storage.upload(path,bytes,{contentType:file.type,upsert:false});
  if(upload.error){
