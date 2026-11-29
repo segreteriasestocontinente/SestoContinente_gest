@@ -114,7 +114,9 @@ jobs:
         if: github.ref_name == 'fix/anagrafica-unica-prevenzione'
         run: |
           set -euo pipefail
-          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_UNICITA_CONSOLIDATA_QA.sql
+          cmp docs/release/P0_UNICITA_CONSOLIDATA_QA.sql "supabase/migrations/20261129191500_prevenzione_duplicati_integrita.sql"
+          supabase migration list --local | tee "$RUNNER_TEMP/sesto-p0-migrations.log"
+          grep -Eq '20261129191500[[:space:]]*\|[[:space:]]*20261129191500' "$RUNNER_TEMP/sesto-p0-migrations.log"
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: PostgreSQL e RLS
         run: MEMBER_QA_DATABASE_URL="$QA_DB_URL" node scripts/test-area-personale-iscrizioni-brevetti.cjs

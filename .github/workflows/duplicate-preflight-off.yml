@@ -1,0 +1,104 @@
+name: Preflight PR 18 benchmark OFF-OFF
+on:
+  push:
+    branches: ['fix/anagrafica-unica-prevenzione']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: p0-off-off-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/fix/anagrafica-unica-prevenzione'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      QA_ISOLATED_ENV: 'true'
+      SESTO_TEST_MODE: 'true'
+      SESTO_EMAIL_MODE: simulate
+      QA_BASE_URL: http://127.0.0.1:3314
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      QA_BASELINE_URL: http://127.0.0.1:3315
+      NEXT_TELEMETRY_DISABLED: '1'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      QA_RPC_MODE: OFF/OFF
+      QA_BASELINE_SHA: '4576ef70d83d5f4452ac7bf8c99a62c318a34fa2'
+      QA_DB_LATENCY_MS: '40'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Dipendenze e browser
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium webkit
+      - name: Avvia solo Supabase locale
+        run: |
+          set -euo pipefail
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          python3 scripts/qa-local-status.py --self-test
+          python3 scripts/qa-local-config.py
+          supabase start > "$RUNNER_TEMP/sesto-supabase-start.log" 2>&1 || { echo "Avvio/migrazioni Supabase locale non riusciti"; exit 1; }
+          status=$(mktemp)
+          chmod 600 "$status"
+          trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-qa.XXXXXX")
+          chmod 700 "$work"
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Verify canonical local migration and seed
+        run: |
+          set -euo pipefail
+          supabase migration list --local | tee "$RUNNER_TEMP/sesto-p0-migrations.log"
+          grep -Eq '20261129191500[[:space:]]*\|[[:space:]]*20261129191500' "$RUNNER_TEMP/sesto-p0-migrations.log"
+          node scripts/qa-local-supabase.mjs seed
+          npm run build
+          export NODE_OPTIONS="${NODE_OPTIONS:-} --require=$GITHUB_WORKSPACE/scripts/qa-latency.cjs"
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/p0-candidate.log" 2>&1 &
+          for i in {1..60}; do if curl -fsS http://127.0.0.1:3314/ >/dev/null; then exit 0; fi; sleep 1; done
+          exit 1
+      - name: Real sessions and synthetic dataset
+        run: |
+          node scripts/qa-local-supabase.mjs sessions
+          node scripts/qa-local-supabase.mjs performance
+      - name: Baseline before PR 18, same runner and local database
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/sesto-p0-baseline"
+          git worktree add --detach "$baseline" "$QA_BASELINE_SHA"
+          echo "QA_BASELINE_DIR=$baseline" >> "$GITHUB_ENV"
+          cd "$baseline"
+          npm ci --no-audit --no-fund
+          npm run build
+          export NODE_OPTIONS="${NODE_OPTIONS:-} --require=$GITHUB_WORKSPACE/scripts/qa-latency.cjs"
+          npm run start -- --hostname 127.0.0.1 --port 3315 > "$RUNNER_TEMP/p0-baseline.log" 2>&1 &
+          for i in {1..60}; do if curl -fsS http://127.0.0.1:3315/ >/dev/null; then exit 0; fi; sleep 1; done
+          exit 1
+      - name: Benchmark both applications OFF/OFF
+        run: |
+          set -euo pipefail
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          node scripts/qa-performance-compare.mjs
+          grep -q 'QA_LATENCY_ACTIVE 40ms' "$RUNNER_TEMP/p0-candidate.log"
+          grep -q 'QA_LATENCY_ACTIVE 40ms' "$RUNNER_TEMP/p0-baseline.log"
+          if grep -q 'QA_STRUCTURAL_RPC_USED' "$RUNNER_TEMP/p0-candidate.log" "$RUNNER_TEMP/p0-baseline.log"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p0-off-off-aggregate
+          path: ${{ env.QA_WORK_DIR }}/performance-comparison.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop isolated services
+        if: always()
+        run: supabase stop --no-backup
