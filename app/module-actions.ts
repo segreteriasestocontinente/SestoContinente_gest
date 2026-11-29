@@ -145,8 +145,7 @@ export async function saveModuleRecord(form:FormData) {
   // Staff-only preflight: the unique database index remains authoritative
   // if another request writes between this lookup and the save.
   if(changes.codice_fiscale){
-   let matching=supabase.from('persone').select('id').ilike('codice_fiscale',String(changes.codice_fiscale).replace(/[\\%_]/g,'\\  changes.codice_fiscale=String(changes.codice_fiscale??'').toUpperCase()||null;
-'));
+   let matching=supabase.from('persone').select('id').ilike('codice_fiscale',String(changes.codice_fiscale).replace(/[\\%_]/g,'\\$&'));
    if(id)matching=matching.neq('id',id);
    const {data:matches,error:lookupError}=await matching.limit(2);
    if(lookupError)return {error:'Impossibile verificare l’unicità dell’anagrafica. Riprova prima di salvare.'};
