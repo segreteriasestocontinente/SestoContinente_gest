@@ -1,7 +1,7 @@
 name: Audit duplicati - PostgreSQL effimero
 on:
   push:
-    branches: ['fix/anagrafica-unica-prevenzione']
+    branches: ['fix/anagrafica-unica-prevenzione','fix/sql-minimo-privilegio']
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,3 +57,8 @@ jobs:
         run: node scripts/test-duplicate-prevention.cjs
       - name: Upload regression tests
         run: node --test tests/duplicate-upload-paths.test.mjs tests/v38-certificate-save.test.mjs tests/v40-certificate-storage.test.mjs
+      - name: Apply minimum privilege candidate only in disposable PostgreSQL
+        if: github.ref_name == 'fix/sql-minimo-privilegio'
+        run: |
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_MINIMO_PRIVILEGIO_QA.sql
+          node scripts/test-minimum-privileges.cjs

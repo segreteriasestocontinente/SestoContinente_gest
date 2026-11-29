@@ -1,0 +1,59 @@
+-- Isolated QA candidate only. No hosted database or registry changes.
+-- RLS expressions and business functions are deliberately unchanged.
+BEGIN;
+DO $hardening$
+DECLARE o record; perm text; v_role text; auth_can_execute boolean;
+BEGIN
+ FOR o IN
+  SELECT c.oid,c.relname,c.relkind,c.relrowsecurity
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m')
+  AND pg_get_userbyid(c.relowner)='postgres'
+  AND NOT EXISTS(SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype='e')
+ LOOP
+  IF o.relkind IN ('r','p') AND NOT o.relrowsecurity THEN RAISE EXCEPTION 'Missing RLS: %',o.relname; END IF;
+  IF EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=o.relname AND (p.roles && ARRAY['anon','public']::name[]))
+  THEN RAISE EXCEPTION 'Unexpected anonymous policy: %',o.relname; END IF;
+  -- Remove only public/client grants; do not grant any new table privilege.
+  EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon, PUBLIC',o.relname);
+  EXECUTE format('REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLE public.%I FROM authenticated',o.relname);
+  IF o.relkind IN ('r','p') THEN
+   FOREACH perm IN ARRAY ARRAY['INSERT','UPDATE','DELETE'] LOOP
+    IF NOT EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=o.relname AND p.permissive='PERMISSIVE' AND (p.cmd=perm OR p.cmd='ALL') AND 'authenticated'=ANY(p.roles))
+    THEN EXECUTE format('REVOKE %s ON TABLE public.%I FROM authenticated',perm,o.relname); END IF;
+   END LOOP;
+  END IF;
+ END LOOP;
+ -- Trigger EXECUTE is checked at creation, not when an existing trigger fires.
+ -- No application client creates triggers. Retain the server's grants.
+ FOR o IN SELECT p.oid,p.oid::regprocedure AS sig FROM pg_proc p
+ JOIN pg_namespace n ON n.oid=p.pronamespace
+ WHERE n.nspname='public' AND p.prorettype='trigger'::regtype
+ AND pg_get_userbyid(p.proowner)='postgres'
+ LOOP EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated',o.sig); END LOOP;
+ -- These two non-trigger helpers had anonymous grants; signed-in callers retain access.
+ FOR o IN SELECT p.oid,p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+ WHERE n.nspname='public' AND p.proname IN ('is_board','nome_corso_normalizzato')
+ LOOP
+  auth_can_execute:=has_function_privilege('authenticated',o.oid,'EXECUTE');
+  EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon',o.sig);
+  IF auth_can_execute THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated',o.sig); END IF;
+ END LOOP;
+ -- Default grants are owner-specific. Apply to the application owner; apply
+ -- the managed owner only when the isolated DB permits it. Report any gap.
+ FOREACH v_role IN ARRAY ARRAY['postgres','supabase_admin'] LOOP
+  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=v_role) THEN CONTINUE; END IF;
+  IF NOT pg_has_role(current_user,v_role,'MEMBER') THEN
+   RAISE WARNING 'Default grants for % require managed-owner authorization; not modified',v_role;
+   CONTINUE;
+  END IF;
+  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, PUBLIC',v_role);
+  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, PUBLIC',v_role);
+  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated, PUBLIC',v_role);
+  -- PUBLIC EXECUTE is a global PostgreSQL default, not removable per schema.
+  -- Only future functions created by this owner are affected.
+  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated',v_role);
+ END LOOP;
+END
+$hardening$;
+COMMIT;

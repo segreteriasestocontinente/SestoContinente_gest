@@ -1,0 +1,7 @@
+# SQL least-privilege candidate (isolated QA only)
+Base e1efed0 / PR 18; independent branch. No hosted SQL, migration repair, deployment or upgrade. Candidate outside canonical migration directory; no production authorization.
+- Application-owned public relations: revoke anon/PUBLIC table access; revoke authenticated TRUNCATE, TRIGGER, REFERENCES; revoke table DML for authenticated where no applicable permissive policy exists. Preserve column-specific grants, existing authenticated SELECT, service-role ACL and all RLS expressions.
+- Revoke client execution of trigger-returning functions (including correggi_date_revisione); keep existing triggers. Revoke anonymous access to CdA and course normalization helpers; preserve existing authenticated execution.
+- Revoke automatic client defaults for postgres, and supabase_admin only if authorized in local DB. Global default PUBLIC EXECUTE removal affects future functions of that owner; explicit GRANT is required for future legitimate RPC. No managed platform schema changes.
+- SQL catalog gate plus synthetic objects created in a rolled-back transaction; six-role actual PostgREST matrix and existing integrated approval/medical/member E2E. These are gates to verify, not claimed passes.
+- Managed-owner permissions, column ACLs, future migration grants, anonymous public pages and complete browser regressions require verification before release. No blanket change to service-role grants or Storage policies.
