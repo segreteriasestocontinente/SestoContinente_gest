@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   member-qa:
+    name: RC canonical ACL and full E2E gate
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'release/3.2-consolidated-rc' || github.base_ref == 'release/3.2-consolidated-rc'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
