@@ -12,7 +12,7 @@ export function Drawer({title,trigger,children,initialOpen=false,variant='drawer
  const dialog=useRef<HTMLDialogElement>(null),button=useRef<HTMLButtonElement>(null),closeButton=useRef<HTMLButtonElement>(null);
  const titleId=useId(),path=usePathname();
  const openedRoute=useRef('');
- const openedAt=useRef(0);
+ const openedAt=useRef(0),openingPoint=useRef<{x:number;y:number}|null>(null);
  const previousInitial=useRef(initialOpen);
  useEffect(()=>setMounted(true),[]);
  useEffect(()=>{if(previousInitial.current!==initialOpen){previousInitial.current=initialOpen;setOpen(initialOpen);}},[initialOpen]);
@@ -50,10 +50,10 @@ export function Drawer({title,trigger,children,initialOpen=false,variant='drawer
   return()=>{observer.disconnect();window.removeEventListener('popstate',check);};
  },[path,open,mounted]);
  return <>
- <button ref={button} type="button" className={'sc-button '+(danger?'sc-button-danger':primary?'sc-button-primary':'sc-button-secondary')} aria-haspopup="dialog" onClick={()=>setOpen(true)}>{trigger}</button>
+ <button ref={button} type="button" className={'sc-button '+(danger?'sc-button-danger':primary?'sc-button-primary':'sc-button-secondary')} aria-haspopup="dialog" onClick={e=>{openingPoint.current=e.detail>0?{x:e.clientX,y:e.clientY}:null;setOpen(true);}}>{trigger}</button>
  {mounted&&open&&createPortal(<dialog ref={dialog} data-sc-panel className={'sc-editor-dialog sc-editor-'+variant+(danger&&variant==='modal'?' sc-editor-confirm':'')} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close();}} >
   <div className="sc-editor-inner">
-   <header className="sc-editor-header"><h2 id={titleId}>{title}</h2><button ref={closeButton} type="button" className="sc-icon-button" aria-label="Chiudi pannello" onClick={e=>{if(e.detail>0&&performance.now()-openedAt.current<500)return;close();}}><Icon name="close"/></button></header>
+   <header className="sc-editor-header"><h2 id={titleId}>{title}</h2><button ref={closeButton} type="button" className="sc-icon-button" aria-label="Chiudi pannello" onClick={e=>{if(e.detail>0&&performance.now()-openedAt.current<500&&openingPoint.current&&Math.hypot(e.clientX-openingPoint.current.x,e.clientY-openingPoint.current.y)<12)return;close();}}><Icon name="close"/></button></header>
    <div className="sc-editor-body">{children}</div>
   </div>
  </dialog>,document.body)}

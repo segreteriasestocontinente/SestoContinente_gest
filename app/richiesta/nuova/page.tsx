@@ -13,7 +13,8 @@ export default async function NewRequest({searchParams}:{searchParams:Promise<{m
   const {data:request,error:requestError} = await supabase.from('richieste').select('*').eq('utente_id',user.id).maybeSingle();
   if(requestError)return <div className="container narrow"><h1>Domanda non disponibile</h1><p>Impossibile leggere la pratica. Riprova o contatta la segreteria.</p></div>;
   if (request && !['bozza','integrazione_richiesta'].includes(request.stato)) redirect('/richiesta/stato');
-  const legal=applicationLegalConfig(user.id);
+  const initialLegal=applicationLegalConfig(user.id);
+  const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.testMode?await (await import('@/lib/legal-documents')).managedLegal(initialLegal):initialLegal;
   const {data:scelta,error:sceltaError}=await supabase.from('scelte_iscrizione').select('id,scelta,versione').eq('utente_id',user.id).eq('tipo','immagini').order('id',{ascending:false}).limit(1).maybeSingle();
   if(sceltaError)return <div className="container narrow"><h1>Scelte non disponibili</h1><p>Non è possibile leggere le dichiarazioni già registrate. Riprova prima di modificare la domanda.</p><Link href="/richiesta/stato">Torna alla domanda</Link></div>;
   if(request&&(request.versione_statuto||request.versione_privacy)&&isTestApplication(request)!==legal.testMode)return <div className="container narrow"><h1>Modalità della pratica non disponibile</h1><p>Non è possibile convertire una pratica reale in collaudo o viceversa. Contatta la segreteria.</p><Link href="/richiesta/stato">Torna alla pratica</Link></div>;

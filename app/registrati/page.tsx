@@ -13,7 +13,8 @@ import PasswordField from '@/components/PasswordField';
 export default async function Register({searchParams}:{searchParams:Promise<{msg?:string;ok?:string}>}){
  const [{msg,ok},access]=await Promise.all([searchParams,getNavigationAccess()]);
  if(access.enabled)redirect('/smista');
- const legal=informativaRegistrazione();
+ const initialLegal=informativaRegistrazione();
+ const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.test?await (await import('@/lib/legal-documents')).managedRegistration(initialLegal):initialLegal;
  return <div className="sc-auth-shell sc-register-shell sc-marine-preview"><section className="sc-card sc-auth-panel"><div className="sc-auth-decoration" aria-hidden="true"/><p className="eyebrow">Adesione · Account</p><div className="sc-auth-title"><span className="sc-heading-icon sc-area-secretariat"><Icon name={ok==='verifica'?'mail':'users'}/></span><h1>{ok==='verifica'?'Verifica la tua email':'Crea il tuo account'}</h1></div><p>{ok==='verifica'?'Apri il messaggio che hai ricevuto e conferma il tuo indirizzo email prima di continuare.':'Prima crea un accesso personale; dopo la verifica email potrai compilare la domanda di adesione.'}</p>
  <ol className="sc-registration-steps" aria-label="Passaggi per l’adesione">{['Creazione account','Verifica email','Domanda di adesione','Verifica associativa'].map((step,i)=><li key={step} aria-current={i===(ok==='verifica'?1:0)?'step':undefined}><span>{i+1}</span>{step}</li>)}</ol>
  {legal.test&&<Alert tone="warning" title="COLLAUDO" announce>Usa esclusivamente dati inventati. Le dichiarazioni sono simulate.</Alert>}

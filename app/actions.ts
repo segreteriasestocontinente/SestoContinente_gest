@@ -28,7 +28,8 @@ export async function registerAction(form: FormData) {
   const supabase = await createClient();
   const origin = process.env.NEXT_PUBLIC_SITE_URL;
   if (!origin) return {error:'Registrazione temporaneamente non disponibile. Contatta la segreteria.'};
-  const legal=informativaRegistrazione(),scelta=imageChoice(form);
+  const initialLegal=informativaRegistrazione();
+  const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.test?await (await import('@/lib/legal-documents')).managedRegistration(initialLegal):initialLegal,scelta=imageChoice(form);
   if(asText(form,'privacy_versione_vista')!==legal.versione||asText(form,'immagini_versione_vista')!==(legal.test?'TEST-COLLAUDO-1':versioneImmagini))return {error:'L’informativa è stata aggiornata. Ricarica la registrazione e leggila nuovamente.'};
   if(!legal.url||form.get('presa_visione')!=='on'||!['','si','no'].includes(scelta))return {error:'Apri l’informativa e conferma la presa visione.',field:'presa_visione'};
   const { data, error } = await supabase.auth.signUp({
@@ -118,7 +119,8 @@ export async function saveApplicationAction(form: FormData) {
   const flagStatuto=form.get('flag_statuto')==='on';
   const flagPrivacy=form.get('flag_privacy')==='on';
   if(!flagStatuto||!flagPrivacy)return {error:'Conferma la presa visione di statuto e informativa privacy.'};
-  const legal=applicationLegalConfig(user.id);
+  const initialLegal=applicationLegalConfig(user.id);
+  const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.testMode?await (await import('@/lib/legal-documents')).managedLegal(initialLegal):initialLegal;
   if(!legal.configured)return {error:'Registrazione temporaneamente non disponibile: statuto o informativa privacy non configurati. Contatta la segreteria.'};
   if(asText(form,'statuto_versione_vista')!==legal.statutoVersion||asText(form,'privacy_versione_vista')!==legal.privacyVersion||asText(form,'immagini_versione_vista')!==(legal.testMode?'TEST-COLLAUDO-1':versioneImmagini))return {error:'I documenti sono stati aggiornati. Ricarica la domanda e conferma nuovamente la presa visione.'};
   const {data:prior,error:priorError}=await supabase.from('richieste').select('versione_statuto,versione_privacy').eq('utente_id',user.id).maybeSingle();

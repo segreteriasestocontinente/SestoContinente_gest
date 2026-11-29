@@ -20,6 +20,7 @@ jobs:
       MEMBER_QA_LOCAL_ONLY: '1'
       QA_ISOLATED_ENV: 'true'
       SESTO_TEST_MODE: 'true'
+      SESTO_LEGAL_MANAGED: 'true'
       SESTO_EMAIL_MODE: simulate
       QA_BASE_URL: http://127.0.0.1:3314
       SC_STRUCTURAL_RPC: 'false'

@@ -72,6 +72,24 @@ try{
  }
  const p=rolePages.get('socio'),s=rolePages.get('segreteria'),ad=rolePages.get('amministratore');
  const errors=[];for(const x of [p,s,ad])x.on('pageerror',e=>errors.push(e.message));
+ const legalPath='/gestionale/amministrazione-dati/statuto-privacy';
+ await ad.goto(origin+legalPath);await ad.getByRole('heading',{name:'Statuto e privacy',exact:true}).waitFor();
+ const originalPrivacy=await ad.locator('textarea[name=testo]').inputValue();
+ check(originalPrivacy.includes('FIPSAS')&&originalPrivacy.includes('sestocontinentereggioemilia@gmail.com'),'Informativa ufficiale iniziale corretta');
+ const previousPrivacy=await ad.locator('input[name=versione_attesa]').inputValue();
+ await ad.locator('textarea[name=testo]').fill(originalPrivacy+'\n\nNota sintetica di collaudo locale.');
+ await ad.locator('input[name=conferma]').check();
+ await ad.getByRole('button',{name:'Pubblica nuova versione'}).click();
+ await ad.getByText('Nuova versione pubblicata.',{exact:true}).waitFor();
+ const newVersion=await ad.locator('input[name=versione_attesa]').inputValue();
+ check(newVersion!==previousPrivacy,'Modifica genera nuova versione');
+ const oldDoc=await ad.request.get(origin+'/informativa-privacy?versione='+previousPrivacy);
+ const newDoc=await ad.request.get(origin+'/informativa-privacy?versione='+newVersion);
+ check(oldDoc.ok()&&!(await oldDoc.text()).includes('Nota sintetica di collaudo locale.'),'Versione precedente resta invariata');
+ check(newDoc.ok()&&(await newDoc.text()).includes('Nota sintetica di collaudo locale.'),'Nuova versione consultabile');
+ await s.goto(origin+legalPath);check(new URL(s.url()).pathname!==legalPath,'Segreteria non può modificare informativa');
+ await s.goto(origin+'/gestionale/richieste');await s.getByRole('heading',{name:/Adesioni da perfezionare/}).waitFor();
+ check(await s.getByRole('table',{name:'Adesioni da perfezionare'}).getByText('QA socio Collaudo',{exact:true}).count()===1,'Adesione manuale visibile nella coda domande');
  async function waitProvince(page,field,expected){
   await page.waitForFunction(([name,value])=>document.querySelector('input[name="'+name+'"]')?.value===value,[field,expected],{timeout:15000});
  }

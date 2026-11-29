@@ -59,3 +59,11 @@ test('Adesioni manuali e tesseramenti mancanti: elenco derivato da adesioni real
  for(const p of ['app/gestionale/richieste/page.tsx','app/organi-sociali/page.tsx','app/gestionale/moduli/[modulo]/page.tsx'])assert.match(read(p),/<CodaAdesioni/);
  assert.match(read('app/gestionale/moduli/[modulo]/page.tsx'),/f.name==='adesione_id'&&references.adesioni\?\.some/);
 });
+
+test('Informative: pubblicazione admin, archivio privato e versioni append-only',()=>{
+ const legal=read('lib/legal-documents.ts'),action=read('app/gestionale/amministrazione-dati/statuto-privacy/actions.ts');
+ assert.match(action,/await requireAdmin\(\)/);assert.match(legal,/public:false/);assert.match(legal,/upsert:false/);
+ assert.match(legal,/current.version!==expected/);assert.match(legal,/validVersion\(version\)/);
+ assert.match(read('app/actions.ts'),/managedLegal\(initialLegal\)/);
+ assert.match(read('app/registrati/page.tsx'),/managedRegistration\(initialLegal\)/);
+});
