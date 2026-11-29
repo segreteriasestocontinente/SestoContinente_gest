@@ -160,11 +160,27 @@ try{
  await s.goto(origin+staffCourses+'?tab=allievi');await s.getByRole('heading',{name:editionName,exact:true}).waitFor();
  check(await s.locator('[name=massimo_partecipanti]').count()===0,'Capienza assente dalla scheda corso');
  const requestRow=s.getByRole('row').filter({hasText:'Collaudo approvato'});await requestRow.waitFor();await requestRow.getByRole('button',{name:'Cambia stato'}).click();check(await s.getByRole('dialog').locator('option[value=iscritto]').isDisabled(),'Conferma vietata senza tessera');
+ await s.goto(origin+'/gestionale/moduli/adesioni?edit='+adhesion+'&persona='+student.id);
+ const adhesionDialog=s.getByRole('dialog',{name:/Modifica adesione/i});
+ await adhesionDialog.locator('select[name=stato]').selectOption('attiva');
+ await adhesionDialog.getByRole('button',{name:'Salva modifiche',exact:true}).click();
+ await adhesionDialog.getByText(/Per attivare l’adesione seleziona una delibera CdA approvata/).waitFor();
+ check((await ok(db.from('adesioni').select('stato').eq('id',adhesion).single())).stato==='da_perfezionare','Attivazione senza delibera bloccata con errore esplicito');
  const verbale=randomUUID();
  await ok(db.from('cda_verbali').insert({id:verbale,data_consiglio:date(0),oggetto:'QA delibera',tipo:'Approvazione Adesioni Soci',stato:'approvato',percorso_docx:verbale+'/bozza.docx',percorso_pdf:verbale+'/delibera.pdf',approvato_il:new Date().toISOString(),creato_da:staff.id}));
- await ok(db.from('adesioni').update({stato:'attiva',verbale_cda_id:verbale}).eq('id',adhesion));
+ // Il verbale è una fixture sintetica; l'attivazione avviene dal vero modulo di segreteria.
+ await s.reload();
+ await adhesionDialog.locator('select[name=stato]').selectOption('attiva');
+ const minutesField=adhesionDialog.locator('[name=verbale_cda_id]');
+ const minutesType=await minutesField.evaluate(el=>el.tagName);
+ if(minutesType==='SELECT')await minutesField.selectOption(verbale);
+ else {const wrapper=minutesField.locator('xpath=..');await wrapper.locator('button').first().click();await wrapper.getByRole('option').first().click();}
+ await adhesionDialog.getByRole('button',{name:'Salva modifiche',exact:true}).click();
+ await s.waitForURL(u=>u.pathname==='/gestionale/soci/'+student.id&&u.searchParams.get('msg')==='elemento_salvato');
+ const activated=await ok(db.from('adesioni').select('stato,verbale_cda_id').eq('id',adhesion).single());
+ check(activated.stato==='attiva'&&activated.verbale_cda_id===verbale,'Segreteria attiva adesione dal modulo con delibera approvata');
  await ok(db.from('tesseramenti').insert({adesione_id:adhesion,ente:'QA',stato:'attiva',scade_il:date(100)}));
- await s.reload();await requestRow.getByRole('button',{name:'Cambia stato'}).click();await s.getByRole('dialog').locator('select[name=stato]').selectOption('iscritto');await s.getByRole('dialog').getByRole('button',{name:'Salva',exact:true}).click();
+ await s.goto(origin+staffCourses+'?tab=allievi');await requestRow.getByRole('button',{name:'Cambia stato'}).click();await s.getByRole('dialog').locator('select[name=stato]').selectOption('iscritto');await s.getByRole('dialog').getByRole('button',{name:'Salva',exact:true}).click();
  await s.waitForURL(u=>u.searchParams.has('msg'));check((await ok(db.from('iscrizioni_corsi').select('stato').eq('id',req.id).single())).stato==='iscritto','Segreteria conferma dopo tesseramento');
  await ok(db.from('iscrizioni_corsi').insert({edizione_id:edition,persona_id:child.id,stato:'iscritto'}));
  check((await ok(db.from('iscrizioni_corsi').select('id').eq('edizione_id',edition).eq('stato','iscritto'))).length===2,'Superato precedente limite senza alterarlo');
