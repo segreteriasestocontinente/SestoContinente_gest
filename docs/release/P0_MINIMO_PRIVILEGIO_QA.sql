@@ -2,7 +2,7 @@
 -- RLS expressions and business functions are deliberately unchanged.
 BEGIN;
 DO $hardening$
-DECLARE o record; col record; perm text; v_role text; auth_can_execute boolean;
+DECLARE o record; col record; perm text; auth_can_execute boolean;
 BEGIN
  FOR o IN
   SELECT c.oid,c.relname,c.relkind,c.relrowsecurity
@@ -51,21 +51,13 @@ BEGIN
   EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon',o.sig);
   IF auth_can_execute THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated',o.sig); END IF;
  END LOOP;
- -- Default grants are owner-specific. Apply to the application owner; apply
- -- the managed owner only when the isolated DB permits it. Report any gap.
- FOREACH v_role IN ARRAY ARRAY['postgres','supabase_admin'] LOOP
-  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=v_role) THEN CONTINUE; END IF;
-  IF NOT pg_has_role(current_user,v_role,'MEMBER') THEN
-   RAISE WARNING 'Default grants for % require managed-owner authorization; not modified',v_role;
-   CONTINUE;
-  END IF;
-  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, PUBLIC',v_role);
-  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, PUBLIC',v_role);
-  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated, PUBLIC',v_role);
-  -- PUBLIC EXECUTE is a global PostgreSQL default, not removable per schema.
-  -- Only future functions created by this owner are affected.
-  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated',v_role);
- END LOOP;
+ -- Only application-owner defaults are changed. Supabase owns and manages
+ -- supabase_admin: do not alter its ACLs, membership or objects.
+ IF current_user<>'postgres' THEN RAISE EXCEPTION 'Application migration must run as postgres'; END IF;
+ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, PUBLIC;
+ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, PUBLIC;
+ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated, PUBLIC;
+ ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated;
 END
 $hardening$;
 COMMIT;

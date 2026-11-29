@@ -58,8 +58,14 @@ jobs:
         run: |
           # Explicit synthetic ACLs demonstrate column revocations, not just table revocations.
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "GRANT SELECT(nome), REFERENCES(id) ON public.persone TO anon; GRANT REFERENCES(id) ON public.persone TO authenticated;"
+          # Verify that the managed role's defaults remain byte-for-byte unchanged.
+          acl_query="select coalesce(string_agg(d.defaclobjtype::text||':'||d.defaclnamespace::text||':'||d.defaclacl::text,E'\\n' order by d.defaclnamespace,d.defaclobjtype),'') from pg_default_acl d join pg_roles r on r.oid=d.defaclrole where r.rolname='supabase_admin'"
+          before=$(psql "$TEST_0019_DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "$acl_query")
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_MINIMO_PRIVILEGIO_QA.sql
           node scripts/test-minimum-privileges.cjs
+          after=$(psql "$TEST_0019_DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "$acl_query")
+          test "$before" = "$after"
+          node scripts/verify-sql-privilege-boundary.cjs
       - name: Concurrent duplicate prevention and legitimate repeat operations after ACL hardening
         run: node scripts/test-duplicate-prevention.cjs
       - name: Upload regression tests

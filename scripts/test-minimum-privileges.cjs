@@ -42,5 +42,5 @@ const db=new Client({connectionString:url});
  }finally{await db.query('rollback');}
  const remaining=await query("select r.rolname,d.defaclobjtype,d.defaclacl::text acl from pg_default_acl d join pg_roles r on r.oid=d.defaclrole join pg_namespace n on n.oid=d.defaclnamespace where n.nspname='public' and r.rolname in ('postgres','supabase_admin') and exists(select 1 from aclexplode(d.defaclacl) a join pg_roles g on g.oid=a.grantee where g.rolname in ('anon','authenticated'))");
  assert.ok(!remaining.some(x=>x.rolname==='postgres'),'application-owner defaults not closed');
- if(remaining.length)console.log('MANAGED_OWNER_REVIEW_REQUIRED '+JSON.stringify(remaining));else console.log('PASS managed-owner public defaults contain no client grants (where present)');
+ console.log('Managed-owner default ACLs intentionally unchanged; separate ownership boundary gate required. Remaining managed entries: '+remaining.filter(x=>x.rolname==='supabase_admin').length);
 }finally{await db.end();}})().catch(e=>{console.error(e);process.exitCode=1;});
