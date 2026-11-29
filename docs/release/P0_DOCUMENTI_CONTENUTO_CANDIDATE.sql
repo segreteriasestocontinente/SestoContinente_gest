@@ -18,7 +18,7 @@ CREATE POLICY documenti_destinazione_persona_p0 ON public.documenti
 -- The session actor is supplied by the server, never taken from form fields.
 CREATE FUNCTION public.riserva_documento_verificato_p0(p_attore uuid,p_dati jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
-AS $
+AS $$
 DECLARE d public.documenti%ROWTYPE; v_id uuid; staff boolean; admin boolean; medico boolean; ext text; v_autore text;
 BEGIN
  -- No JWT impersonation: Supabase reserves request.jwt.claim.* parameters.
@@ -71,7 +71,7 @@ BEGIN
  WHERE tabella='documenti' AND operazione='INSERT' AND record_id=v_id;
  IF NOT FOUND THEN RAISE EXCEPTION 'Tracciamento documento non disponibile'; END IF;
  RETURN v_id;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.riserva_documento_verificato_p0(uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.riserva_documento_verificato_p0(uuid,jsonb) TO service_role;
 REVOKE INSERT,UPDATE,TRUNCATE ON public.documenti FROM anon,authenticated;
