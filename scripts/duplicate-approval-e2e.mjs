@@ -25,11 +25,15 @@ try{
   await ok(db.from('persone').insert({id:person,nome:'Mario',cognome:surname,data_nascita:'1990-01-01',codice_fiscale:cf,email:applicant.email}));
   const ad=await ok(db.from('adesioni').insert({persona_id:person,stagione_id:season,stato:'da_perfezionare'}).select('id').single());
   await ok(db.from('richieste').insert({id:request,utente_id:applicant.id,stato:'in_verifica',nome:'Mario',cognome:surname,data_nascita:'1990-01-01',luogo_nascita:'Reggio Emilia',codice_fiscale:cf,indirizzo:'Via QA',cap:'42100',comune:'Reggio Emilia',telefono:'000',presa_visione:true,informativa_versione:'QA',flag_statuto:true,flag_privacy:true,versione_statuto:'QA',versione_privacy:'QA'}));
-  const ctx=await engine.newContext(options);const p=await ctx.newPage();const errors=[];
-  p.on('pageerror',e=>{errors.push({message:e.message,stack:e.stack});console.error(name+' pageerror: '+e.message+'\n'+(e.stack??''));});
+  const ctx=await engine.newContext(options);const p=await ctx.newPage();const errors=[],requestFailures=[];let phase='login';
+  p.on('requestfailed',req=>{const h=req.headers();const record={phase,path:new URL(req.url()).pathname,type:req.resourceType(),rsc:h.rsc==='1',prefetch:h['next-router-prefetch']==='1'||Boolean(h['next-router-segment-prefetch']),failure:req.failure()?.errorText};requestFailures.push(record);console.error(name+' requestfailed: '+JSON.stringify(record));});
+  p.on('pageerror',e=>{errors.push({phase,route:new URL(p.url()).pathname,message:e.message,stack:e.stack,recentFailures:requestFailures.slice(-5)});console.error(name+' pageerror: '+e.message+'\n'+(e.stack??''));});
   try{
    await p.goto(origin+'/accedi');await p.locator('input[name=email]').first().fill(actor.email);await p.locator('input[name=password]').fill(password);await p.getByRole('button',{name:'Accedi',exact:true}).click();
    await p.waitForURL(u=>!['/accedi','/smista'].includes(u.pathname),{timeout:30000});
+   await p.getByRole('heading',{level:1}).first().waitFor({state:'visible'});
+   await p.waitForLoadState('load');
+   phase='open-practice';
    await p.goto(origin+'/gestionale/richieste/'+request);
    const button=p.getByRole('button',{name:'Collega anagrafica e approva',exact:true});await button.waitFor();
    check(await button.isDisabled(),name+' initial confirmation required');
@@ -38,6 +42,7 @@ try{
    await p.locator('textarea[name=motivo_interno]').fill('Identita verificata in collaudo.');
    check(await button.isEnabled(),name+' enabled after confirmations');
    await p.screenshot({path:out+'/'+name+'-before.png',fullPage:true});
+   phase='submit-approval';
    await button.click();await p.waitForURL(u=>u.searchParams.get('msg')==='approvata',{timeout:20000});
    await p.getByText('Apri scheda socio',{exact:true}).waitFor();
    const r=await ok(db.from('richieste').select('stato,persona_id').eq('id',request).single());
