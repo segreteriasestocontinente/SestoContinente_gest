@@ -19,8 +19,10 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
       MEMBER_QA_LOCAL_ONLY: '1'
       QA_ISOLATED_ENV: 'true'
-      SESTO_TEST_MODE: 'true'
+      SESTO_TEST_MODE: 'false'
       SESTO_LEGAL_MANAGED: 'true'
+      STATUTO_VERSION: 'QA-STATUTO-1'
+      NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
       SESTO_EMAIL_MODE: simulate
       QA_BASE_URL: http://127.0.0.1:3314
       SC_STRUCTURAL_RPC: 'false'
@@ -67,6 +69,9 @@ jobs:
       - run: npm run check:source
       - run: npm run typecheck
       - run: npm run test:static
+        env:
+          SESTO_LEGAL_MANAGED: 'false'
+          SESTO_TEST_MODE: 'true'
       - name: Database Supabase locale usa-e-getta
         id: local
         shell: bash

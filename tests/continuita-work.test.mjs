@@ -32,13 +32,15 @@ test('Regressioni Work: doppio clic, reset solo dopo successo e data italiana',(
  assert.match(action,/ottenuto_il>todayRome\(\)/);
 });
 
-test('QA nuova registrazione effettiva confinata a localhost e documenti simulati',()=>{
+test('QA nuova registrazione effettiva confinata a localhost con documenti versionati',()=>{
  const script=read('scripts/member-patch-e2e.mjs'),workflow=read('.github/workflows/member-patch-qa.yml');
  assert.match(script,/MEMBER_QA_LOCAL_ONLY!=='1'/);
  assert.match(script,/await rp.goto\(confirmation.href/);
  assert.match(script,/flag_privacy/);
  assert.match(script,/submitted.immagini_scelta===false/);
- assert.match(workflow,/SESTO_TEST_MODE: 'true'/);
+ assert.match(workflow,/SESTO_TEST_MODE: 'false'/);
+ assert.match(workflow,/SESTO_LEGAL_MANAGED: 'true'/);
+ assert.match(script,/submitted.versione_privacy===newVersion/);
  assert.match(workflow,/SC_STRUCTURAL_RPC: 'false'/);
  assert.match(workflow,/SC_STRUCTURAL_RPC_RELEASE: 'false'/);
 });

@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),ts=require('typescript');
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+// These unit fixtures describe the legacy env-based config; managed legal is exercised in its own local E2E.
+process.env.SESTO_LEGAL_MANAGED='false';
 function load(path,deps={}){
  const js=ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const exports={};new Function('exports','require',js)(exports,id=>deps[id]??require(id));return exports;

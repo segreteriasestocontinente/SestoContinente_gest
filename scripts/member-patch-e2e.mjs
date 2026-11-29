@@ -257,9 +257,11 @@ try{
  check((await ok(db.from('collegamenti_persone').select('persona_id').eq('utente_id',member.id))).some(x=>x.persona_id===student.id),'Anagrafica invariata dopo cambio email');
  check(Boolean((await studentClient.auth.signInWithPassword({email:member.email,password})).error),'Vecchia email non accede dopo conferma');
  member.email=newEmail;const fresh=await context();await login(fresh.p,member);check(new URL(fresh.p.url()).pathname==='/area-personale','Nuovo login funzionante da sessione indipendente');await fresh.ctx.close();
- // Registrazione completa: account nuovo, email Mailpit, documenti di prova e domanda.
+ // Registrazione completa con configurazione documentale reale, account sintetico e Mailpit locale.
  const registration=await context(),rp=registration.p,registrationEmail='memberqa-'+run+'-registration@example.invalid';
  await rp.goto(origin+'/registrati');
+ const currentPrivacyHref=await rp.locator('a[href^="/informativa-privacy?versione="]').getAttribute('href');
+ check(currentPrivacyHref==='/informativa-privacy?versione='+newVersion,'Registrazione usa la nuova versione pubblicata');
  await rp.locator('input[name=email]').fill(registrationEmail);
  await rp.locator('input[name=password]').fill(password);
  await rp.locator('input[name=confirm]').fill(password);
@@ -292,10 +294,10 @@ try{
  if(new URL(rp.url()).pathname==='/accedi')await login(rp,{email:registrationEmail});
  await rp.goto(origin+'/richiesta/nuova');
  await rp.getByRole('heading',{name:'Compila la domanda',exact:true}).waitFor();
- for(const kind of ['statuto','privacy']){
-  const doc=await registration.ctx.request.get(origin+'/richiesta/documenti-test?tipo='+kind);
-  check(doc.ok()&&(await doc.text()).includes('TEST-COLLAUDO-1'),'Documento di prova consultabile: '+kind);
- }
+ const doc=await registration.ctx.request.get(origin+currentPrivacyHref);
+ check(doc.ok()&&(await doc.text()).includes('Nota sintetica di collaudo locale.'),'Informativa pubblicata consultabile dal richiedente');
+ check(await rp.locator('a[href="https://example.invalid/statuto-qa.pdf"]').count()===1,'Statuto configurato presente nella domanda');
+ check(await rp.locator('input[name=privacy_versione_vista]').inputValue()===newVersion,'Domanda usa la stessa versione pubblicata');
  const application=rp.locator('form.sc-application');
  for(const [name,value] of Object.entries({nome:'Elia',cognome:'Registrazione QA '+run,data_nascita:'2000-01-01',luogo_nascita:'Maranello',indirizzo:'Via di prova 1',cap:'41053',comune:'Maranello',telefono:'3331234589'}))await application.locator('input[name='+name+']').fill(value);
  await waitProvince(rp,'provincia_nascita','MO');check(true,'Adesione: provincia di nascita automatica');
@@ -312,7 +314,7 @@ try{
  await rp.waitForURL(u=>u.pathname==='/richiesta/stato'&&u.searchParams.get('msg')==='inviata',{timeout:30000});
  const submitted=await ok(db.from('richieste').select('stato,flag_statuto,flag_privacy,provincia_nascita,versione_statuto,versione_privacy,immagini_scelta').eq('utente_id',confirmed.user.id).single());
  check(submitted.stato==='inviata'&&submitted.flag_statuto&&submitted.flag_privacy&&submitted.provincia_nascita==='MO'&&submitted.immagini_scelta===false,'Adesione simulata persistita con privacy positiva e foto negative');
- check(submitted.versione_statuto==='TEST-COLLAUDO-1'&&submitted.versione_privacy==='TEST-COLLAUDO-1','Versioni di prova distinte da quelle ufficiali');
+ check(submitted.versione_statuto==='QA-STATUTO-1'&&submitted.versione_privacy===newVersion,'Versioni esatte persistite nel database locale');
  await rp.goto(origin+'/gestionale');check(new URL(rp.url()).pathname!=='/gestionale','Richiedente non accede area amministrativa');
  await registration.ctx.close();
  // Controllo responsivo di profilo, corsi e certificati su desktop/iPad/iPhone.
