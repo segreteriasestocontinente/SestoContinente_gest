@@ -103,6 +103,29 @@ await memberPage.goto(origin+'/area-personale?tab=notifiche');await memberPage.g
 await memberPage.locator('input[name=rilasciato_il]').fill(date(-1));await memberPage.locator('input[name=scade_il]').fill(date(90));await memberPage.locator('input[name=file]').setInputFiles({name:'qa.pdf',mimeType:'application/pdf',buffer:bytes});await memberPage.getByRole('button',{name:'Carica certificato',exact:true}).click();await memberPage.getByText('Documento ricevuto, in attesa di verifica amministrativa.').waitFor({timeout:30000});check(true,'Caricamento PDF tramite browser riuscito');
 await openList(page);check((await row(page,'QA Mancante').innerText()).includes('In attesa di verifica'),'Documento caricato appare in verifica');
 check(await row(page,'QA Mancante').getByRole('button',{name:'Invia notifica'}).count()===0,'Sollecito non disponibile dopo caricamento');
+// A regular member uses the actual archive form, not the service client.
+const archiveTitle='Archivio QA '+randomUUID().slice(0,8),archiveCategory='QA documento';
+async function submitArchive(title){
+ await memberPage.goto(origin+'/documenti');
+ await memberPage.getByRole('button',{name:'Carica documento',exact:true}).first().click();
+ const form=memberPage.locator('form').filter({has:memberPage.locator('input[name=file]')});
+ await form.locator('input[name=nome]').fill(title);
+ await form.locator('input[name=categoria]').fill(archiveCategory);
+ await form.locator('input[name=file]').setInputFiles({name:'qa.pdf',mimeType:'application/pdf',buffer:bytes});
+ await form.getByRole('button',{name:'Carica documento',exact:true}).click();
+}
+await submitArchive(archiveTitle);
+await memberPage.getByText('Documento caricato.',{exact:true}).waitFor({timeout:30000});
+const archive=await ok(db.from('documenti').select('id,impronta_invii_p0,percorso_storage').eq('utente_id',b.id).eq('categoria',archiveCategory).single());
+check(/^[a-f0-9]{64}$/.test(archive.impronta_invii_p0),'Impronta archivio calcolata dal server');
+await submitArchive(archiveTitle+' rinominato');
+await memberPage.getByText(/Invio identico già registrato o in corso/).waitFor({timeout:30000});
+check((await ok(db.from('documenti').select('id').eq('utente_id',b.id).eq('categoria',archiveCategory))).length===1,'File identico rinominato non crea secondo documento');
+const tamper=await cb.from('documenti').update({impronta_invii_p0:null}).eq('id',archive.id);
+check(tamper.error?.code==='42501','PostgREST non può rimuovere impronta');
+const fake=await cb.rpc('riserva_documento_verificato_p0',{p_attore:b.id,p_dati:{}});
+check(fake.error?.code==='42501','PostgREST non può invocare procedura riservata al server');
+await memberPage.screenshot({path:output+'/archive-duplicate.png',fullPage:true});
 const secretaryContext=await browser.newContext(),secretaryPage=await secretaryContext.newPage();await login(secretaryPage,secretary);await openList(secretaryPage);check(true,'Segreteria autorizzata alla pagina');
 check(errorLogs.length===0,'Nessuna eccezione JavaScript desktop');
 await browser.close();await writeFile(output+'/report.json',JSON.stringify({passed:report.length,checks:report},null,2));
