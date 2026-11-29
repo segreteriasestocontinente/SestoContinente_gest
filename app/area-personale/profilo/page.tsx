@@ -1,3 +1,4 @@
+import ComuneProvincia from '@/components/ComuneProvincia';
 import EditForm from '@/components/EditForm';
 import SceltaImmagini from '@/components/SceltaImmagini';
 import {applicationLegalConfig} from '@/lib/application-config';
@@ -50,16 +51,14 @@ export default async function MyProfile({searchParams}:{searchParams:Promise<{ms
  {latest&&<p role="status" className="notice">{labels[latest.stato]??latest.stato}{latest.motivazione_esito?' · '+latest.motivazione_esito:''}</p>}
  {correctionError?<p role="alert">Impossibile caricare le rettifiche.</p>:pending&&pending.richiedente_id!==user.id?<p>Un altro account collegato ha già inviato una rettifica.</p>:<EditForm key={p.id+":"+(pending?.revisione??"nuova")+":"+(latest?.id??"nessuna")} action={requestIdentityCorrection} successHref="/area-personale/profilo?msg=rettifica_ok" className="stack" showValidationErrors><input type="hidden" name="persona_id" value={p.id}/>{pending&&<input type="hidden" name="revisione" value={pending.revisione}/>}<div className="form-grid">
  <label>Nome<input name="nome" required maxLength={100} defaultValue={identity.nome}/></label><label>Cognome<input name="cognome" required maxLength={100} defaultValue={identity.cognome}/></label>
- <label>Data di nascita<input type="date" name="data_nascita" defaultValue={identity.data_nascita??''}/></label><label>Comune / luogo di nascita<input name="luogo_nascita" maxLength={150} defaultValue={identity.luogo_nascita??''}/></label>
- <label>Provincia di nascita<input name="provincia_nascita" maxLength={2} defaultValue={identity.provincia_nascita??''}/></label><label>Stato di nascita<input name="stato_nascita" maxLength={100} defaultValue={identity.stato_nascita??''}/></label>
+ <label>Data di nascita<input type="date" name="data_nascita" defaultValue={identity.data_nascita??''}/></label><ComuneProvincia tipo="nascita" comune={identity.luogo_nascita??''} provincia={identity.provincia_nascita??''}/><label>Stato di nascita<input name="stato_nascita" maxLength={100} defaultValue={identity.stato_nascita??''}/></label>
  <label>Sesso ai fini del CF<select name="sesso_cf" defaultValue={identity.sesso_cf??''}><option value="">Non indicato</option><option value="M">M</option><option value="F">F</option></select></label>
  <label>Codice fiscale<input name="codice_fiscale" maxLength={16} defaultValue={identity.codice_fiscale??''}/></label></div>
  <button className="button">{pending?'Aggiorna rettifica':'Richiedi modifica anagrafica'}</button></EditForm>}</section>
  <section className="sc-card"><h3>Residenza e recapiti</h3><EditForm action={updateContact} successHref="/area-personale/profilo?msg=ok" className="stack"><input type="hidden" name="persona_id" value={p.id}/>
  <div className="form-grid"><label>Telefono<input type="tel" name="telefono" maxLength={30} defaultValue={p.telefono??''}/></label><label>Email di contatto<input type="email" name="email" maxLength={254} defaultValue={p.email??''}/></label>
  <label>Indirizzo di residenza<input name="indirizzo" maxLength={250} defaultValue={p.indirizzo??''}/></label>
- <label>CAP<input name="cap" maxLength={10} defaultValue={p.cap??''}/></label><label>Comune<input name="comune" maxLength={100} defaultValue={p.comune??''}/></label>
- <label>Provincia<input name="provincia_residenza" maxLength={2} defaultValue={p.provincia_residenza??''}/></label><label>Stato di residenza<input name="stato_residenza" maxLength={15} defaultValue={p.stato_residenza??''}/></label></div>
+ <label>CAP<input name="cap" maxLength={10} defaultValue={p.cap??''}/></label><ComuneProvincia tipo="residenza" comune={p.comune??''} provincia={p.provincia_residenza??''}/><label>Stato di residenza<input name="stato_residenza" maxLength={15} defaultValue={p.stato_residenza??''}/></label></div>
  <button className="button">Salva recapiti</button></EditForm></section>
  <section className="sc-card"><h3>Contatto di emergenza</h3><p className="muted">Aggiorna la persona da contattare in caso di necessità. Il dato vale per tutti i corsi.</p>
  {contactsError?<p role="alert">Impossibile caricare il contatto. Riprova prima di modificarlo.</p>:<EditForm action={updateEmergencyContact} successHref="/area-personale/profilo?msg=emergenza_ok" className="stack"><input type="hidden" name="persona_id" value={p.id}/><div className="form-grid"><label>Nome e cognome<input name="emergenza_nome" required minLength={2} maxLength={160} defaultValue={emergency?.nominativo??''}/></label><label>Numero di telefono<input type="tel" name="emergenza_telefono" required minLength={5} maxLength={32} defaultValue={emergency?.telefono??''}/></label></div><button className="button">Salva contatto di emergenza</button></EditForm>}</section>

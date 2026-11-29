@@ -1,4 +1,5 @@
 'use server';
+import {compilaProvincia} from '@/lib/province-comuni';
 
 import {validBirthDate,minorAge,imageChoice} from '@/lib/application-input';
 import {informativaRegistrazione} from '@/lib/registrazione';
@@ -124,6 +125,7 @@ export async function saveApplicationAction(form: FormData) {
   if(priorError)return {error:'Impossibile verificare la pratica esistente.'};
   if(prior&&(prior.versione_statuto||prior.versione_privacy)&&isTestApplication(prior)!==legal.testMode)return {error:'Non è possibile convertire una pratica reale in collaudo o viceversa. Contatta la segreteria.'};
   const cf=asText(form,'codice_fiscale').toUpperCase();
+  await compilaProvincia(form,'nascita');
   const paese=asText(form,'stato_nascita'),provincia=asText(form,'provincia_nascita').toUpperCase(),sesso=asText(form,'sesso_cf');
   if(!paese||paese.length>100||(provincia&&!/^[A-Z]{2}$/.test(provincia))||(sesso&&!['M','F'].includes(sesso)))return {error:'Completa Stato, provincia e sesso anagrafico.'};
   if(cf&&!validaCF(cf))return {error:'Controlla il formato e il carattere di controllo del codice fiscale.',field:'codice_fiscale'};

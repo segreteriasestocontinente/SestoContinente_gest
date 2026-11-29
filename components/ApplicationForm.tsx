@@ -1,4 +1,5 @@
 'use client';
+import ComuneProvincia from '@/components/ComuneProvincia';
 import { useState,useRef,useEffect,type FormEvent } from 'react';
 import {useRouter} from 'next/navigation';
 import {validBirthDate,minorAge,todayRome,imageChoice} from '@/lib/application-input';
@@ -66,8 +67,7 @@ export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,le
       <label>Nome *<input name="nome" required minLength={2} defaultValue={saved?.nome}/></label>
       <label>Cognome *<input name="cognome" required minLength={2} defaultValue={saved?.cognome}/></label>
       <label>Data di nascita *<input name="data_nascita" type="date" required min="1900-01-01" max={todayRome()} data-dirty-initial={saved?.data_nascita??''} value={birth} onChange={e=>setBirth(e.target.value)}/></label>
-      <label>Comune di nascita (o città estera) *<input name="luogo_nascita" required minLength={2} defaultValue={saved?.luogo_nascita}/></label>
-      <label>Provincia di nascita (sigla, per l'Italia)<input name="provincia_nascita" maxLength={2} autoCapitalize="characters" defaultValue={saved?.provincia_nascita??''}/></label>
+      <ComuneProvincia tipo="nascita" comune={saved?.luogo_nascita??''} provincia={saved?.provincia_nascita??''} required/>
       <label>Stato di nascita *<input name="stato_nascita" required maxLength={100} defaultValue={saved?.stato_nascita??'Italia'}/></label>
       <label>Sesso anagrafico per il CF<select name="sesso_cf" defaultValue={saved?.sesso_cf??''}><option value="">Non indicato</option><option value="M">M</option><option value="F">F</option></select></label>
       <label className="span-2">Codice fiscale (se disponibile)<input name="codice_fiscale" autoCapitalize="characters" maxLength={16} data-dirty-initial={saved?.codice_fiscale??''} value={cf} onChange={e=>setCf(e.target.value.toUpperCase())} aria-invalid={cfBlocked} placeholder="CF ufficiale di 16 caratteri"/>{cfBlocked&&<span role="alert">Controlla i 16 caratteri del codice fiscale.</span>}<span className="hint">Se non possiedi un codice fiscale italiano, lascia vuoto: la segreteria verificherà la situazione.</span></label>
@@ -92,7 +92,7 @@ export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,le
     </fieldset>
     <div id="dichiarazioni" className="section-head"><span className="step">03</span><div><h2>Privacy e dichiarazioni</h2><p className="muted">{testMode?'Ambiente di prova: inserire esclusivamente dati inventati.':'Controlla i dati e le dichiarazioni prima di inviare la richiesta.'}</p></div></div>
     <label className="check-label"><input name="flag_statuto" type="checkbox" required defaultChecked={saved?.flag_statuto??false}/><span>{testMode?"Simulo la presa visione dello ":"Dichiaro di aver preso visione dello "}{statutoUrl?<a href={statutoUrl} target="_blank" rel="noopener noreferrer">{testMode?"Statuto di prova":"Statuto associativo"}</a>:<strong>Statuto non disponibile</strong>}{testMode?" (solo collaudo).":" e di accettarne le disposizioni."} *</span></label>
-    <label className="check-label"><input name="flag_privacy" type="checkbox" required defaultChecked={saved?.flag_privacy??false}/><span>{testMode?"Simulo la lettura dell’":"Dichiaro di aver ricevuto e letto l’"}{privacyUrl?<a href={privacyUrl} target="_blank" rel="noopener noreferrer">{testMode?"informativa di prova":"informativa privacy"}</a>:<strong>informativa non disponibile</strong>}{testMode?" (solo collaudo).":" (presa visione, non consenso generico al trattamento)."} *</span></label>
+    <label className="check-label"><input name="flag_privacy" type="checkbox" required defaultChecked={saved?.flag_privacy??false}/><span>{testMode?"Simulo la lettura dell’":"Dichiaro di aver ricevuto e letto l’"}{privacyUrl?<a href={privacyUrl} target="_blank" rel="noopener noreferrer">{testMode?"informativa di prova":"informativa privacy"}</a>:<strong>informativa non disponibile</strong>}{testMode?" (solo collaudo).":" e confermo il trattamento dei dati personali necessario alla gestione della domanda e del rapporto associativo, secondo quanto indicato nell’informativa."} *</span></label>
     <SceltaImmagini value={sceltaRegistrata} test={testMode} applicantMinor={minor} expectedId={sceltaAttesa??null}/>
     </fieldset>
     <div aria-live="polite" id="sc-application-feedback" tabIndex={-1}>{error&&<p className="notice error" role="alert">{error}</p>}{pending&&<p>Salvataggio in corso…</p>}</div>

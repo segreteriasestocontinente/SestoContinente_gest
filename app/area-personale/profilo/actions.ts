@@ -1,4 +1,5 @@
 'use server';
+import {compilaProvincia} from '@/lib/province-comuni';
 import {revalidatePath} from 'next/cache';
 import {requireUser} from '@/lib/security';
 
@@ -36,6 +37,7 @@ export async function updateContact(form:FormData){
  try{
   const email=optional(form,'email',254);
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return {error:'Email di contatto non valida.',field:'email'};
+  await compilaProvincia(form,'residenza');
   const province=read(form,'provincia_residenza').toUpperCase();
   if(province&&!/^[A-Z]{2}$/.test(province))return {error:'Usa una sigla provinciale di due lettere.',field:'provincia_residenza'};
   const changes={telefono:optional(form,'telefono',30),indirizzo:optional(form,'indirizzo',250),cap:optional(form,'cap',10),comune:optional(form,'comune',100),provincia_residenza:province||null,stato_residenza:optional(form,'stato_residenza',15),email};
@@ -63,6 +65,7 @@ export async function requestIdentityCorrection(form:FormData){
   const nome=read(form,'nome'),cognome=read(form,'cognome'),data_nascita=dateValue(form,'data_nascita');
   if(!nome||!cognome||nome.length>100||cognome.length>100)return {error:'Inserisci nome e cognome validi.'};
   if(data_nascita&&data_nascita>new Date().toISOString().slice(0,10))return {error:'Data di nascita futura.',field:'data_nascita'};
+  await compilaProvincia(form,'nascita');
   const provincia=read(form,'provincia_nascita').toUpperCase(),sesso=read(form,'sesso_cf'),cf=read(form,'codice_fiscale').toUpperCase();
   if(provincia&&!/^[A-Z]{2}$/.test(provincia))return {error:'Provincia non valida.',field:'provincia_nascita'};
   if(sesso&&!['M','F'].includes(sesso))return {error:'Valore non valido.',field:'sesso_cf'};

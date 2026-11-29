@@ -1,3 +1,4 @@
+import ComuneProvincia from '@/components/ComuneProvincia';
 import {Drawer} from '@/components/ui/Drawer';
 import {PageHeader,StatusBadge,Alert,ButtonLink,MetricCard} from '@/components/ui/Primitives';
 import {Pagination} from '@/components/ui/DataTable';
@@ -199,15 +200,13 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
        <label>Nome <span aria-hidden="true" className="sc-required-star">*</span><input name="nome" required maxLength={100} defaultValue={person.nome}/></label>
        <label>Cognome <span aria-hidden="true" className="sc-required-star">*</span><input name="cognome" required maxLength={100} defaultValue={person.cognome}/></label>
        <label>Data di nascita<input name="data_nascita" type="date" defaultValue={person.data_nascita??''}/></label>
-       <label>Comune di nascita (o città estera)<input name="luogo_nascita" maxLength={150} defaultValue={person.luogo_nascita??''}/></label>
-       <label>Provincia nascita<input name="provincia_nascita" maxLength={2} defaultValue={person.provincia_nascita??''}/></label>
+       <ComuneProvincia tipo="nascita" comune={person.luogo_nascita??''} provincia={person.provincia_nascita??''}/>
        <label>Stato di nascita<input name="stato_nascita" maxLength={100} defaultValue={person.stato_nascita??''}/></label>
       </div></fieldset>
       <fieldset><legend>Residenza e recapiti</legend><div className="form-grid">
        <label>Indirizzo di residenza<input name="indirizzo" maxLength={250} defaultValue={person.indirizzo??''}/></label>
        <label>CAP<input name="cap" maxLength={100} defaultValue={person.cap??''}/></label>
-       <label>Comune di residenza<input name="comune" maxLength={100} defaultValue={person.comune??''}/></label>
-       <label>Provincia residenza<input name="provincia_residenza" maxLength={2} defaultValue={person.provincia_residenza??''}/></label>
+       <ComuneProvincia tipo="residenza" comune={person.comune??''} provincia={person.provincia_residenza??''}/>
        <label>Stato residenza<input name="stato_residenza" maxLength={15} defaultValue={person.stato_residenza??''}/></label>
        <label>Telefono<input name="telefono" maxLength={100} defaultValue={person.telefono??''}/></label>
        <label>Email di contatto<input name="email" type="email" maxLength={254} defaultValue={person.email??''}/></label>

@@ -1,4 +1,5 @@
 'use server';
+import {compilaProvincia} from '@/lib/province-comuni';
 import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireStaff} from '@/lib/security';
@@ -24,6 +25,7 @@ export async function updateMemberProfile(form:FormData){
  if(!uuid.test(id))redirect('/gestionale/soci');
  const {data:previous,error:previousError}=await supabase.from('persone').select('nome,cognome,data_nascita,luogo_nascita,provincia_nascita,stato_nascita,sesso_cf,codice_fiscale,codice_catastale_nascita,cf_omocodia_verificata,cf_override_motivo').eq('id',id).single();
  if(previousError||!previous)return {error:'Anagrafica non disponibile. Ricarica prima di modificare.'};
+ await compilaProvincia(form,'nascita');await compilaProvincia(form,'residenza');
  const check=await validaSalvataggioAnagrafica(identityFromForm(form),previous,read(form,'cf_omocodia_verificata')==='on',read(form,'cf_override_motivo'));
  if(check.error)return {error:'Verifica codice fiscale e dati anagrafici.',field:'codice_fiscale'};
  let changes:Record<string,string|boolean|null>;
