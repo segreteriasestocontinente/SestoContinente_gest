@@ -1,0 +1,160 @@
+name: RC canonical registry ACL and full E2E
+on:
+  push:
+    branches: ['release/3.2-consolidated-rc']
+  pull_request:
+    branches: ['release/3.2-consolidated-rc']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  member-qa:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      MEMBER_QA_LOCAL_ONLY: '1'
+      QA_ISOLATED_ENV: 'true'
+      SESTO_TEST_MODE: 'false'
+      SESTO_LEGAL_MANAGED: 'true'
+      STATUTO_VERSION: 'QA-STATUTO-1'
+      NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
+      SESTO_EMAIL_MODE: simulate
+      QA_BASE_URL: http://127.0.0.1:3314
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run check:source
+      - run: npm run typecheck
+      - run: npm run test:static
+        env:
+          SESTO_LEGAL_MANAGED: 'false'
+          SESTO_TEST_MODE: 'true'
+      - name: Database Supabase locale usa-e-getta
+        id: local
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          # Abilita conferme reali solo nell'Auth locale e conserva la doppia verifica.
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('supabase/config.toml')
+          s=p.read_text()
+          def section(name,values):
+              global s
+              pattern=r'(?ms)(^\['+re.escape(name)+r'\][^\n]*\n)(.*?)(?=^\[|\Z)'
+              m=re.search(pattern,s)
+              if not m: raise RuntimeError('Missing config section '+name)
+              body=m.group(2)
+              for key,value in values.items():
+                  rx=r'(?m)^'+re.escape(key)+r'\s*=.*$'
+                  if re.search(rx,body): body=re.sub(rx,lambda _:key+' = '+value,body)
+                  else: body+='\n'+key+' = '+value+'\n'
+              s=s[:m.start(2)]+body+s[m.end(2):]
+          section('auth',{'site_url':'"http://127.0.0.1:3314"','additional_redirect_urls':'["http://127.0.0.1:3314/**"]'})
+          section('auth.email',{'enable_confirmations':'true','double_confirm_changes':'true','max_frequency':'"1s"'})
+          p.write_text(s)
+          PY
+          # Replace only the runner's historical source directory; the Git tree is unchanged.
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/rc-canonical"
+          mv supabase/migrations "$RUNNER_TEMP/rc-historical"
+          cp -a "$RUNNER_TEMP/rc-canonical" supabase/migrations
+          supabase start > "$RUNNER_TEMP/sesto-supabase-start.log" 2>&1 || { echo "Avvio/migrazioni Supabase locale non riusciti"; grep -Ei "ERROR:|SQLSTATE|permission denied|Applying migration|syntax error" "$RUNNER_TEMP/sesto-supabase-start.log" | tail -25 || true; exit 1; }
+          status=$(mktemp)
+          chmod 600 "$status"
+          trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-qa.XXXXXX")
+          chmod 700 "$work"
+          # Il parser richiede il flag TEST come guardia aggiuntiva. Limitato a questo comando:
+          # l'app Next.js continua a usare SESTO_TEST_MODE=false per il collaudo privacy reale.
+          SESTO_TEST_MODE=true python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Mandatory canonical registry and ACL gate
+        run: |
+          set -euo pipefail
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/rc-canonical.manifest.json"
+          acl_query="select coalesce(string_agg(d.defaclobjtype::text||':'||d.defaclnamespace::text||':'||d.defaclacl::text,',' order by d.defaclnamespace,d.defaclobjtype),'') from pg_default_acl d join pg_roles r on r.oid=d.defaclrole where r.rolname='supabase_admin'"
+          before=$(psql "$QA_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "$acl_query")
+          # Generate via CLI, then assign reviewed stable version in this disposable directory.
+          supabase migration new minimo_privilegio_applicativo
+          generated=$(find supabase/migrations -maxdepth 1 -name '*_minimo_privilegio_applicativo.sql')
+          test -n "$generated"
+          if [ "$generated" != "supabase/migrations/20261129203000_minimo_privilegio_applicativo.sql" ]; then mv "$generated" supabase/migrations/20261129203000_minimo_privilegio_applicativo.sql; fi
+          cp docs/release/P0_MINIMO_PRIVILEGIO_QA.sql supabase/migrations/20261129203000_minimo_privilegio_applicativo.sql
+          supabase migration up --help
+          supabase migration up --local
+          after=$(psql "$QA_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "$acl_query")
+          test "$before" = "$after"
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/rc-final" --with-acl
+          diff -qr supabase/migrations "$RUNNER_TEMP/rc-final"
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/rc-final.manifest.json"
+          node scripts/test-minimum-privileges.cjs
+          node scripts/verify-sql-privilege-boundary.cjs
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          # Restore historical source paths for pre-existing static tests.
+          rm -r supabase/migrations
+          mv "$RUNNER_TEMP/rc-historical" supabase/migrations
+      - name: Six-role PostgREST privilege matrix
+        run: node scripts/minimum-privileges-api.mjs
+      - name: PostgreSQL e RLS
+        run: MEMBER_QA_DATABASE_URL="$QA_DB_URL" node scripts/test-area-personale-iscrizioni-brevetti.cjs
+      - name: Build Next.js con endpoint locale
+        if: ${{ !cancelled() && steps.local.outcome == 'success' }}
+        id: build
+        run: npm run build
+      - name: Avvia app locale
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: app
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3314 > /tmp/member-next.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Collaudo approvazione anagrafica unica su tre dispositivi
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: node scripts/duplicate-approval-e2e.mjs
+      - name: Collaudo PR 15 certificati, notifiche e schermi
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: node scripts/medical-e2e.mjs
+      - name: Collaudo PR 16 profilo, sei ruoli, corsi, brevetti, email e schermi
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: node scripts/member-patch-e2e.mjs
+      - name: Acquisisci risultati e screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integrated-member-medical-e2e
+          path: |
+            artifacts/member-patch-e2e
+            artifacts/medical-e2e
+            artifacts/duplicate-approval-e2e
+            /tmp/member-next.log
+            ${{ runner.temp }}/rc-final.manifest.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Arresta il database locale
+        if: always()
+        run: supabase stop --no-backup || true

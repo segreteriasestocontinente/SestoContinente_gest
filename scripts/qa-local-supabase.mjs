@@ -138,7 +138,7 @@ async function verifyAccountLogout(accounts){
 
 async function sessions(){
  const accounts=JSON.parse(await readFile(accountFile,'utf8'));
- await verifyAccountLogout(accounts);
+ if(process.env.QA_BENCHMARK_ONLY!=='true')await verifyAccountLogout(accounts);
  const browser=await chromium.launch();
  try{
   for(const [role,a] of Object.entries(accounts)){
