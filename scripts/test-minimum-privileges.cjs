@@ -16,6 +16,16 @@ const db=new Client({connectionString:url});
   }
  }
  console.log('PASS anonymous table/view access and dangerous client grants removed across '+tables.length+' objects');
+ const colGaps=await query("select c.relname,a.attname from pg_class c join pg_namespace n on n.oid=c.relnamespace join pg_attribute a on a.attrelid=c.oid where n.nspname='public' and c.relkind in ('r','p','v','m') and pg_get_userbyid(c.relowner)='postgres' and a.attnum>0 and not a.attisdropped and not exists(select 1 from pg_depend d where d.classid='pg_class'::regclass and d.objid=c.oid and d.deptype='e') and (has_column_privilege('anon',c.oid,a.attnum,'SELECT,INSERT,UPDATE,REFERENCES') or has_column_privilege('authenticated',c.oid,a.attnum,'REFERENCES'))");
+ assert.deepEqual(colGaps,[]);
+ console.log('PASS no residual anonymous column grants or authenticated column REFERENCES');
+ const unexpectedWrites=await query("select c.relname,a.attname,perm from pg_class c join pg_namespace n on n.oid=c.relnamespace join pg_attribute a on a.attrelid=c.oid cross join unnest(array['INSERT','UPDATE']) perm where n.nspname='public' and c.relkind in ('r','p') and pg_get_userbyid(c.relowner)='postgres' and a.attnum>0 and not a.attisdropped and not exists(select 1 from pg_depend d where d.classid='pg_class'::regclass and d.objid=c.oid and d.deptype='e') and has_column_privilege('authenticated',c.oid,a.attnum,perm) and not exists(select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.permissive='PERMISSIVE' and p.cmd in (perm,'ALL') and 'authenticated'=any(p.roles))");
+ assert.deepEqual(unexpectedWrites,[]);
+ console.log('PASS column writes without applicable permissive policy revoked');
+ const scoped=await query("select a.attname from pg_attribute a where a.attrelid='public.deroghe_iscrizioni_corsi'::regclass and a.attnum>0 and not a.attisdropped and has_column_privilege('authenticated',a.attrelid,a.attnum,'INSERT') order by a.attname");
+ assert.deepEqual(scoped.map(x=>x.attname),['iscrizione_id','motivo']);
+ console.log('PASS authorized narrow column grants retained for instructor exceptions');
+
  const bad=await query("select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prorettype='trigger'::regtype and pg_get_userbyid(p.proowner)='postgres' and (has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('authenticated',p.oid,'EXECUTE'))");assert.deepEqual(bad,[]);
  console.log('PASS all application trigger functions inaccessible directly');
  for(const [sig,role,allowed] of [['public.is_board()','anon',false],['public.is_board()','authenticated',true],['public.registra_pagamento_guidato(uuid,uuid,uuid,numeric,date,text,text,text,uuid)','authenticated',true],['public.riserva_documento_verificato_p0(uuid,jsonb)','authenticated',false],['public.riserva_documento_verificato_p0(uuid,jsonb)','service_role',true]]){

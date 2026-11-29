@@ -42,4 +42,20 @@ for(const a of accounts){
  await denied(a.api.rpc('riserva_documento_verificato_p0',{p_attore:a.user,p_dati:{}}),a.role+' server-only reservation denied');
  await denied(a.api.from('documenti').insert({nome:'QA',categoria:'Altro',ambito:'personale',visibilita:'proprietario',utente_id:a.user,percorso_storage:a.user+'/qa.pdf',mime:'application/pdf',dimensione_bytes:5,caricato_da:a.user}),a.role+' direct document insert denied');
 }
+// Payment RPC must work for staff after revoking direct table writes.
+const member=accounts.find(a=>a.role==='socio'),admin=accounts.find(a=>a.role==='amministratore'),secretary=accounts.find(a=>a.role==='segreteria');
+const season=(await ok(db.from('stagioni').select('id').eq('attiva',true).single())).id;
+const quota=(await ok(db.from('quote_associative').insert({persona_id:member.person,stagione_id:season,importo_dovuto:100}).select('id').single())).id;
+const payload={p_persona:member.person,p_quota:quota,p_addebito:null,p_importo:20,p_data:new Date().toISOString().slice(0,10),p_metodo:'contanti',p_riferimento:'QA ACL',p_note:'',p_richiesta_id:randomUUID()};
+const first=await ok(admin.api.rpc('registra_pagamento_guidato',payload));assert.ok(first);
+assert.equal(await ok(admin.api.rpc('registra_pagamento_guidato',payload)),first);
+console.log('PASS admin guided payment and idempotent retry');
+const second=await ok(secretary.api.rpc('registra_pagamento_guidato',{...payload,p_importo:15,p_richiesta_id:randomUUID()}));assert.ok(second&&second!==first);
+console.log('PASS secretary legitimate guided payment');
+for(const a of accounts.filter(x=>!['amministratore','segreteria'].includes(x.role))){
+ await denied(a.api.rpc('registra_pagamento_guidato',{...payload,p_richiesta_id:randomUUID()}),a.role+' guided staff payment denied');
+}
+assert.equal((await ok(member.api.from('pagamenti').select('id').eq('quota_id',quota))).length,2);
+console.log('PASS member sees own two legitimate payments');
+for(const a of accounts.filter(x=>['istruttore','tutore','consigliere_cda'].includes(x.role)))await noRows(a.api.from('pagamenti').select('id').eq('quota_id',quota),a.role+' foreign payments hidden');
 console.log('PASS six-role API privilege matrix; full workflows also exercised by existing E2E suite');

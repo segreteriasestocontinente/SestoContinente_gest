@@ -2,7 +2,7 @@
 -- RLS expressions and business functions are deliberately unchanged.
 BEGIN;
 DO $hardening$
-DECLARE o record; perm text; v_role text; auth_can_execute boolean;
+DECLARE o record; col record; perm text; v_role text; auth_can_execute boolean;
 BEGIN
  FOR o IN
   SELECT c.oid,c.relname,c.relkind,c.relrowsecurity
@@ -17,6 +17,18 @@ BEGIN
   -- Remove only public/client grants; do not grant any new table privilege.
   EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon, PUBLIC',o.relname);
   EXECUTE format('REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLE public.%I FROM authenticated',o.relname);
+  -- Explicit column ACLs survive a table-level REVOKE. Remove only
+  -- client grants that are forbidden at this object's authorization boundary.
+  FOR col IN SELECT attname FROM pg_attribute WHERE attrelid=o.oid AND attnum>0 AND NOT attisdropped AND attacl IS NOT NULL LOOP
+   EXECUTE format('REVOKE ALL (%I) ON TABLE public.%I FROM anon, PUBLIC',col.attname,o.relname);
+   EXECUTE format('REVOKE REFERENCES (%I) ON TABLE public.%I FROM authenticated',col.attname,o.relname);
+   IF o.relkind IN ('r','p') THEN
+    FOREACH perm IN ARRAY ARRAY['INSERT','UPDATE'] LOOP
+     IF NOT EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=o.relname AND p.permissive='PERMISSIVE' AND (p.cmd=perm OR p.cmd='ALL') AND 'authenticated'=ANY(p.roles))
+     THEN EXECUTE format('REVOKE %s (%I) ON TABLE public.%I FROM authenticated',perm,col.attname,o.relname); END IF;
+    END LOOP;
+   END IF;
+  END LOOP;
   IF o.relkind IN ('r','p') THEN
    FOREACH perm IN ARRAY ARRAY['INSERT','UPDATE','DELETE'] LOOP
     IF NOT EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=o.relname AND p.permissive='PERMISSIVE' AND (p.cmd=perm OR p.cmd='ALL') AND 'authenticated'=ANY(p.roles))

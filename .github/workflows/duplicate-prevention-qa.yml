@@ -53,12 +53,14 @@ jobs:
         run: |
           cmp docs/release/P0_UNICITA_CONSOLIDATA_QA.sql "supabase/migrations/20261129191500_prevenzione_duplicati_integrita.sql"
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "supabase/migrations/20261129191500_prevenzione_duplicati_integrita.sql"
-      - name: Concurrent duplicate prevention and legitimate repeat operations
-        run: node scripts/test-duplicate-prevention.cjs
-      - name: Upload regression tests
-        run: node --test tests/duplicate-upload-paths.test.mjs tests/v38-certificate-save.test.mjs tests/v40-certificate-storage.test.mjs
       - name: Apply minimum privilege candidate only in disposable PostgreSQL
         if: github.ref_name == 'fix/sql-minimo-privilegio'
         run: |
+          # Explicit synthetic ACLs demonstrate column revocations, not just table revocations.
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "GRANT SELECT(nome), REFERENCES(id) ON public.persone TO anon; GRANT REFERENCES(id) ON public.persone TO authenticated;"
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_MINIMO_PRIVILEGIO_QA.sql
           node scripts/test-minimum-privileges.cjs
+      - name: Concurrent duplicate prevention and legitimate repeat operations after ACL hardening
+        run: node scripts/test-duplicate-prevention.cjs
+      - name: Upload regression tests
+        run: node --test tests/duplicate-upload-paths.test.mjs tests/v38-certificate-save.test.mjs tests/v40-certificate-storage.test.mjs
