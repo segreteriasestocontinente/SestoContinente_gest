@@ -133,7 +133,16 @@ async function main(){
   await assert.rejects(b.query(verified,[identity,quota,5,randomUUID()]),{code:'42501'});
   const writeDocument="insert into public.documenti(nome,categoria,ambito,visibilita,utente_id,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da,impronta_invii_p0) values('QA','Certificato medico','personale','proprietario',$1,$2,$3,'application/pdf',10,$1,$4)";
   await assert.rejects(b.query(writeDocument,[applicant,other,applicant+'/certificati/foreign-'+suffix+'.pdf','b'.repeat(64)]),{code:'42501'});
-  await b.query(writeDocument,[applicant,identity,applicant+'/certificati/own-'+suffix+'.pdf','b'.repeat(64)]);
+  await assert.rejects(b.query(writeDocument,[applicant,identity,applicant+'/certificati/own-'+suffix+'.pdf','b'.repeat(64)]),{code:'42501'});
+  const data={nome:'QA',categoria:'Certificato medico',ambito:'personale',visibilita:'proprietario',utente_id:applicant,persona_id:identity,percorso_storage:applicant+'/certificati/'+ 'd'.repeat(64)+'.pdf',mime:'application/pdf',dimensione_bytes:10,caricato_da:applicant,impronta_invii_p0:'b'.repeat(64)};
+  const reserve="select public.riserva_documento_verificato_p0($1,$2::jsonb)";
+  await assert.rejects(b.query(reserve,[applicant,JSON.stringify(data)]),{code:'42501'});
+  await b.query('reset role');await b.query('set role service_role');
+  await assert.rejects(b.query(reserve,[applicant,JSON.stringify({...data,persona_id:other})]),{code:'42501'});
+  const reserved=await scalar(b,reserve,[applicant,JSON.stringify(data)]);assert.ok(reserved);
+  await assert.rejects(b.query(reserve,[applicant,JSON.stringify({...data,percorso_storage:applicant+'/certificati/'+'e'.repeat(64)+'.pdf'})]),{code:'23505'});
+  await b.query('reset role');await b.query('set role authenticated');
+  await assert.rejects(b.query("update public.documenti set impronta_invii_p0=null where id=$1",[reserved]),{code:'42501'});
   assert.equal(await scalar(a,"select count(*)::int from public.documenti where persona_id=$1 and impronta_invii_p0=$2",[identity,'b'.repeat(64)]),1);
   assert.equal(await scalar(a,"select count(*)::int from public.documenti where persona_id=$1 and impronta_invii_p0=$2",[other,'b'.repeat(64)]),0);
   assert.equal(await scalar(a,"select count(*)::int from public.pagamenti where quota_id=$1",[quota]),2);
