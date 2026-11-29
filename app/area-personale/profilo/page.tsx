@@ -1,3 +1,4 @@
+import {todayRome} from '@/lib/application-input';
 import ComuneProvincia from '@/components/ComuneProvincia';
 import EditForm from '@/components/EditForm';
 import SceltaImmagini from '@/components/SceltaImmagini';
@@ -12,13 +13,13 @@ import {updateContact,updateEmergencyContact,requestIdentityCorrection,saveExter
 type Patent={id:string;persona_id:string;titolo:string;ente:string|null;numero_brevetto:string|null;ottenuto_il:string|null;scade_il:string|null;origine:string|null;stato_verifica:string;centro_rilascio:string|null;istruttore_esterno:string|null;edizione_id:string|null;note:string|null};
 const labels:Record<string,string>={in_attesa:'In attesa di verifica',verificato:'Verificato',respinto:'Da correggere',respinta:'Da correggere',applicata:'Modifica approvata'};
 function PatentForm({person,record}:{person:string;record?:Patent}){
- return <EditForm action={saveExternalPatent} successHref="/area-personale/profilo?msg=brevetto_ok" className="stack"><input type="hidden" name="persona_id" value={person}/>{record&&<input type="hidden" name="brevetto_id" value={record.id}/>}
+ return <EditForm action={saveExternalPatent} successHref="/area-personale/profilo?msg=brevetto_ok" className="stack" resetOnSuccess={!record} showValidationErrors><input type="hidden" name="persona_id" value={person}/>{record&&<input type="hidden" name="brevetto_id" value={record.id}/>}
  <div className="form-grid"><label>Brevetto / livello<input name="titolo" required maxLength={200} defaultValue={record?.titolo??''} placeholder="Es. Open Water Diver"/></label>
  <label>Didattica / ente<input name="ente" required maxLength={120} defaultValue={record?.ente??''} placeholder="Es. PADI, SSI, FIPSAS"/></label>
  <label>Numero brevetto<input name="numero_brevetto" maxLength={100} defaultValue={record?.numero_brevetto??''}/></label>
  <label>Centro / scuola di rilascio<input name="centro_rilascio" maxLength={200} defaultValue={record?.centro_rilascio??''}/></label>
  <label>Istruttore esterno<input name="istruttore_esterno" maxLength={160} defaultValue={record?.istruttore_esterno??''}/></label>
- <label>Conseguito il<input type="date" name="ottenuto_il" defaultValue={record?.ottenuto_il??''}/></label>
+ <label>Conseguito il<input type="date" name="ottenuto_il" max={todayRome()} defaultValue={record?.ottenuto_il??''}/></label>
  <label>Scadenza (se prevista)<input type="date" name="scade_il" defaultValue={record?.scade_il??''}/></label></div>
  <label>Note<textarea name="note" maxLength={1000} rows={2} defaultValue={record?.note??''}/></label>
  <button className="button">{record?'Salva e invia nuovamente':'Registra brevetto esterno'}</button></EditForm>;

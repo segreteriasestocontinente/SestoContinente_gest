@@ -12,6 +12,7 @@ export function Drawer({title,trigger,children,initialOpen=false,variant='drawer
  const dialog=useRef<HTMLDialogElement>(null),button=useRef<HTMLButtonElement>(null),closeButton=useRef<HTMLButtonElement>(null);
  const titleId=useId(),path=usePathname();
  const openedRoute=useRef('');
+ const openedAt=useRef(0),backdropPress=useRef(false);
  const previousInitial=useRef(initialOpen);
  useEffect(()=>setMounted(true),[]);
  useEffect(()=>{if(previousInitial.current!==initialOpen){previousInitial.current=initialOpen;setOpen(initialOpen);}},[initialOpen]);
@@ -29,7 +30,7 @@ export function Drawer({title,trigger,children,initialOpen=false,variant='drawer
   const panel=dialog.current;
   if(!open||!mounted||!panel)return;
   openedRoute.current=window.location.pathname+window.location.search;
-  if(!panel.open)panel.showModal();
+  if(!panel.open){openedAt.current=performance.now();backdropPress.current=false;panel.showModal();}
   closeButton.current?.focus();
   const onCloseRequest=(event:Event)=>{event.preventDefault();close();};
   const saved=(event:Event)=>{const form=(event as CustomEvent<HTMLFormElement>).detail;if(form instanceof HTMLFormElement&&panel.contains(form))finish();};
@@ -50,7 +51,7 @@ export function Drawer({title,trigger,children,initialOpen=false,variant='drawer
  },[path,open,mounted]);
  return <>
  <button ref={button} type="button" className={'sc-button '+(danger?'sc-button-danger':primary?'sc-button-primary':'sc-button-secondary')} aria-haspopup="dialog" onClick={()=>setOpen(true)}>{trigger}</button>
- {mounted&&open&&createPortal(<dialog ref={dialog} data-sc-panel className={'sc-editor-dialog sc-editor-'+variant+(danger&&variant==='modal'?' sc-editor-confirm':'')} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
+ {mounted&&open&&createPortal(<dialog ref={dialog} data-sc-panel className={'sc-editor-dialog sc-editor-'+variant+(danger&&variant==='modal'?' sc-editor-confirm':'')} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close();}} onPointerDown={e=>{backdropPress.current=e.target===e.currentTarget&&performance.now()-openedAt.current>500;}} onClick={e=>{const deliberate=backdropPress.current;backdropPress.current=false;if(deliberate&&e.target===e.currentTarget)close();}}>
   <div className="sc-editor-inner">
    <header className="sc-editor-header"><h2 id={titleId}>{title}</h2><button ref={closeButton} type="button" className="sc-icon-button" aria-label="Chiudi pannello" onClick={close}><Icon name="close"/></button></header>
    <div className="sc-editor-body">{children}</div>

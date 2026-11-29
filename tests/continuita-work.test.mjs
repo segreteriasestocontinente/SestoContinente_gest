@@ -21,3 +21,13 @@ test('Panoramica socio: brevetti verificati distinti dalle richieste pendenti',(
  assert.match(page,/brevetti in attesa di verifica/);
  assert.match(page,/Nessun brevetto verificato/);
 });
+
+test('Regressioni Work: doppio clic, reset solo dopo successo e data italiana',()=>{
+ const drawer=read('components/ui/Drawer.tsx'),edit=read('components/EditForm.tsx'),profile=read('app/area-personale/profilo/page.tsx'),action=read('app/area-personale/profilo/actions.ts');
+ assert.match(drawer,/onPointerDown=.*openedAt.current>500/);
+ assert.match(drawer,/if\(deliberate&&e.target===e.currentTarget\)close\(\)/);
+ assert.match(edit,/if\(resetOnSuccess\)\{form.reset\(\);requestId.current=null;\}/);
+ assert.match(profile,/resetOnSuccess=\{!record\}/);
+ assert.match(profile,/name="ottenuto_il" max=\{todayRome\(\)\}/);
+ assert.match(action,/ottenuto_il>todayRome\(\)/);
+});

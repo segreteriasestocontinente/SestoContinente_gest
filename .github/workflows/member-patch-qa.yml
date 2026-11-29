@@ -2,11 +2,13 @@ name: QA area personale e corsi (locale isolata)
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
+  push:
+    branches: ['fix/continuita-work-registrazioni-province']
 permissions:
   contents: read
 jobs:
   member-qa:
-    if: github.event.pull_request.head.ref == 'fix/area-personale-iscrizioni-brevetti' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'push' && github.ref_name == 'fix/continuita-work-registrazioni-province') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/area-personale-iscrizioni-brevetti' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -25,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

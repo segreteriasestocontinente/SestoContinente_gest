@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {markFormSaved} from '@/lib/dirty-navigation';
 export type EditFailure={error:string;field?:string;href?:string};
-export default function EditForm({action,children,className='stack',identifyRequest=false,successHref,showValidationErrors=false}:{showValidationErrors?:boolean;successHref?:string;identifyRequest?:boolean;action:(data:FormData)=>Promise<void|EditFailure>;children:ReactNode;className?:string}){
+export default function EditForm({action,children,className='stack',identifyRequest=false,successHref,showValidationErrors=false,resetOnSuccess=false}:{resetOnSuccess?:boolean;showValidationErrors?:boolean;successHref?:string;identifyRequest?:boolean;action:(data:FormData)=>Promise<void|EditFailure>;children:ReactNode;className?:string}){
  const router=useRouter();
  const busy=useRef(false);
  const requestId=useRef<string | null>(null);
@@ -29,8 +29,9 @@ export default function EditForm({action,children,className='stack',identifyRequ
     setAnchor(field instanceof HTMLElement?field.closest<HTMLElement>('.sc-field')??field.closest('label'):null);
     setFailure(response);
    }else{
+    if(resetOnSuccess){form.reset();requestId.current=null;}
     markFormSaved(form);
-    if(successHref)router.replace(successHref);
+    if(successHref){router.replace(successHref);if(resetOnSuccess)router.refresh();}
    }
   }catch{setAnchor(null);setFailure({error:'Salvataggio non riuscito. Puoi riprovare conservando i dati inseriti.'});}
   finally{busy.current=false;setPending(false);}

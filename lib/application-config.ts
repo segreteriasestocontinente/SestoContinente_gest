@@ -7,8 +7,10 @@ export function applicationLegalConfig(userId: string, env: Record<string,string
  const version=(v:string|undefined)=>Boolean(v?.trim()&&v.trim()!=='DA_CONFIGURARE'&&!v.trim().toUpperCase().startsWith('TEST-'));
  const link=(v:string|undefined)=>{try{const u=new URL(v??'');return ['https:','http:'].includes(u.protocol);}catch{return false;}};
  const statutoVersion=env.STATUTO_VERSION?.trim()??'',privacyVersion=env.PRIVACY_VERSION?.trim()??'';
- const statutoUrl=env.NEXT_PUBLIC_STATUTO_URL?.trim()??'',privacyUrl=env.NEXT_PUBLIC_PRIVACY_URL?.trim()??'';
- return {configured:version(statutoVersion)&&version(privacyVersion)&&link(statutoUrl)&&link(privacyUrl),testMode:false,statutoVersion,privacyVersion,statutoUrl,privacyUrl};
+ const statutoCandidate=env.NEXT_PUBLIC_STATUTO_URL?.trim()??'',privacyCandidate=env.NEXT_PUBLIC_PRIVACY_URL?.trim()??'';
+ // Rendere consultabile il singolo documento valido anche durante una configurazione incompleta.
+ const statutoUrl=version(statutoVersion)&&link(statutoCandidate)?statutoCandidate:'',privacyUrl=version(privacyVersion)&&link(privacyCandidate)?privacyCandidate:'';
+ return {configured:Boolean(statutoUrl&&privacyUrl),testMode:false,statutoVersion,privacyVersion,statutoUrl,privacyUrl};
 }
 export function isTestApplication(r:{versione_statuto?:string|null;versione_privacy?:string|null}){
  return [r.versione_statuto,r.versione_privacy].some(v=>v?.startsWith('TEST-COLLAUDO-'));

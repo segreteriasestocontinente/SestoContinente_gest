@@ -72,6 +72,23 @@ try{
  }
  const p=rolePages.get('socio'),s=rolePages.get('segreteria'),ad=rolePages.get('amministratore');
  const errors=[];for(const x of [p,s,ad])x.on('pageerror',e=>errors.push(e.message));
+ async function waitProvince(page,field,expected){
+  await page.waitForFunction(([name,value])=>document.querySelector('input[name="'+name+'"]')?.value===value,[field,expected],{timeout:15000});
+ }
+ // Prove amministrative su form non salvato: non alterano la fixture.
+ await ad.goto(origin+'/gestionale/soci/'+student.id+'?tab=anagrafica&modifica=1');
+ const identityDialog=ad.getByRole('dialog',{name:/Modifica anagrafica/});
+ await identityDialog.locator('input[name=stato_nascita]').fill('Italia');
+ await identityDialog.locator('input[name=data_nascita]').fill('2000-01-01');
+ await identityDialog.locator('input[name=luogo_nascita]').fill('Maranello');
+ await waitProvince(ad,'provincia_nascita','MO');check(true,'Amministratore: provincia di nascita automatica');
+ await identityDialog.locator('input[name=stato_residenza]').fill('Italia');
+ await identityDialog.locator('input[name=comune]').fill('Bologna');
+ await waitProvince(ad,'provincia_residenza','BO');check(true,'Amministratore: provincia di residenza automatica');
+ await identityDialog.getByRole('button',{name:'Chiudi pannello'}).click();
+ await ad.getByRole('button',{name:'Esci senza salvare'}).click();
+ await identityDialog.waitFor({state:'hidden'});
+ check((await ok(db.from('persone').select('provincia_nascita,provincia_residenza').eq('id',student.id).single())).provincia_nascita===null,'Prova provincia non modifica anagrafica senza salvataggio');
  async function submitCorrection(value){
   const form=p.locator('form').filter({has:p.locator('input[name=nome]')});
   await form.locator('input[name=nome]').fill(value);
@@ -91,8 +108,8 @@ try{
  check((await ok(otherClient.from('contatti_emergenza').select('persona_id').eq('persona_id',student.id))).length===0,'Contatto emergenza non visibile ad altro socio');
  const gp=rolePages.get('tutore');await gp.locator('input[name=emergenza_nome]').fill('Tutore QA');await gp.locator('input[name=emergenza_telefono]').fill('3331234568');await gp.getByRole('button',{name:'Salva contatto di emergenza'}).click();await gp.getByText('Contatto di emergenza salvato.',{exact:true}).waitFor();
  check((await ok(db.from('contatti_emergenza').select('nominativo').eq('persona_id',child.id).single())).nominativo==='Tutore QA','Tutore aggiorna persona rappresentata');
- await p.locator('input[name=telefono]').fill('3331234569');await p.locator('input[name=email]').fill('recapito@example.invalid');await p.getByRole('button',{name:'Salva recapiti'}).click();await p.getByText('Recapiti salvati.',{exact:true}).waitFor();
- check((await ok(db.from('persone').select('email').eq('id',student.id).single())).email==='recapito@example.invalid','Recapiti salvati');
+ await p.locator('input[name=telefono]').fill('3331234569');await p.locator('input[name=email]').fill('recapito@example.invalid');await p.locator('input[name=stato_residenza]').fill('Italia');await p.locator('input[name=comune]').fill('Scandiano');await waitProvince(p,'provincia_residenza','RE');check(true,'Socio: provincia automatica nei recapiti');await p.getByRole('button',{name:'Salva recapiti'}).click();await p.getByText('Recapiti salvati.',{exact:true}).waitFor();
+ const savedContact=await ok(db.from('persone').select('email,provincia_residenza').eq('id',student.id).single());check(savedContact.email==='recapito@example.invalid','Recapiti salvati');check(savedContact.provincia_residenza==='RE','Provincia automatica persistita');
  await p.locator('form').filter({has:p.locator('input[name=telefono]')}).getByRole('alert').count().then(n=>check(n===0,'Salvataggio recapiti senza falso errore'));
  await submitCorrection('Collaudo rettificato');
  check(await p.locator('dialog[open].sc-discard-dialog').count()===0,'Nessun falso avviso di modifiche non salvate dopo salvataggi consecutivi');
@@ -111,7 +128,16 @@ try{
  check((await ok(db.from('persone').select('nome').eq('id',student.id).single())).nome==='Collaudo approvato','Rettifica approvata e applicata da segreteria');
  await openProfile(p);await p.getByText('Aggiungi brevetto esterno',{exact:true}).click();
  await p.locator('input[name=titolo]').fill('Open Water Diver');await p.locator('input[name=ente]').fill('PADI');await p.locator('input[name=numero_brevetto]').fill('QA-'+run);await p.locator('input[name=centro_rilascio]').fill('Centro QA');
- await p.getByRole('button',{name:'Registra brevetto esterno'}).click();await p.getByText('Brevetto esterno registrato. È in attesa di verifica.',{exact:true}).waitFor();
+ const patentForm=p.locator('form').filter({has:p.getByRole('button',{name:'Registra brevetto esterno'})});
+ await patentForm.locator('input[name=ottenuto_il]').fill(date(1));
+ await patentForm.getByRole('button',{name:'Registra brevetto esterno'}).click();
+ check(await patentForm.locator('input[name=ottenuto_il]').evaluate(el=>!el.validity.valid),'Data futura brevetto respinta dal browser');
+ check(await patentForm.locator('input[name=titolo]').inputValue()==='Open Water Diver','Campi brevetto conservati in caso di errore');
+ await patentForm.locator('input[name=ottenuto_il]').fill(date(-1));
+ await patentForm.getByRole('button',{name:'Registra brevetto esterno'}).click();
+ await p.getByText('Brevetto esterno registrato. È in attesa di verifica.',{exact:true}).waitFor();
+ check(await patentForm.locator('input[name=titolo]').inputValue()==='','Form nuovo brevetto svuotato solo dopo successo');
+ await p.goto(origin+'/area-personale');await p.getByText('1 brevetti in attesa di verifica',{exact:true}).waitFor();check(true,'Panoramica separa brevetto pendente da verificati');
  const patent=await ok(db.from('brevetti_allievi').select('id,stato_verifica,edizione_id,rilasciato_da_id').eq('persona_id',student.id).eq('origine','esterno').single());
  check(patent.stato_verifica==='in_attesa'&&!patent.edizione_id&&!patent.rilasciato_da_id,'Brevetto esterno senza corso o firma interna');
  await s.goto(origin+'/gestionale/moduli/brevetti?edit='+patent.id);await s.locator('select[name=stato_verifica]').selectOption('verificato');await s.getByRole('button',{name:'Salva modifiche',exact:true}).click();
@@ -120,8 +146,11 @@ try{
  await openProfile(p);await p.getByText(/Open Water Diver/).waitFor();check(await p.getByText('Modifica brevetto',{exact:true}).count()===0,'Brevetto verificato non alterabile dal socio');
  await p.goto(origin+courses+'?tab=catalogo');await p.getByRole('heading',{name:'I miei corsi',exact:true}).waitFor();
  const courseCard=p.locator('article').filter({has:p.getByRole('heading',{name:editionName,exact:true})});await courseCard.waitFor();
- await courseCard.getByRole('button',{name:'Richiedi iscrizione',exact:true}).click();
- const courseDialog=p.getByRole('dialog');
+ await courseCard.getByRole('button',{name:'Richiedi iscrizione',exact:true}).dblclick();
+ const courseDialog=p.getByRole('dialog',{name:'Richiedi iscrizione · '+editionName});
+ await courseDialog.waitFor();check(true,'Doppio clic mantiene aperta edizione scelta');
+ await courseDialog.getByRole('button',{name:'Chiudi pannello'}).click();await courseDialog.waitFor({state:'hidden'});
+ await courseCard.getByRole('button',{name:'Richiedi iscrizione',exact:true}).click();await courseDialog.waitFor();
  check(await courseDialog.locator('[name^=emergenza_]').count()===0,'Richiesta senza contatto emergenza');
  check(await courseDialog.locator('select[name=persona_id]').inputValue()===student.id,'Profilo unico preselezionato');
  await courseDialog.getByRole('button',{name:'Richiedi iscrizione',exact:true}).click();await p.getByText('Richiesta d’iscrizione registrata.',{exact:true}).or(p.getByText("Richiesta d'iscrizione registrata.",{exact:true})).waitFor();

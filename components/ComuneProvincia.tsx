@@ -13,16 +13,16 @@ export default function ComuneProvincia({tipo,comune='',provincia='',required=fa
  }
  useEffect(()=>{
   const input=town.current,field=province.current,form=input?.form;if(!input||!field||!form)return;
-  let seq=0,timer:ReturnType<typeof setTimeout>,lastKey='',previousTown=input.value,previousCountry=String(new FormData(form).get(countryName)??'').trim();
+  let seq=0,timer:ReturnType<typeof setTimeout>,lastKey='',previousTown=input.value,previousCountry=String(new FormData(form).get(countryName)??'').trim(),previousDate=String(new FormData(form).get('data_nascita')??'');
   function update(event?:Event){
    const target=event?.target;
    if(event&&(!(target instanceof HTMLInputElement)||![townName,countryName,'data_nascita'].includes(target.name)))return;
    const data=new FormData(form!),country=String(data.get(countryName)??'').trim(),date=nascita?String(data.get('data_nascita')??''):'',name=input!.value.trim();
    const key=JSON.stringify([name,country,date]);if(key===lastKey)return;
-   if(event&&(input!.value!==previousTown||country!==previousCountry)){field!.value='';field!.dispatchEvent(new Event('input',{bubbles:true}));}
-   previousTown=input!.value;previousCountry=country;lastKey=key;
+   if(event&&(input!.value!==previousTown||country!==previousCountry||(nascita&&date!==previousDate))){field!.value='';field!.dispatchEvent(new Event('input',{bubbles:true}));}
+   previousTown=input!.value;previousCountry=country;previousDate=date;lastKey=key;
    const ticket=++seq;clearTimeout(timer);setChoices([]);setMessage('');
-   if(name.length<2||country&&!/^(italia|it)$/i.test(country))return;
+   if(!event||name.length<2||country&&!/^(italia|it)$/i.test(country))return;
    timer=setTimeout(async()=>{
     try{
      const options=await cercaProvinceAction(name,country,tipo,date);
@@ -35,8 +35,9 @@ export default function ComuneProvincia({tipo,comune='',provincia='',required=fa
     }catch{if(ticket===seq)setMessage('Archivio temporaneamente non disponibile: puoi inserire la sigla manualmente.');}
    },350);
   }
-  form.addEventListener('input',update);form.addEventListener('change',update);update();
-  return()=>{++seq;clearTimeout(timer);form.removeEventListener('input',update);form.removeEventListener('change',update);};
+  const reset=()=>{++seq;clearTimeout(timer);lastKey='';previousTown=input.value;previousCountry=String(new FormData(form).get(countryName)??'').trim();previousDate=String(new FormData(form).get('data_nascita')??'');setChoices([]);setMessage('');};
+  form.addEventListener('input',update);form.addEventListener('change',update);form.addEventListener('reset',reset);update();
+  return()=>{++seq;clearTimeout(timer);form.removeEventListener('input',update);form.removeEventListener('change',update);form.removeEventListener('reset',reset);};
  },[nascita,tipo,townName,countryName]);
  return <>
   <label>{nascita?'Comune di nascita (o città estera)':'Comune di residenza'}{required?' *':''}<input ref={town} name={townName} required={required} minLength={required?2:undefined} maxLength={nascita?150:100} defaultValue={comune}/></label>

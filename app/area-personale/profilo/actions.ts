@@ -1,5 +1,6 @@
 'use server';
 import {compilaProvincia} from '@/lib/province-comuni';
+import {todayRome} from '@/lib/application-input';
 import {revalidatePath} from 'next/cache';
 import {requireUser} from '@/lib/security';
 
@@ -92,7 +93,7 @@ export async function saveExternalPatent(form:FormData){
   if(!titolo||titolo.length>200)return {error:'Indica il titolo del brevetto.',field:'titolo'};
   if(!ente||ente.length>120)return {error:'Indica la didattica o ente di rilascio.',field:'ente'};
   const ottenuto_il=dateValue(form,'ottenuto_il'),scade_il=dateValue(form,'scade_il');
-  if(ottenuto_il&&ottenuto_il>new Date().toISOString().slice(0,10))return {error:'La data di conseguimento non può essere futura.',field:'ottenuto_il'};
+  if(ottenuto_il&&ottenuto_il>todayRome())return {error:'La data di conseguimento non può essere futura.',field:'ottenuto_il'};
   if(ottenuto_il&&scade_il&&scade_il<ottenuto_il)return {error:'La scadenza precede la data di conseguimento.',field:'scade_il'};
   const changes={titolo,ente,numero_brevetto:optional(form,'numero_brevetto',100),ottenuto_il,scade_il,centro_rilascio:optional(form,'centro_rilascio',200),istruttore_esterno:optional(form,'istruttore_esterno',160),note:optional(form,'note',1000),stato_verifica:'in_attesa'};
   const result=id?await supabase.from('brevetti_allievi').update(changes).eq('id',id).eq('persona_id',person).eq('origine','esterno').in('stato_verifica',['in_attesa','respinto']).select('id').single():await supabase.from('brevetti_allievi').insert({persona_id:person,origine:'esterno',...changes}).select('id').single();
