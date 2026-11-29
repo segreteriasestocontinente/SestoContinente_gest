@@ -1,0 +1,75 @@
+name: RC structural reconciliation (read-only snapshot)
+on:
+  push:
+    branches: ['audit/rc-schema-reconciliation']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: p0-off-off-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/audit/rc-schema-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      QA_ISOLATED_ENV: 'true'
+      SESTO_TEST_MODE: 'true'
+      SESTO_EMAIL_MODE: simulate
+      QA_BASE_URL: http://127.0.0.1:3314
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      QA_BASELINE_URL: http://127.0.0.1:3315
+      NEXT_TELEMETRY_DISABLED: '1'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      QA_RPC_MODE: OFF/OFF
+      QA_BASELINE_SHA: '4576ef70d83d5f4452ac7bf8c99a62c318a34fa2'
+      QA_DB_LATENCY_MS: '40'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Dipendenze e browser
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium webkit
+      - name: Avvia solo Supabase locale
+        run: |
+          set -euo pipefail
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          python3 scripts/qa-local-status.py --self-test
+          python3 scripts/qa-local-config.py
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/rc-canonical" --historical-only
+          mv supabase/migrations "$RUNNER_TEMP/rc-historical"
+          cp -a "$RUNNER_TEMP/rc-canonical" supabase/migrations
+          supabase start > "$RUNNER_TEMP/sesto-supabase-start.log" 2>&1 || { echo "Avvio/migrazioni Supabase locale non riusciti"; grep -Ei "ERROR:|SQLSTATE|permission denied|Applying migration|syntax error" "$RUNNER_TEMP/sesto-supabase-start.log" | tail -25 || true; exit 1; }
+          status=$(mktemp)
+          chmod 600 "$status"
+          trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-qa.XXXXXX")
+          chmod 700 "$work"
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Verify 31 historical versions and compare full catalog
+        run: |
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/rc-canonical.manifest.json"
+          node scripts/compare-rc-schema.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc-schema-differences
+          path: ${{ env.QA_WORK_DIR }}/schema-comparison.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop isolated services
+        if: always()
+        run: supabase stop --no-backup

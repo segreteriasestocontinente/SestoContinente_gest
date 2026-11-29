@@ -19,11 +19,11 @@ const add=async(source,target)=>{
  await writeFile(join(out,target),bytes,{flag:'wx'});
  records.push({source,target,sha256:createHash('sha256').update(bytes).digest('hex')});
 };
-for(const name of names)if(!m.excluded.includes(name))await add('supabase/migrations/'+name,m.aliases[name]||name);
+for(const name of names)if(!m.excluded.includes(name)&&!(process.argv.includes('--historical-only')&&name.startsWith('20261129191500_')))await add('supabase/migrations/'+name,m.aliases[name]||name);
 for(const entry of m.additional)await add(entry.source,entry.target);
 if(process.argv.includes('--with-acl'))await add(m.acl.source,m.acl.target);
 records.sort((a,b)=>a.target.localeCompare(b.target));
-assert.equal(records.length,process.argv.includes('--with-acl')?33:32);
+assert.equal(records.length,process.argv.includes('--historical-only')?31:process.argv.includes('--with-acl')?33:32);
 assert.ok(records.every(x=>!x.target.includes('snapshots')));
 await writeFile(out+'.manifest.json',JSON.stringify(records,null,2)+'\n');
 console.log('PASS canonical migration inventory '+records.length+' files, SHA256 recorded; performance RPC excluded');
