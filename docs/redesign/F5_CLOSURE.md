@@ -67,3 +67,10 @@ La migrazione `20261126172500_serializza_prenotazioni_guidate.sql` aggiorna escl
 ## PR #16 — area personale, corsi e brevetti esterni
 
 - `20261128190043_area_personale_iscrizioni_brevetti.sql`: migrazione generata con CLI e consolidata sul ramo di collaudo; preserva dati storici e colonna capienza legacy, rimuove i soli trigger di capienza, separa richieste e conferme, introduce rettifiche con RLS e controllo di revisione, amplia i brevetti senza alterare la firma interna. Da applicare soltanto in ambiente locale effimero durante il gate; nessuna modifica al database di produzione autorizzata. Verifica su baseline 3.2 con registro certificati, RPC OFF/OFF. Rilascio bloccato fino a esito di tutti i test e approvazione esplicita.
+
+
+### Attivazione adesioni da parte dello staff
+
+- `20261129171500_attivazione_adesioni_staff.sql`: sostituisce la funzione del trigger di attivazione; consente ad amministratore e segreteria abilitati il passaggio ad attiva senza verbale, mantenendo la validazione di eventuali delibere collegate, RLS, audit e requisiti di tesseramento per i corsi.
+- Nessun aggiornamento o cancellazione di record esistenti. Rilascio soltanto dopo QA SQL e browser isolati. RPC prestazionali OFF/OFF.
+- Rollback applicativo e ripristino della definizione originale del trigger da `20261116100800_v12_sicurezza_organi_didattica_import.sql` se necessario, senza alterare gli stati associativi registrati nel frattempo.
