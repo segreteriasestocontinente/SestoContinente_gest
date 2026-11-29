@@ -3,12 +3,12 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
-    branches: ['fix/continuita-work-registrazioni-province']
+    branches: ['fix/continuita-work-registrazioni-province','fix/anagrafica-unica-prevenzione','fix/sql-minimo-privilegio']
 permissions:
   contents: read
 jobs:
   member-qa:
-    if: (github.event_name == 'push' && github.ref_name == 'fix/continuita-work-registrazioni-province') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/area-personale-iscrizioni-brevetti' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.event_name == 'push' && (github.ref_name == 'fix/continuita-work-registrazioni-province' || (github.ref_name == 'fix/anagrafica-unica-prevenzione' || github.ref_name == 'fix/sql-minimo-privilegio'))) || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/area-personale-iscrizioni-brevetti' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -100,7 +100,7 @@ jobs:
           section('auth.email',{'enable_confirmations':'true','double_confirm_changes':'true','max_frequency':'"1s"'})
           p.write_text(s)
           PY
-          supabase start > "$RUNNER_TEMP/sesto-supabase-start.log" 2>&1 || { echo "Avvio/migrazioni Supabase locale non riusciti"; exit 1; }
+          supabase start > "$RUNNER_TEMP/sesto-supabase-start.log" 2>&1 || { echo "Avvio/migrazioni Supabase locale non riusciti"; grep -Ei "ERROR:|SQLSTATE|permission denied|Applying migration|syntax error" "$RUNNER_TEMP/sesto-supabase-start.log" | tail -25 || true; exit 1; }
           status=$(mktemp)
           chmod 600 "$status"
           trap 'rm -f "$status"' EXIT
@@ -110,6 +110,29 @@ jobs:
           # Il parser richiede il flag TEST come guardia aggiuntiva. Limitato a questo comando:
           # l'app Next.js continua a usare SESTO_TEST_MODE=false per il collaudo privacy reale.
           SESTO_TEST_MODE=true python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Candidati unicità solo nel database locale
+        if: github.ref_name == 'fix/anagrafica-unica-prevenzione' || github.ref_name == 'fix/sql-minimo-privilegio'
+        run: |
+          set -euo pipefail
+          cmp docs/release/P0_UNICITA_CONSOLIDATA_QA.sql "supabase/migrations/20261129191500_prevenzione_duplicati_integrita.sql"
+          supabase migration list --local | tee "$RUNNER_TEMP/sesto-p0-migrations.log"
+          test "$(psql "$QA_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select count(*) from supabase_migrations.schema_migrations where version='20261129191500'")" = 1
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Hardening ACL only in disposable local database
+        if: github.ref_name == 'fix/sql-minimo-privilegio'
+        run: |
+          # Verify that the managed role's defaults remain byte-for-byte unchanged.
+          acl_query="select coalesce(string_agg(d.defaclobjtype::text||':'||d.defaclnamespace::text||':'||d.defaclacl::text,E'\\n' order by d.defaclnamespace,d.defaclobjtype),'') from pg_default_acl d join pg_roles r on r.oid=d.defaclrole where r.rolname='supabase_admin'"
+          before=$(psql "$QA_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "$acl_query")
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_MINIMO_PRIVILEGIO_QA.sql
+          node scripts/test-minimum-privileges.cjs
+          after=$(psql "$QA_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "$acl_query")
+          test "$before" = "$after"
+          node scripts/verify-sql-privilege-boundary.cjs
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Six-role PostgREST privilege matrix
+        if: github.ref_name == 'fix/sql-minimo-privilegio'
+        run: node scripts/minimum-privileges-api.mjs
       - name: PostgreSQL e RLS
         run: MEMBER_QA_DATABASE_URL="$QA_DB_URL" node scripts/test-area-personale-iscrizioni-brevetti.cjs
       - name: Build Next.js con endpoint locale
@@ -126,6 +149,9 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: Collaudo approvazione anagrafica unica su tre dispositivi
+        if: ${{ !cancelled() && steps.app.outcome == 'success' && (github.ref_name == 'fix/anagrafica-unica-prevenzione' || github.ref_name == 'fix/sql-minimo-privilegio') }}
+        run: node scripts/duplicate-approval-e2e.mjs
       - name: Collaudo PR 15 certificati, notifiche e schermi
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         run: node scripts/medical-e2e.mjs
@@ -140,6 +166,7 @@ jobs:
           path: |
             artifacts/member-patch-e2e
             artifacts/medical-e2e
+            artifacts/duplicate-approval-e2e
             /tmp/member-next.log
           if-no-files-found: warn
           retention-days: 7

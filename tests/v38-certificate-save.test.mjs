@@ -25,7 +25,7 @@ test('Il certificato originale è conservato quando la conferma del database è 
   const dependencies={
     '@/lib/security':{requireUser:async()=>({supabase,user:{id:'account'}})},
     '@/lib/course-tools':{...courseTools,UUID_RE:/^persona$/,todayRome:fixedToday},
-    '@/lib/supabase/admin':{createAuthAdmin:()=>({storage:{from:()=>storage}})},
+    '@/lib/supabase/admin':{createAuthAdmin:()=>({rpc:async(name,payload)=>{assert.equal(name,'riserva_documento_verificato_p0');assert.ok(payload.p_dati.impronta_invii_p0);return {data:'documento',error:null};},storage:{from:()=>storage}})},
     '@/lib/file-certificato':{tipoCertificato:()=>'pdf',certificatoAmmesso:()=>true},
     'next/cache':{revalidatePath:()=>{}},
   };

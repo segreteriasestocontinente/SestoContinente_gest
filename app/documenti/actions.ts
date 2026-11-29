@@ -4,7 +4,8 @@ import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireUser} from '@/lib/security';
 import {validPaymentDate} from '@/lib/payment-tools';
-import {randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
+import {createAuthAdmin} from '@/lib/supabase/admin';
 const mimeToExt:Record<string,string>={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
 const uuid=/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 function realMime(file:Buffer,mime:string){
@@ -44,16 +45,24 @@ export async function uploadDocument(form:FormData){
   const {data:relation,error:relationError}=await supabase.from('collegamenti_persone').select('utente_id').eq('utente_id',utente).eq('persona_id',persona).limit(1);
   if(relationError||!relation?.length)return {field:'utente_id',error:'L’account scelto non risulta collegato alla persona. Verifica gli intestatari.'};
  }
- const path=`${user.id}/${randomUUID()}.${mimeToExt[file.type]}`;
- const {data,error}=await supabase.from('documenti').insert({nome,categoria,ambito,visibilita,
+ // Stable only for identical bytes and the same uploader/destination/metadata.
+ const fingerprint=createHash('sha256').update(JSON.stringify(['archive-v1',user.id,nome,categoria,ambito,visibilita,utente,persona,edizione,versione,conservazione,file.type])).update(buffer).digest('hex');
+ // This scoped content key is independent of the uploading account; it
+ // does not change the Storage path or access permissions.
+ const contentKey=createHash('sha256').update(JSON.stringify(['archive-scope-v2',ambito,visibilita,utente.toLowerCase(),persona.toLowerCase(),edizione.toLowerCase(),versione.toLowerCase()])).update(buffer).digest('hex');
+ const path=`${user.id}/${fingerprint}.${mimeToExt[file.type]}`;
+ const server=createAuthAdmin();
+ if(!server)return {error:'Archivio non disponibile. Contatta la segreteria.'};
+ const {data:documentId,error}=await server.rpc('riserva_documento_verificato_p0',{p_attore:user.id,p_dati:{nome,categoria,ambito,visibilita,
   utente_id:utente||null,persona_id:persona||null,edizione_id:edizione||null,programma_versione_id:versione||null,
-  percorso_storage:path,mime:file.type,dimensione_bytes:file.size,caricato_da:user.id,scadenza_conservazione:conservazione||null}).select('id').single();
- if(error||!data)return {error:'Caricamento non completato. Verifica il file e i permessi.'};
- const uploaded=await supabase.storage.from('sesto-documenti').upload(path,buffer,{contentType:file.type,upsert:false});
+  percorso_storage:path,impronta_invii_p0:contentKey,mime:file.type,dimensione_bytes:file.size,caricato_da:user.id,scadenza_conservazione:conservazione||null}});
+ if(error?.code==='23505')return {error:'Invio identico già registrato o in corso. Controlla l’archivio prima di ripetere il caricamento.'};
+ if(error||!documentId)return {error:'Caricamento non completato. Verifica il file e i permessi.'};
+ const uploaded=await server.storage.from('sesto-documenti').upload(path,buffer,{contentType:file.type,upsert:false});
  if(uploaded.error){
   // La RPC elimina il metadata solo se l'oggetto non esiste. Non presumere
   // che una risposta interrotta significhi che il provider non abbia salvato.
-  await supabase.rpc('annulla_upload_documento',{p_id:data.id});
+  await supabase.rpc('annulla_upload_documento',{p_id:documentId});
   revalidatePath('/documenti');return {error:'Caricamento non confermato. Controlla l’archivio prima di ripetere l’invio.'};
  }
  revalidatePath('/documenti');redirect('/documenti?msg=ok');

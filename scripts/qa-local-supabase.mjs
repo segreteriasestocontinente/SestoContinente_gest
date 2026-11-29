@@ -138,7 +138,7 @@ async function verifyAccountLogout(accounts){
 
 async function sessions(){
  const accounts=JSON.parse(await readFile(accountFile,'utf8'));
- await verifyAccountLogout(accounts);
+ if(process.env.QA_BENCHMARK_ONLY!=='true')await verifyAccountLogout(accounts);
  const browser=await chromium.launch();
  try{
   for(const [role,a] of Object.entries(accounts)){
@@ -155,6 +155,10 @@ async function sessions(){
     console.log('OK sessione locale '+role);
    }finally{await context.close();}
   }
+  // Benchmark uses read-only browser sessions. Full document mutation and RLS
+  // checks run in the RC's mandatory real-Supabase E2E with the server reservation.
+  // The legacy direct metadata INSERT below is deliberately no longer authorized.
+  if(process.env.QA_BENCHMARK_ONLY==='true')return;
   // HTTP JWT reali e oggetto Storage reale, sintetico.
   const login=async a=>{const c=createClient(api.href,env.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth});checked(await c.auth.signInWithPassword({email:a.email,password:a.password}),'login HTTP');return c;};
   const [a,b]=await Promise.all([login(accounts.member),login(accounts.memberB)]);

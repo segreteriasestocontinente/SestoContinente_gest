@@ -24,7 +24,7 @@ function setup({stored=null,registerError=null,linked=null}={}){
   upload:async()=>({error:{message:'network'}}),
   remove:async(paths)=>{calls.push('remove:'+paths[0]);return {error:null};}
  };
- const deps={'next/cache':{revalidatePath:()=>{}},'@/lib/supabase/admin':{createAuthAdmin:()=>({storage:{from:()=>storage}})},'@/lib/security':{requireUser:async()=>({supabase,user:{id:account}})},'@/lib/course-tools':{...courseTools,todayRome:fixedToday},'@/lib/file-certificato':{certificatoAmmesso:()=>true,tipoCertificato:()=> 'pdf'}};
+ const deps={'next/cache':{revalidatePath:()=>{}},'@/lib/supabase/admin':{createAuthAdmin:()=>({rpc:async(name,payload)=>{assert.equal(name,'riserva_documento_verificato_p0');assert.ok(payload.p_dati.impronta_invii_p0);return {data:doc,error:null};},storage:{from:()=>storage}})},'@/lib/security':{requireUser:async()=>({supabase,user:{id:account}})},'@/lib/course-tools':{...courseTools,todayRome:fixedToday},'@/lib/file-certificato':{certificatoAmmesso:()=>true,tipoCertificato:()=> 'pdf'}};
  const code=ts.transpileModule(readFileSync(new URL('../app/area-personale/certificato/actions.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  const exports={};new Function('exports','require',code)(exports,id=>deps[id]??require(id));
  const form=new FormData();for(const [k,v] of Object.entries({persona_id:person,rilasciato_il:'2026-11-01',scade_il:'2027-11-01',transito:staged}))form.set(k,v);

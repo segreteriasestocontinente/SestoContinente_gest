@@ -137,7 +137,7 @@ export default async function Incassi({searchParams}:{searchParams:Promise<{tab?
        <label>Canale di pagamento<select name="metodo" required defaultValue=""><option value="">Seleziona modalità</option><option value="bonifico">Bonifico Bancario</option><option value="contanti">Cassa</option><option value="pos">POS</option></select></label>
        <label>Riferimento<input name="riferimento" type="text" maxLength={150} placeholder="Facoltativo"/></label>
        <label>Note<input name="note" type="text" maxLength={1000} placeholder="Facoltative"/></label>
-       <PaymentReview residuo={Number(b.residuo)}/><label className="payment-confirm"><input type="checkbox" name="conferma" required/> Confermo che il versamento è stato realmente ricevuto</label>
+       <PaymentReview residuo={Number(b.residuo)}/><label className="check-label"><input type="checkbox" name="versamento_distinto"/> Ho verificato lo storico: anche se esiste un versamento simile, questo è un pagamento distinto realmente ricevuto.</label><label className="payment-confirm"><input type="checkbox" name="conferma" required/> Confermo che il versamento è stato realmente ricevuto</label>
        <button className="button" type="submit">Registra definitivamente</button>
       </EditForm></Drawer>
       :<strong className="payment-paid">Saldo completo</strong>}

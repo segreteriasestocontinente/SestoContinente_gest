@@ -19,6 +19,7 @@ Inventario ricavato dall'albero Git ricorsivo non troncato: 229 blob, 48 page, 7
 | `app/area-personale/profilo/page.tsx` | `/area-personale/profilo` | richiedente/utente; verificare guard | Da analizzare nel dettaglio |
 | `app/area-soci/page.tsx` | `/area-soci` | socio abilitato | Da analizzare nel dettaglio |
 | `app/auth/callback/route.ts` | `/auth/callback` | pubblico/auth/redirect da verificare | Da analizzare nel dettaglio |
+| `app/auth/login/route.ts` | `/auth/login` | POST same-origin, autenticazione, no-store | Implementato; E2E WebKit da verificare |
 | `app/comunicazioni/corsi/[id]/page.tsx` | `/comunicazioni/corsi/[id]` | autorizzazioni contestuali da verificare | Da analizzare nel dettaglio |
 | `app/comunicazioni/soci/[id]/page.tsx` | `/comunicazioni/soci/[id]` | autorizzazioni contestuali da verificare | Da analizzare nel dettaglio |
 | `app/documenti/[id]/route.ts` | `/documenti/[id]` | utente autenticato; scope RLS | Da analizzare nel dettaglio |

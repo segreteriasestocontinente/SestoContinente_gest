@@ -1,0 +1,37 @@
+{
+  "aliases": {
+    "20261126213000_deroga_istruttori_corsi.sql": "20261127091403_deroga_istruttori_corsi.sql",
+    "20261127225433_audit006_private_medical_classification.sql": "20261128143251_audit006_private_medical_classification.sql",
+    "20261128190043_area_personale_iscrizioni_brevetti.sql": "20261128225353_area_personale_iscrizioni_brevetti.sql",
+    "20261129171500_attivazione_adesioni_staff.sql": "20261129171837_attivazione_adesioni_staff.sql"
+  },
+  "excluded": [
+    "20261127122235_structural_read_snapshots.sql",
+    "20261127125108_course_calendar_read_snapshots.sql"
+  ],
+  "additional": [
+    {
+      "source": "docs/release/COURSE_DUPLICATE_HOTFIX.sql",
+      "target": "20261127163939_elimina_edizione_annullata_vuota.sql"
+    }
+  ],
+  "acl": {
+    "source": "docs/release/P0_MINIMO_PRIVILEGIO_QA.sql",
+    "target": "20261129203000_minimo_privilegio_applicativo.sql"
+  },
+  "productionAlreadyApplied": 23,
+  "historicalRepair": [
+    "20261125223000",
+    "20261126160000",
+    "20261126162500",
+    "20261126163000",
+    "20261126163410",
+    "20261126163420",
+    "20261126171000",
+    "20261126172500"
+  ],
+  "pending": [
+    "20261129191500",
+    "20261129203000"
+  ]
+}

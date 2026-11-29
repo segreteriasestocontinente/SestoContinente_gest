@@ -36,12 +36,15 @@ export async function recordGuidedPayment(form:FormData){
     form.get('conferma')!=='on'){
   return {error:'Controlla importo, data, modalità e conferma di ricezione del versamento.'};
  }
- const {error}=await supabase.rpc('registra_pagamento_guidato',{
+ const distinto=form.get('versamento_distinto')==='on';
+ const payload={
   p_persona:persona,p_quota:tab==='quota'?charge:null,
   p_addebito:tab==='corso'?charge:null,
   p_importo:value,p_data:date,p_metodo:method,
   p_riferimento:reference,p_note:note,p_richiesta_id:request,
- });
+ };
+ const {error}=distinto?await supabase.rpc('registra_pagamento_verificato',{...payload,p_distinto:true}):await supabase.rpc('registra_pagamento_guidato',payload);
+ if(error?.code==='P3511')return {error:'Esiste un versamento simile per questo debito. Controlla lo storico e conferma un versamento distinto solo se hai verificato una seconda ricezione reale.'};
  if(error){
   const msg=error.code==='P3401'?'eccede':error.code==='P3402'?'duplicato':
     error.code==='P3403'?'dati':error.code==='42501'?'permessi':

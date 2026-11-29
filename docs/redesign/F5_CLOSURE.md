@@ -74,3 +74,7 @@ La migrazione `20261126172500_serializza_prenotazioni_guidate.sql` aggiorna escl
 - `20261129171500_attivazione_adesioni_staff.sql`: sostituisce la funzione del trigger di attivazione; consente ad amministratore e segreteria abilitati il passaggio ad attiva senza verbale, mantenendo la validazione di eventuali delibere collegate, RLS, audit e requisiti di tesseramento per i corsi.
 - Nessun aggiornamento o cancellazione di record esistenti. Rilascio soltanto dopo QA SQL e browser isolati. RPC prestazionali OFF/OFF.
 - Rollback applicativo e ripristino della definizione originale del trigger da `20261116100800_v12_sicurezza_organi_didattica_import.sql` se necessario, senza alterare gli stati associativi registrati nel frattempo.
+
+
+## PR #18 — unicità e integrità (solo laboratorio)
+- `20261129191500_prevenzione_duplicati_integrita.sql`: copia byte-per-byte del candidato atomico P0_UNICITA_CONSOLIDATA_QA.sql; applicazione automatica esclusivamente con Supabase locale in CI; nessuna autorizzazione al deploy o db push hosted. Verificare registro migrazioni locale, RLS, dati storici, compatibilità e restore. La procedura documentale necessita chiave service role solo server; non attivare senza preflight. I dati storici non sono riscritti o cancellati. Le impronte dei file storici richiedono riconciliazione separata. RPC prestazionali OFF/OFF.

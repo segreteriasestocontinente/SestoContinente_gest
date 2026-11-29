@@ -82,5 +82,9 @@ test('Visual notification lifecycle cannot contaminate the exact performance dat
  assert.match(script,/assert\.equal\(remaining\.rows\[0\]\.n,0/);
  assert.ok(workflow.indexOf('qa-local-supabase.mjs visual-fixtures-cleanup')>workflow.indexOf('qa-marine-private.mjs'));
  assert.ok(workflow.indexOf('qa-local-supabase.mjs visual-fixtures-cleanup')<workflow.indexOf('qa-local-supabase.mjs performance'));
- assert.match(perf,/toContainText\('2000 notifiche'\)/);
+ assert.match(perf,/assert\.equal\(before\.visual,0/);
+ assert.match(perf,/assert\.equal\(before\.benchmark,0/);
+ assert.match(perf,/assert\.equal\(counts\.benchmark,2000/);
+ assert.match(perf,/assert\.equal\(counts\.total,before\.total\+2000/);
+ assert.match(perf,/toContainText\(notificationTotal\+' notifiche'\)/);
 });
