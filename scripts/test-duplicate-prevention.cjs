@@ -128,8 +128,18 @@ async function main(){
   await assert.rejects(b.query(directPayment,[identity,quota,randomUUID(),applicant]),{code:'42501'});
   await assert.rejects(b.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'tutore')",[applicant,other]),{code:'42501'});
   await assert.rejects(b.query("insert into public.relazioni_tutori(minore_id,tutore_id,parentela) values($1,$2,'genitore')",[minor,identity]),{code:'42501'});
-  assert.equal((await b.query("update public.richieste set stato='approvata' where id=$1 returning id",[minorRequest])).rowCount,0);
-  assert.equal((await b.query("update public.certificati_medici set esito_verifica='valido' where id=(select id from public.certificati_medici where documento_id=$1) returning id",[doc])).rowCount,0);
+  // A denied update may be filtered by RLS or rejected earlier by an ACL.
+  // Never accept another SQL error, a changed row, or a mutated fixture.
+  async function deniedUpdate(sql,args){
+   try{assert.equal((await b.query(sql,args)).rowCount,0);}
+   catch(e){if(e.code!=='42501')throw e;}
+  }
+  const oldRequestState=await scalar(a,"select stato::text from public.richieste where id=$1",[minorRequest]);
+  const oldCertificateState=await scalar(a,"select esito_verifica::text from public.certificati_medici where documento_id=$1",[doc]);
+  await deniedUpdate("update public.richieste set stato='respinta' where id=$1 returning id",[minorRequest]);
+  await deniedUpdate("update public.certificati_medici set esito_verifica='valido' where id=(select id from public.certificati_medici where documento_id=$1) returning id",[doc]);
+  assert.equal(await scalar(a,"select stato::text from public.richieste where id=$1",[minorRequest]),oldRequestState);
+  assert.equal(await scalar(a,"select esito_verifica::text from public.certificati_medici where documento_id=$1",[doc]),oldCertificateState);
   await assert.rejects(b.query(verified,[identity,quota,5,randomUUID()]),{code:'42501'});
   const writeDocument="insert into public.documenti(nome,categoria,ambito,visibilita,utente_id,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da,impronta_invii_p0) values('QA','Certificato medico','personale','proprietario',$1,$2,$3,'application/pdf',10,$1,$4)";
   await assert.rejects(b.query(writeDocument,[applicant,other,applicant+'/certificati/foreign-'+suffix+'.pdf','b'.repeat(64)]),{code:'42501'});
