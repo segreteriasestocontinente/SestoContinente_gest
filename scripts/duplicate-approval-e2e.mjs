@@ -7,7 +7,7 @@ const url=process.env.NEXT_PUBLIC_SUPABASE_URL,service=process.env.SUPABASE_SERV
 if(process.env.MEMBER_QA_LOCAL_ONLY!=='1'||!url||!['localhost','127.0.0.1'].includes(new URL(url).hostname)||!service)throw Error('Local QA only');
 const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 const out='artifacts/duplicate-approval-e2e';await mkdir(out,{recursive:true});
-const report=[],origin='http://127.0.0.1:3314',password='LocalQA-'+randomUUID();
+const report=[],failures=[],origin='http://127.0.0.1:3314',password='LocalQA-'+randomUUID();
 async function ok(q){const {data,error}=await q;if(error)throw Error(error.code+' '+error.message);return data;}
 async function account(role){const email=randomUUID()+'@example.invalid';const {user}=await ok(db.auth.admin.createUser({email,password,email_confirm:true}));if(role)await ok(db.from('ruoli_utente').insert({utente_id:user.id,ruolo:role}));return {id:user.id,email};}
 const check=(condition,label)=>{assert.ok(condition,label);report.push(label);console.log('PASS '+label);};
@@ -25,8 +25,9 @@ try{
   await ok(db.from('persone').insert({id:person,nome:'Mario',cognome:surname,data_nascita:'1990-01-01',codice_fiscale:cf,email:applicant.email}));
   const ad=await ok(db.from('adesioni').insert({persona_id:person,stagione_id:season,stato:'da_perfezionare'}).select('id').single());
   await ok(db.from('richieste').insert({id:request,utente_id:applicant.id,stato:'in_verifica',nome:'Mario',cognome:surname,data_nascita:'1990-01-01',luogo_nascita:'Reggio Emilia',codice_fiscale:cf,indirizzo:'Via QA',cap:'42100',comune:'Reggio Emilia',telefono:'000',presa_visione:true,informativa_versione:'QA',flag_statuto:true,flag_privacy:true,versione_statuto:'QA',versione_privacy:'QA'}));
-  const ctx=await engine.newContext(options);try{
-   const p=await ctx.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  const ctx=await engine.newContext(options);const p=await ctx.newPage();const errors=[];
+  p.on('pageerror',e=>{errors.push({message:e.message,stack:e.stack});console.error(name+' pageerror: '+e.message+'\n'+(e.stack??''));});
+  try{
    await p.goto(origin+'/accedi');await p.locator('input[name=email]').first().fill(actor.email);await p.locator('input[name=password]').fill(password);await p.getByRole('button',{name:'Accedi',exact:true}).click();
    await p.waitForURL(u=>!['/accedi','/smista'].includes(u.pathname),{timeout:30000});
    await p.goto(origin+'/gestionale/richieste/'+request);
@@ -45,8 +46,10 @@ try{
    check(links.length===1&&links[0].persona_id===person,name+' one owner link');
    const ads=await ok(db.from('adesioni').select('id').eq('persona_id',person).eq('stagione_id',season));
    check(ads.length===1&&ads[0].id===ad.id,name+' existing adhesion preserved');
-   check(errors.length===0,name+' no page exceptions');
    await p.screenshot({path:out+'/'+name+'-after.png',fullPage:true});
-  }finally{await ctx.close();}
+   check(errors.length===0,name+' no page exceptions: '+JSON.stringify(errors));
+  }catch(e){failures.push({name,error:String(e),pageErrors:errors});console.error(name+' QA failure: '+String(e));await p.screenshot({path:out+'/'+name+'-failure.png',fullPage:true}).catch(()=>undefined);}
+  finally{await ctx.close();}
  }
-}finally{await writeFile(out+'/report.json',JSON.stringify(report,null,2));await desktop.close();await mobile.close();}
+}finally{await writeFile(out+'/report.json',JSON.stringify({passed:report.length,checks:report,failures},null,2));await desktop.close();await mobile.close();}
+assert.equal(failures.length,0,JSON.stringify(failures));
