@@ -25,6 +25,7 @@ UNION ALL SELECT 'column_acl',t.relname||'.'||a.attname FROM tbl t JOIN pg_attri
 UNION ALL SELECT 'unsafe_view',relname FROM tbl WHERE relkind='v' AND has_table_privilege('authenticated',oid,'SELECT') AND NOT coalesce('security_invoker=true'=ANY(reloptions),false)
 UNION ALL SELECT 'materialized_view_exposed',relname FROM tbl WHERE relkind='m' AND has_table_privilege('authenticated',oid,'SELECT')
 UNION ALL SELECT 'anon_sequence',relname FROM rel WHERE CASE WHEN relkind='S' THEN has_sequence_privilege('anon',oid,'USAGE,SELECT,UPDATE') ELSE false END
+UNION ALL SELECT 'client_identity_sequence',relname FROM rel WHERE CASE WHEN relkind='S' AND EXISTS(SELECT 1 FROM pg_depend d JOIN pg_attribute a ON a.attrelid=d.refobjid AND a.attnum=d.refobjsubid WHERE d.classid='pg_class'::regclass AND d.objid=rel.oid AND d.refclassid='pg_class'::regclass AND d.deptype='i' AND a.attidentity IN ('a','d')) THEN has_sequence_privilege('authenticated',oid,'USAGE,SELECT,UPDATE') ELSE false END
 UNION ALL SELECT 'anon_function',name FROM fn WHERE has_function_privilege('anon',oid,'EXECUTE')
 UNION ALL SELECT 'trigger_execute',name FROM fn WHERE prorettype='trigger'::regtype AND has_function_privilege('authenticated',oid,'EXECUTE')
 UNION ALL SELECT 'definer_without_search_path',name FROM fn WHERE prosecdef AND NOT EXISTS(SELECT 1 FROM unnest(proconfig) x WHERE x LIKE 'search_path=%')
@@ -45,9 +46,9 @@ ORDER BY 1,2
  // Demonstrate fail-closed behavior against future unsafe migrations.
  await db.query('begin');
  try{
-  await db.query("create table public.qa_boundary_table(id integer); grant select(id) on public.qa_boundary_table to anon; create function public.qa_boundary_function() returns integer language sql as $$select 1$$; grant execute on function public.qa_boundary_function() to anon;");
-  const bad=await inspect();for(const kind of ['missing_rls','column_acl','anon_function'])assert.ok(bad.some(x=>x.kind===kind&&x.object.includes('qa_boundary_')),JSON.stringify(bad));
-  await db.query("alter table public.qa_boundary_table enable row level security; revoke select(id) on public.qa_boundary_table from anon; revoke execute on function public.qa_boundary_function() from anon; grant insert on public.qa_boundary_table to authenticated;");
+  await db.query("create table public.qa_boundary_table(id bigint generated always as identity); grant usage on sequence public.qa_boundary_table_id_seq to authenticated; grant select(id) on public.qa_boundary_table to anon; create function public.qa_boundary_function() returns integer language sql as $$select 1$$; grant execute on function public.qa_boundary_function() to anon;");
+  const bad=await inspect();for(const kind of ['missing_rls','column_acl','anon_function','client_identity_sequence'])assert.ok(bad.some(x=>x.kind===kind&&x.object.includes('qa_boundary_')),JSON.stringify(bad));
+  await db.query("alter table public.qa_boundary_table enable row level security; revoke usage on sequence public.qa_boundary_table_id_seq from authenticated; revoke select(id) on public.qa_boundary_table from anon; revoke execute on function public.qa_boundary_function() from anon; grant insert on public.qa_boundary_table to authenticated;");
   assert.ok((await inspect()).some(x=>x.kind==='no_permissive_write_policy'&&x.object==='qa_boundary_table:INSERT'));
   await db.query("revoke insert on public.qa_boundary_table from authenticated; create policy qa_boundary_read on public.qa_boundary_table for select to authenticated using (false); grant select on public.qa_boundary_table to authenticated;");
   assert.deepEqual(await inspect(),[]);

@@ -25,6 +25,13 @@ const db=new Client({connectionString:url});
  const scoped=await query("select a.attname from pg_attribute a where a.attrelid='public.deroghe_iscrizioni_corsi'::regclass and a.attnum>0 and not a.attisdropped and has_column_privilege('authenticated',a.attrelid,a.attnum,'INSERT') order by a.attname");
  assert.deepEqual(scoped.map(x=>x.attname),['iscrizione_id','motivo']);
  console.log('PASS authorized narrow column grants retained for instructor exceptions');
+ for(const name of ['eventi_pratica_id_seq','registro_operazioni_id_seq','scelte_iscrizione_id_seq']){
+  for(const role of ['anon','authenticated']){
+   const [{allowed}]=await query("select has_sequence_privilege($1,$2,'USAGE,SELECT,UPDATE') allowed",[role,'public.'+name]);assert.equal(allowed,false,role+' '+name);
+  }
+ }
+ console.log('PASS three application identity sequences deny direct client access');
+
 
  const bad=await query("select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prorettype='trigger'::regtype and pg_get_userbyid(p.proowner)='postgres' and (has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('authenticated',p.oid,'EXECUTE'))");assert.deepEqual(bad,[]);
  console.log('PASS all application trigger functions inaccessible directly');

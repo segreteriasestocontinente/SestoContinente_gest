@@ -36,6 +36,19 @@ BEGIN
    END LOOP;
   END IF;
  END LOOP;
+ -- Supabase also grants access to existing sequences. All application-owned
+ -- sequences deny anonymous access. Identity sequences require no direct
+ -- client sequence privilege for INSERT; leave service_role and owner intact.
+ FOR o IN SELECT s.oid,s.relname,EXISTS(SELECT 1 FROM pg_depend d JOIN pg_attribute a ON a.attrelid=d.refobjid AND a.attnum=d.refobjsubid WHERE d.classid='pg_class'::regclass AND d.objid=s.oid AND d.refclassid='pg_class'::regclass AND d.deptype='i' AND a.attidentity IN ('a','d')) AS identity_owned
+ FROM pg_class s JOIN pg_namespace n ON n.oid=s.relnamespace
+ WHERE n.nspname='public' AND s.relkind='S' AND pg_get_userbyid(s.relowner)='postgres'
+ AND NOT EXISTS(SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=s.oid AND d.deptype='e')
+ LOOP
+  EXECUTE format('REVOKE ALL ON SEQUENCE public.%I FROM anon, PUBLIC',o.relname);
+  IF o.identity_owned THEN
+   EXECUTE format('REVOKE ALL ON SEQUENCE public.%I FROM authenticated',o.relname);
+  END IF;
+ END LOOP;
  -- Trigger EXECUTE is checked at creation, not when an existing trigger fires.
  -- No application client creates triggers. Retain the server's grants.
  FOR o IN SELECT p.oid,p.oid::regprocedure AS sig FROM pg_proc p
