@@ -48,7 +48,7 @@ jobs:
           if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
           python3 scripts/qa-local-status.py --self-test
           python3 scripts/qa-local-config.py
-          supabase start > "$RUNNER_TEMP/sesto-supabase-start.log" 2>&1 || { echo "Avvio/migrazioni Supabase locale non riusciti"; exit 1; }
+          supabase start > "$RUNNER_TEMP/sesto-supabase-start.log" 2>&1 || { echo "Avvio/migrazioni Supabase locale non riusciti"; grep -Ei "ERROR:|SQLSTATE|permission denied|Applying migration|syntax error" "$RUNNER_TEMP/sesto-supabase-start.log" | tail -25 || true; exit 1; }
           status=$(mktemp)
           chmod 600 "$status"
           trap 'rm -f "$status"' EXIT

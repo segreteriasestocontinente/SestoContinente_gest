@@ -18,13 +18,17 @@ CREATE POLICY documenti_destinazione_persona_p0 ON public.documenti
 -- The session actor is supplied by the server, never taken from form fields.
 CREATE FUNCTION public.riserva_documento_verificato_p0(p_attore uuid,p_dati jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
-SET "request.jwt.claim.sub" TO '' AS $$
-DECLARE d public.documenti%ROWTYPE; v_id uuid; staff boolean; admin boolean; medico boolean; ext text;
+AS $
+DECLARE d public.documenti%ROWTYPE; v_id uuid; staff boolean; admin boolean; medico boolean; ext text; v_autore text;
 BEGIN
- PERFORM set_config('request.jwt.claim.sub',p_attore::text,true);
- IF p_attore IS NULL OR auth.uid() IS DISTINCT FROM p_attore OR NOT public.account_corrente_abilitato()
+ -- No JWT impersonation: Supabase reserves request.jwt.claim.* parameters.
+ -- This function is executable only by service_role and its owner.
+ IF p_attore IS NULL OR NOT EXISTS(SELECT 1 FROM auth.users u WHERE u.id=p_attore
+ AND u.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now()))
+ OR EXISTS(SELECT 1 FROM public.eliminazioni_account_pendenti e WHERE e.utente_id=p_attore)
  THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
- staff:=public.is_staff(); admin:=public.is_admin();
+ staff:=EXISTS(SELECT 1 FROM public.ruoli_utente WHERE utente_id=p_attore AND ruolo IN ('amministratore','segreteria'));
+ admin:=EXISTS(SELECT 1 FROM public.ruoli_utente WHERE utente_id=p_attore AND ruolo='amministratore');
  SELECT * INTO d FROM jsonb_populate_record(NULL::public.documenti,p_dati);
  medico:=lower(btrim(d.categoria))='certificato medico';
  ext:=CASE d.mime WHEN 'application/pdf' THEN 'pdf' WHEN 'image/jpeg' THEN 'jpg' WHEN 'image/png' THEN 'png' WHEN 'image/webp' THEN 'webp' END;
@@ -39,7 +43,7 @@ BEGIN
  IF medico THEN
   IF NOT coalesce(d.categoria='Certificato medico' AND d.ambito='personale' AND d.visibilita='proprietario'
     AND d.utente_id=p_attore AND d.persona_id IS NOT NULL AND d.edizione_id IS NULL AND d.programma_versione_id IS NULL
-    AND d.mime IN ('application/pdf','image/jpeg') AND (staff OR public.owns_person(d.persona_id)),false)
+    AND d.mime IN ('application/pdf','image/jpeg') AND (staff OR EXISTS(SELECT 1 FROM public.collegamenti_persone c WHERE c.persona_id=d.persona_id AND c.utente_id=p_attore)),false)
   THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
  ELSE
   IF NOT staff AND NOT coalesce(d.ambito='personale' AND d.visibilita='proprietario' AND d.utente_id=p_attore AND d.persona_id IS NULL,false)
@@ -58,8 +62,16 @@ BEGIN
   percorso_storage,mime,dimensione_bytes,caricato_da,scadenza_conservazione,impronta_invii_p0)
  VALUES(d.nome,d.categoria,d.ambito,d.visibilita,d.utente_id,d.persona_id,d.edizione_id,d.programma_versione_id,
   d.percorso_storage,d.mime,d.dimensione_bytes,p_attore,d.scadenza_conservazione,d.impronta_invii_p0) RETURNING id INTO v_id;
+ -- The normal INSERT trigger has recorded the new row. Attribute that
+ -- exact new audit event to the verified actor instead of a service JWT.
+ SELECT coalesce((SELECT concat_ws(' ',p.nome,p.cognome) FROM public.collegamenti_persone cp JOIN public.persone p ON p.id=cp.persona_id
+  WHERE cp.utente_id=p_attore AND cp.relazione='titolare' ORDER BY p.id LIMIT 1),u.email)
+ INTO v_autore FROM auth.users u WHERE u.id=p_attore;
+ UPDATE public.registro_operazioni SET utente_id=p_attore,autore=v_autore
+ WHERE tabella='documenti' AND operazione='INSERT' AND record_id=v_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Tracciamento documento non disponibile'; END IF;
  RETURN v_id;
-END $$;
+END $;
 REVOKE ALL ON FUNCTION public.riserva_documento_verificato_p0(uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.riserva_documento_verificato_p0(uuid,jsonb) TO service_role;
 REVOKE INSERT,UPDATE,TRUNCATE ON public.documenti FROM anon,authenticated;

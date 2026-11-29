@@ -140,6 +140,10 @@ async function main(){
   await b.query('reset role');await b.query('set role service_role');
   await assert.rejects(b.query(reserve,[applicant,JSON.stringify({...data,persona_id:other})]),{code:'42501'});
   const reserved=await scalar(b,reserve,[applicant,JSON.stringify(data)]);assert.ok(reserved);
+  assert.equal(await scalar(a,"select utente_id from public.registro_operazioni where tabella='documenti' and operazione='INSERT' and record_id=$1",[reserved]),applicant);
+  await assert.rejects(b.query(reserve,[randomUUID(),JSON.stringify(data)]),{code:'42501'});
+  await assert.rejects(b.query(reserve,[applicant,JSON.stringify({...data,caricato_da:other})]),{code:'22023'});
+
   await assert.rejects(b.query(reserve,[applicant,JSON.stringify({...data,percorso_storage:applicant+'/certificati/'+'e'.repeat(64)+'.pdf'})]),{code:'23505'});
   await b.query('reset role');await b.query('set role authenticated');
   await assert.rejects(b.query("update public.documenti set impronta_invii_p0=null where id=$1",[reserved]),{code:'42501'});
