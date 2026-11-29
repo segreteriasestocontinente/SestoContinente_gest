@@ -120,6 +120,7 @@ Ruoli indicativi dal codice di navigazione e dalle guardie 2.0. Al checkpoint fi
 ## Handler preservati (fuori perimetro grafico)
 - `app/api/cron/promemoria/route.ts`
 - `app/auth/callback/route.ts`
+- `app/auth/login/route.ts` — POST same-origin, sessione via cookie, no-store; implementato, collaudo browser NV/NV/NV/NV.
 - `app/documenti/[id]/route.ts`
 - `app/gestionale/corsi/[id]/stampe/route.ts`
 - `app/gestionale/esporta/[modulo]/route.ts`
