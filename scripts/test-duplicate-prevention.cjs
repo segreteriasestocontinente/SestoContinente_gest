@@ -67,7 +67,12 @@ async function main(){
   const first=await scalar(b,pay,[identity,quota,20,key]);
   assert.equal(await scalar(b,pay,[identity,quota,20,key]),first);
   await assert.rejects(b.query(pay,[identity,quota,21,key]),{code:'P3402'});
-  const second=await scalar(b,pay,[identity,quota,20,randomUUID()]);
+  const secondKey=randomUUID();
+  await assert.rejects(b.query(pay,[identity,quota,20,secondKey]),{code:'P3511'});
+  const verified="select public.registra_pagamento_verificato($1,$2,null,$3,current_date,'contanti','QA','',$4,true)";
+  const second=await scalar(b,verified,[identity,quota,20,secondKey]);
+  assert.equal(await scalar(b,pay,[identity,quota,20,secondKey]),second);
+  await assert.rejects(b.query("select public.registra_pagamento_guidato_interno_p0($1,$2,null,$3,current_date,'contanti','QA','',$4)",[identity,quota,20,randomUUID()]),{code:'42501'});
   assert.notEqual(first,second);
   assert.equal(await scalar(a,"select count(*)::int from public.pagamenti where quota_id=$1",[quota]),2);
   assert.equal(Number(await scalar(a,"select sum(importo) from public.pagamenti where quota_id=$1",[quota])),40);

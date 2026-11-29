@@ -54,6 +54,7 @@ jobs:
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_ANAGRAFICA_UNICA_CANDIDATE.sql
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_DUPLICATI_TRASVERSALI_CANDIDATE.sql
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_COLLEGAMENTO_ANAGRAFICA_CANDIDATE.sql
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_INCASSI_DISTINTI_CANDIDATE.sql
       - name: Concurrent duplicate prevention and legitimate repeat operations
         run: node scripts/test-duplicate-prevention.cjs
       - name: Upload regression tests
