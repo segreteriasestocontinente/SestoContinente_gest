@@ -141,7 +141,17 @@ export async function saveModuleRecord(form:FormData) {
   changes.codice_catastale_nascita=check.code;
   changes.cf_omocodia_verificata=check.omocodia;
   changes.cf_override_motivo=check.reason;
-  changes.codice_fiscale=String(changes.codice_fiscale??'').toUpperCase()||null;
+  changes.codice_fiscale=String(changes.codice_fiscale??'').trim().toUpperCase()||null;
+  // Staff-only preflight: the unique database index remains authoritative
+  // if another request writes between this lookup and the save.
+  if(changes.codice_fiscale){
+   let matching=supabase.from('persone').select('id').ilike('codice_fiscale',String(changes.codice_fiscale).replace(/[\\%_]/g,'\\  changes.codice_fiscale=String(changes.codice_fiscale??'').toUpperCase()||null;
+'));
+   if(id)matching=matching.neq('id',id);
+   const {data:matches,error:lookupError}=await matching.limit(2);
+   if(lookupError)return {error:'Impossibile verificare l’unicità dell’anagrafica. Riprova prima di salvare.'};
+   if(matches?.length)return {field:'codice_fiscale',error:'Esiste già un’anagrafica con questo codice fiscale. Usa la scheda esistente: non creare una seconda persona.',href:matches.length===1?'/gestionale/soci/'+matches[0].id:'/gestionale/moduli/anagrafiche'};
+  }
  }
  if(key==='iscrizioni'&&!id&&changes.stato!=='iscritto')return {error:"Il socio non soddisfa i requisiti di iscrizione."};
  if(key==='istruttori'){
@@ -238,6 +248,7 @@ export async function saveModuleRecord(form:FormData) {
   if(key==='prenotazioni'&&error.code==='23505')return {error:"Questa corsia è già associata alla lezione."};
   if(key==='iscrizioni'&&error.code==='P3413')return {error:"Il socio non soddisfa i requisiti di iscrizione."};
   if(key==='addebiti'&&error.code==='P3412')return {error:id?'La quota non può essere riassegnata.':'Seleziona un’iscrizione attiva.'};
+  if(key==='anagrafiche'&&error.code==='23505')return {field:'codice_fiscale',error:'Un’anagrafica con questi dati esiste già. Apri l’archivio e usa quella esistente.',href:'/gestionale/moduli/anagrafiche'};
   const constraint=['23505','23P01','23503','23514'].includes(error.code??'');
   return {error:constraint?'Controlla duplicati, date e collegamenti.':'Impossibile salvare le modifiche.'};
  }
