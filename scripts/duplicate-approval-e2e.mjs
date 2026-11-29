@@ -12,6 +12,8 @@ async function ok(q){const {data,error}=await q;if(error)throw Error(error.code+
 async function account(role){const email=randomUUID()+'@example.invalid';const {user}=await ok(db.auth.admin.createUser({email,password,email_confirm:true}));if(role)await ok(db.from('ruoli_utente').insert({utente_id:user.id,ruolo:role}));return {id:user.id,email};}
 const check=(condition,label)=>{assert.ok(condition,label);report.push(label);console.log('PASS '+label);};
 const staff=await account('segreteria'),admin=await account('amministratore');
+const unrelatedPerson=randomUUID();
+await ok(db.from('persone').insert({id:unrelatedPerson,nome:'Persona',cognome:'QA estranea '+unrelatedPerson.slice(0,8)}));
 const season=(await ok(db.from('stagioni').select('id').eq('attiva',true).single())).id;
 const desktop=await chromium.launch(),mobile=await webkit.launch();
 try{
@@ -54,7 +56,7 @@ try{
    // Exercise actual PostgREST with the applicant's JWT, not the service key.
    const api=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
    await ok(api.auth.signInWithPassword({email:applicant.email,password}));
-   const foreign=await api.from('documenti').insert({nome:'QA API',categoria:'Certificato medico',ambito:'personale',visibilita:'proprietario',utente_id:applicant.id,persona_id:admin.id,percorso_storage:applicant.id+'/certificati/foreign-'+request+'.pdf',mime:'application/pdf',dimensione_bytes:10,caricato_da:applicant.id,impronta_invii_p0:'c'.repeat(64)});
+   const foreign=await api.from('documenti').insert({nome:'QA API',categoria:'Certificato medico',ambito:'personale',visibilita:'proprietario',utente_id:applicant.id,persona_id:unrelatedPerson,percorso_storage:applicant.id+'/certificati/foreign-'+request+'.pdf',mime:'application/pdf',dimensione_bytes:10,caricato_da:applicant.id,impronta_invii_p0:'c'.repeat(64)});
    check(foreign.error?.code==='42501',name+' PostgREST foreign document rejected');
    const linked=await api.from('collegamenti_persone').insert({utente_id:applicant.id,persona_id:person,relazione:'tutore'});
    check(linked.error?.code==='42501',name+' PostgREST direct link rejected');
