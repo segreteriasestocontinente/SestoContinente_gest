@@ -6,15 +6,16 @@ import {markFormSaved} from '@/lib/dirty-navigation';
 import {decideApplicationAction} from '@/app/actions';
 import {decisionValidation,type ReviewCheck} from '@/lib/application-review';
 
-export default function ApplicationReviewForm({id,testMode,checks}:{id:string;testMode:boolean;checks:ReviewCheck[]}){
+export default function ApplicationReviewForm({id,testMode,checks,existingPerson}:{id:string;testMode:boolean;checks:ReviewCheck[];existingPerson?:string}){
  const router=useRouter();
  const [confirmed,setConfirmed]=useState(false);
+ const [linkConfirmed,setLinkConfirmed]=useState(false);
  const [message,setMessage]=useState('');
  const [note,setNote]=useState('');
  const [error,setError]=useState('');
  const [pending,setPending]=useState(false);
  const submitting=useRef(false);
- const blocked=checks.some(c=>c.status==='blocked');
+ const blocked=checks.some(c=>c.status==='blocked')||Boolean(existingPerson&&(!linkConfirmed||note.trim().length<10||checks.some(c=>c.status==='unknown')));
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(submitting.current)return;
   const button=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;
@@ -42,6 +43,7 @@ export default function ApplicationReviewForm({id,testMode,checks}:{id:string;te
   <h3>Decisione della segreteria</h3>
   <form data-dirty-form onSubmit={submit} className="stack">
    <input type="hidden" name="id" value={id}/>
+   {existingPerson&&<div className="notice warning"><strong>Anagrafica esistente — non creare una seconda persona</strong><p><a href={'/gestionale/soci/'+existingPerson} target="_blank" rel="noopener noreferrer">Apri la scheda esistente</a>. Verifica documento e account. I dati storici saranno conservati.</p><input type="hidden" name="persona_esistente" value={existingPerson}/><label className="check-label"><input type="checkbox" name="collegamento_confermato" checked={linkConfirmed} onChange={e=>setLinkConfirmed(e.target.checked)} disabled={pending}/>Confermo esplicitamente il collegamento a questa persona.</label><p>Inserisci una motivazione interna di almeno 10 caratteri.</p></div>}
    <label>Messaggio per eventuale integrazione<textarea name="messaggio" rows={3} value={message} onChange={e=>setMessage(e.target.value)} disabled={pending} placeholder="Indica le informazioni da correggere (minimo 10 caratteri)"/></label>
    <label>Motivazione interna (obbligatoria per il rifiuto)<textarea name="motivo_interno" rows={3} value={note} onChange={e=>setNote(e.target.value)} disabled={pending} placeholder="Visibile soltanto alla segreteria"/></label>
    <label className="check-label"><input name="verifiche_confermate" type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={pending}/><span>{testMode?'Confermo di aver simulato le verifiche preliminari sui dati di collaudo (identità, duplicati e competenza a deliberare).':'Confermo di aver effettuato le verifiche previste prima dell’approvazione, incluse identità, duplicati e competenza a deliberare.'}</span></label>
@@ -51,7 +53,7 @@ export default function ApplicationReviewForm({id,testMode,checks}:{id:string;te
     {error&&<p role="alert" className="notice error">{error}</p>}
     {pending&&<p role="status">Registrazione della decisione in corso…</p>}
    </div>
-   <div className="form-actions wrap"><button className="button" name="action" value="approvata" type="submit" disabled={pending||!confirmed||blocked} aria-describedby="review-feedback" style={{opacity:pending||!confirmed||blocked?0.55:1}}>{testMode?'Approva (collaudo)':'Approva'}</button><button className="button ghost" name="action" value="integrazione" type="submit" disabled={pending}>Chiedi integrazione</button><button className="button danger" name="action" value="respinta" type="submit" disabled={pending}>Respingi</button></div>
+   <div className="form-actions wrap"><button className="button" name="action" value="approvata" type="submit" disabled={pending||!confirmed||blocked} aria-describedby="review-feedback" style={{opacity:pending||!confirmed||blocked?0.55:1}}>{existingPerson?'Collega anagrafica e approva':testMode?'Approva (collaudo)':'Approva'}</button><button className="button ghost" name="action" value="integrazione" type="submit" disabled={pending}>Chiedi integrazione</button><button className="button danger" name="action" value="respinta" type="submit" disabled={pending}>Respingi</button></div>
   </form>
  </div>;
 }

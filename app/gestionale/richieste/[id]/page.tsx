@@ -26,13 +26,19 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
   if(!r) notFound();
   const testMode=isTestApplication(r);
   const checks:ReviewCheck[]=[];
+  let existingPerson:string|undefined;
   if(r.stato==='in_verifica'){
     const [season,cf,identity]=await Promise.all([
       supabase.from('stagioni').select('id',{count:'exact',head:true}).eq('attiva',true),
       r.codice_fiscale!=null&&!r.codice_fiscale.includes('*')?supabase.from('persone').select('id',{count:'exact',head:true}).ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)):Promise.resolve({count:r.codice_fiscale==null?0:null,error:r.codice_fiscale!=null}),
       r.nome&&r.cognome&&r.data_nascita&&!r.nome.includes('*')&&!r.cognome.includes('*')?supabase.from('persone').select('id',{count:'exact',head:true}).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita):Promise.resolve({count:null,error:true}),
     ]);
-    checks.push(declarationCheck(r),seasonCheck(season.count,Boolean(season.error)),duplicateCheck([cf.count,identity.count],Boolean(cf.error||identity.error)));
+    const duplicate=duplicateCheck([cf.count,identity.count],Boolean(cf.error||identity.error));
+    if(!cf.error&&!identity.error&&cf.count===1&&identity.count===1&&r.codice_fiscale&&r.nome&&r.cognome&&r.data_nascita&&!minorAge(r.data_nascita)){
+      const match=await supabase.from('persone').select('id').ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita).maybeSingle();
+      if(!match.error&&match.data){existingPerson=match.data.id;duplicate.status='ok';duplicate.detail='Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
+    }
+    checks.push(declarationCheck(r),seasonCheck(season.count,Boolean(season.error)),duplicate);
   }
   const {data:events,error:eventError,count:eventCount}=await supabase.from('eventi_pratica').select('id,evento,creato_il,nota_interna',{count:'exact'}).eq('richiesta_id',r.id).order('creato_il',{ascending:false}).order('id',{ascending:false}).range((page-1)*size,page*size-1);
   let documentQuery=supabase.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('utente_id',r.utente_id);
@@ -45,7 +51,7 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     <div className="sc-review-sections">
       <section className="sc-card sc-review-wide sc-review-priority"><h2>Riepilogo e gestione della pratica</h2><Row label="Data invio" value={formatDate(r.inviata_il)}/><Row label="Ultimo aggiornamento" value={dataOra(r.modificato_il)}/>
       {r.stato==='inviata'&&<ActionForm action={takeApplicationAction} className="actions"><input type="hidden" name="id" value={id}/><button type="submit" className="sc-button sc-button-primary">Prendi in carico</button></ActionForm>}
-      {r.stato==='in_verifica'&&<ApplicationReviewForm key={r.id} id={r.id} testMode={testMode} checks={checks}/>}
+      {r.stato==='in_verifica'&&<ApplicationReviewForm key={r.id} id={r.id} testMode={testMode} checks={checks} existingPerson={existingPerson}/>}
       {r.stato==='approvata'&&r.persona_id&&<div className="sc-row-actions"><ButtonLink href={'/gestionale/soci/'+r.persona_id}>Apri scheda socio</ButtonLink><ButtonLink href={`/comunicazioni/soci/${r.persona_id}`} variant="secondary">Prepara email di benvenuto</ButtonLink></div>}
       {r.stato==='approvata'&&<p>Approvazione della domanda distinta dall’attivazione dell’adesione, dal tesseramento e dal pagamento della quota.</p>}
       {r.stato==='integrazione_richiesta'&&<p>In attesa delle integrazioni del richiedente.</p>}{r.stato==='bozza'&&<p>La domanda non è ancora stata inviata.</p>}

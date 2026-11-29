@@ -9,7 +9,7 @@ async function main(){
  const scalar=async(c,sql,args=[])=>Object.values((await c.query(sql,args)).rows[0])[0];
  const race=async(sql,left,right)=>{
   const result=await Promise.allSettled([a.query(sql,left),b.query(sql,right)]);
-  assert.equal(result.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(result.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(result.map(x=>x.status==='rejected'?{code:x.reason.code,message:x.reason.message}:x.status)));
   assert.equal(result.filter(x=>x.status==='rejected'&&x.reason.code==='23505').length,1);
  };
  try{
@@ -29,6 +29,7 @@ async function main(){
   assert.ok(season);
   await race("insert into public.adesioni(persona_id,stagione_id,stato) values($1,$2,'da_perfezionare')",[p1,season],[p1,season]);
   const doc=await scalar(a,"insert into public.documenti(nome,categoria,ambito,visibilita,utente_id,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da) values('QA','Certificato medico','personale','proprietario',$1,$2,$3,'application/pdf',10,$1) returning id",[owner,p1,owner+'/certificati/'+suffix+'.pdf']);
+  await a.query("insert into storage.objects(bucket_id,name,owner_id) values('sesto-documenti',$1,$2)",[owner+'/certificati/'+suffix+'.pdf',owner]);
   await race("insert into public.certificati_medici(persona_id,documento_id,rilasciato_il,scade_il) values($1,$2,current_date,current_date+365)",[p1,doc],[p1,doc]);
   assert.equal(await scalar(a,'select count(*)::int from public.documenti where id=$1',[doc]),1);
   assert.equal(await scalar(a,'select count(*)::int from public.certificati_medici where documento_id=$1',[doc]),1);

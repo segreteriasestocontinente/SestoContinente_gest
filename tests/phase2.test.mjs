@@ -50,7 +50,7 @@ test('Fase 2: documenti privati e funzioni di pulizia protette',()=>{
  assert.match(sql,/create policy sesto_storage_insert/);
  assert.match(sql,/create or replace function public.annulla_upload_documento/);
  assert.match(docs,/realMime\(/);
- assert.match(docs,/randomUUID\(/);
+ assert.match(docs,/createHash\('sha256'\)/);assert.match(docs,/upsert:false/);
 });
 
 test('Fase 2: cron richiede un segreto e variabili server',()=>{
