@@ -1,0 +1,38 @@
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {Client}=require('pg');
+async function main(){
+ const url=process.env.TEST_0019_DATABASE_URL;
+ const u=new URL(url);assert.ok(['127.0.0.1','localhost'].includes(u.hostname)&&u.pathname==='/sesto_test_duplicates');
+ const [a,b]=[new Client({connectionString:url}),new Client({connectionString:url})];
+ await Promise.all([a.connect(),b.connect()]);
+ const scalar=async(c,sql,args=[])=>Object.values((await c.query(sql,args)).rows[0])[0];
+ const race=async(sql,left,right)=>{
+  const result=await Promise.allSettled([a.query(sql,left),b.query(sql,right)]);
+  assert.equal(result.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(result.filter(x=>x.status==='rejected'&&x.reason.code==='23505').length,1);
+ };
+ try{
+  const suffix=randomUUID().replaceAll('-','');
+  const equipment='QA-'+suffix;
+  await race("insert into public.attrezzature(codice,categoria) values($1,'QA')",[equipment],[' '+equipment.toLowerCase()+' ']);
+  assert.equal(await scalar(a,'select count(*)::int from public.attrezzature where upper(btrim(codice))=$1',[equipment.toUpperCase()]),1);
+  const p1=randomUUID(),p2=randomUUID(),p3=randomUUID(),u1=randomUUID(),u2=randomUUID();
+  await a.query("insert into public.persone(id,nome,cognome) values($1,'Uno','QA'),($2,'Due','QA'),($3,'Tre','QA')",[p1,p2,p3]);
+  await a.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now()),($3,$4,now())",[u1,u1+'@example.invalid',u2,u2+'@example.invalid']);
+  await race("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'titolare')",[u1,p1],[u2,p1]);
+  const owner=await scalar(a,"select utente_id from public.collegamenti_persone where persona_id=$1 and relazione='titolare'",[p1]);
+  await assert.rejects(a.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'titolare')",[owner,p2]),{code:'23505'});
+  await a.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'tutore'),($1,$3,'tutore')",[owner,p2,p3]);
+  assert.equal(await scalar(a,"select count(*)::int from public.collegamenti_persone where utente_id=$1 and relazione='tutore'",[owner]),2);
+  const season=await scalar(a,'select id from public.stagioni where attiva limit 1');
+  assert.ok(season);
+  await race("insert into public.adesioni(persona_id,stagione_id,stato) values($1,$2,'da_perfezionare')",[p1,season],[p1,season]);
+  const doc=await scalar(a,"insert into public.documenti(nome,categoria,ambito,visibilita,utente_id,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da) values('QA','Certificato medico','personale','proprietario',$1,$2,$3,'application/pdf',10,$1) returning id",[owner,p1,owner+'/certificati/'+suffix+'.pdf']);
+  await race("insert into public.certificati_medici(persona_id,documento_id,rilasciato_il,scade_il) values($1,$2,current_date,current_date+365)",[p1,doc],[p1,doc]);
+  assert.equal(await scalar(a,'select count(*)::int from public.documenti where id=$1',[doc]),1);
+  assert.equal(await scalar(a,'select count(*)::int from public.certificati_medici where documento_id=$1',[doc]),1);
+  console.log('PASS concurrent normalized equipment, one owner, one personal account, multiple tutor links, season adhesion and one certificate per document');
+ }finally{await Promise.all([a.end(),b.end()]);}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
