@@ -82,7 +82,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const [seasonsResult,allMemberships,membershipResult,balanceResult,paymentResult,enrollmentResult,certResult,patentResult,qualificationResult,assignmentResult,documentResult,guardianResult,wardResult,equipmentResult,courseBalancesResult]=await Promise.all([
   supabase.from('stagioni').select('id,nome,attiva').order('dal',{ascending:false}),
   tutteLePagine((da,a)=>supabase.from('adesioni').select('id,stagione_id,stato,data_approvazione,note,verbale_cda_id').eq('persona_id',id).order('data_approvazione',{ascending:false}).order('id').range(da,a)),
-  (tab==='adesioni')?supabase.from('adesioni').select('id,stagione_id,stato,data_approvazione,note,verbale_cda_id',{count:'exact'}).eq('persona_id',id).order('data_approvazione',{ascending:false}).order('id').range(...range('adesioni')):Promise.resolve(skip),
+  (tab==='adesioni')?supabase.from('adesioni').select('id,stagione_id,stato,data_approvazione,note,verbale_cda_id,tesseramenti(id)',{count:'exact'}).eq('persona_id',id).order('data_approvazione',{ascending:false}).order('id').range(...range('adesioni')):Promise.resolve(skip),
   (overview||tab==='pagamenti')?tutteLePagine((da,a)=>supabase.from('saldi_quote').select('id,stagione_id,importo_dovuto,versato,residuo,stato').eq('persona_id',id).order('id').range(da,a)):Promise.resolve(skip),
   (tab==='pagamenti')?supabase.from('pagamenti').select('id,quota_id,addebito_corso_id,importo,data_pagamento,metodo',{count:'exact'}).eq('persona_id',id).order('data_pagamento',{ascending:false}).order('id').range(...range('pagamenti')):Promise.resolve(skip),
   (overview||tab==='corsi')?supabase.from('iscrizioni_corsi').select('id,edizione_id,stato,iscritta_il',{count:'exact'}).eq('persona_id',id).order('iscritta_il',{ascending:false}).order('id').range(...range('corsi')):Promise.resolve(skip),
@@ -98,7 +98,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  ]);
  const seasonsData=seasonsResult.data,membershipsData=membershipResult.data,memberError=membershipResult.error||allMemberships.error||seasonsResult.error,balancesData=balanceResult.data,balanceError=balanceResult.error,paymentsData=paymentResult.data,enrollmentsData=enrollmentResult.data,certsData=certResult.data,patentsData=patentResult.data,qualificationsData=qualificationResult.data,assignmentsData=assignmentResult.data,documentsData=documentResult.data,guardianData=guardianResult.data,wardData=wardResult.data,equipmentData=equipmentResult.data;
  const seasons=(seasonsData??[]) as unknown as Season[];
- const memberships=(membershipsData??[]) as unknown as (Membership&{verbale_cda_id:string|null})[];
+ const memberships=(membershipsData??[]) as unknown as (Membership&{verbale_cda_id:string|null;tesseramenti:{id:string}[]})[];
  const vIds=[...new Set(memberships.map(m=>m.verbale_cda_id).filter((v):v is string=>Boolean(v)))];
  const boardPromise=vIds.length?Promise.resolve(supabase.from('cda_verbali').select('id,data_consiglio').in('id',vIds)):Promise.resolve({data:[],error:null});
  const balances=(balancesData??[]) as unknown as Balance[];
@@ -227,7 +227,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
     {memberships.some(m=>m.stato==='da_perfezionare'&&!m.verbale_cda_id)&&<Alert tone="info">Per attivare l’adesione seleziona Modifica, scegli Attiva e salva. Il verbale CdA è facoltativo. Poi registra il tesseramento per confermare l’iscrizione ai corsi.</Alert>}
      {memberError?null:memberships.length?<div className="table-panel"><table><thead><tr><th>Stagione</th><th>Stato</th><th>Data</th><th>Delibera CdA</th><th>Azioni</th></tr></thead><tbody>
      {memberships.map(m=><tr key={m.id}><td>{seasonName(m.stagione_id)}</td><td><span className="status">{statusLabel(m.stato)}</span></td>
-      <td>{formatValue(m.data_approvazione)}</td><td>{m.verbale_cda_id?<Link href={`/organi-sociali/documento/${m.verbale_cda_id}?tipo=pdf`}>{formatValue(boardMinutes?.find(x=>x.id===m.verbale_cda_id)?.data_consiglio??null)}</Link>:'Non associata'}</td><td><Link href={`/gestionale/moduli/${"adesioni"}?edit=${m.id}&persona=${id}`}>Modifica</Link>{m.stato==='attiva'&&<div><Link href={'/gestionale/moduli/tesseramenti?nuovo=1&persona='+id+'&adesione='+m.id}>Registra tesseramento</Link> · <Link href={'/gestionale/soci/'+id+'?tab=tesseramenti'}>Tessere esistenti</Link></div>}</td></tr>)}
+      <td>{formatValue(m.data_approvazione)}</td><td>{m.verbale_cda_id?<Link href={`/organi-sociali/documento/${m.verbale_cda_id}?tipo=pdf`}>{formatValue(boardMinutes?.find(x=>x.id===m.verbale_cda_id)?.data_consiglio??null)}</Link>:'Non associata'}</td><td><Link href={`/gestionale/moduli/${"adesioni"}?edit=${m.id}&persona=${id}`}>Modifica</Link>{m.stato==='attiva'&&<div>{m.tesseramenti.length===0?<Link href={'/gestionale/moduli/tesseramenti?nuovo=1&persona='+id+'&adesione='+m.id}>Registra tesseramento</Link>:<Link href={'/gestionale/soci/'+id+'?tab=tesseramenti'}>Gestisci tesseramento</Link>}</div>}</td></tr>)}
     </tbody></table></div>:<None>Non risultano adesioni per questa persona.</None>}
     {pager(membershipResult,"adesioni")}
     {newSeasons.length>0&&<Drawer title="Registra adesione per una nuova stagione" trigger="Registra adesione" primary>

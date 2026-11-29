@@ -205,7 +205,7 @@ try{
  check(activated.stato==='attiva'&&activated.verbale_cda_id===null,'Segreteria attiva adesione dal modulo senza delibera');
  await s.getByRole('link',{name:'Registra tesseramento',exact:true}).waitFor();
  check(true,'Scheda adesioni: accesso diretto al tesseramento dopo attivazione');
- await s.goto(origin+'/gestionale/moduli/tesseramenti?nuovo=1&persona='+student.id+'&adesione='+adhesion);
+ await s.getByRole('link',{name:'Registra tesseramento',exact:true}).click();
  const studentCard=s.getByRole('dialog',{name:'Registra tesseramento',exact:true});await studentCard.waitFor();
  check(await studentCard.locator('select[name=adesione_id]').inputValue()===adhesion,'Segreteria: tessera collegata alla corretta adesione');
  await studentCard.locator('input[name=ente]').fill('QA');
@@ -216,6 +216,9 @@ try{
  await s.waitForURL(u=>u.searchParams.get('msg')==='salvato'||u.searchParams.get('msg')==='elemento_salvato');
  const registeredCard=await ok(db.from('tesseramenti').select('stato,numero_tessera').eq('adesione_id',adhesion).single());
  check(registeredCard.stato==='attiva'&&registeredCard.numero_tessera==='QA-'+run,'Segreteria registra tesseramento dal vero modulo');
+ await s.goto(origin+'/gestionale/soci/'+student.id+'?tab=adesioni');
+ await s.getByRole('link',{name:'Gestisci tesseramento',exact:true}).waitFor();
+ check(await s.getByRole('link',{name:'Registra tesseramento',exact:true}).count()===0,'Scheda adesioni: evita una nuova tessera quando è già presente');
  await s.goto(origin+staffCourses+'?tab=allievi');await requestRow.getByRole('button',{name:'Cambia stato'}).click();await s.getByRole('dialog').locator('select[name=stato]').selectOption('iscritto');await s.getByRole('dialog').getByRole('button',{name:'Salva',exact:true}).click();
  await s.waitForURL(u=>u.searchParams.has('msg'));check((await ok(db.from('iscrizioni_corsi').select('stato').eq('id',req.id).single())).stato==='iscritto','Segreteria conferma dopo tesseramento');
  await ok(db.from('iscrizioni_corsi').insert({edizione_id:edition,persona_id:child.id,stato:'iscritto'}));

@@ -58,6 +58,7 @@ test('Adesioni: attivazione diretta staff, verbale facoltativo, storico e tesser
  assert.match(qa,/Segreteria attiva adesione dal modulo senza delibera/);
  assert.match(sql,/public.is_staff\(\)/);
  assert.match(sql,/Delibera non valida/);
+ assert.match(read('app/gestionale/soci/[id]/page.tsx'),/m.tesseramenti.length===0/);
 });
 
 test('Adesioni manuali e tesseramenti mancanti: elenco derivato da adesioni reali',()=>{
