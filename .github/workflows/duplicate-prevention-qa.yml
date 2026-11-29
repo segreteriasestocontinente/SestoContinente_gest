@@ -49,14 +49,9 @@ jobs:
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -1 -f supabase/migrations/20261127225433_audit006_private_medical_classification.sql
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -1 -f supabase/migrations/20261128190043_area_personale_iscrizioni_brevetti.sql
           psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -1 -f supabase/migrations/20261129171500_attivazione_adesioni_staff.sql
-      - name: Apply candidates only in disposable PostgreSQL
+      - name: Apply atomic consolidated candidate only in disposable PostgreSQL
         run: |
-          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_ANAGRAFICA_UNICA_CANDIDATE.sql
-          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_DUPLICATI_TRASVERSALI_CANDIDATE.sql
-          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_COLLEGAMENTO_ANAGRAFICA_CANDIDATE.sql
-          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_INCASSI_DISTINTI_CANDIDATE.sql
-          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_IDENTITA_SENZA_CF_CANDIDATE.sql
-          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_DOCUMENTI_CONTENUTO_CANDIDATE.sql
+          psql "$TEST_0019_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_UNICITA_CONSOLIDATA_QA.sql
       - name: Concurrent duplicate prevention and legitimate repeat operations
         run: node scripts/test-duplicate-prevention.cjs
       - name: Upload regression tests
