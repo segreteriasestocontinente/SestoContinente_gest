@@ -15,16 +15,16 @@ WITH rel AS (
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
  WHERE n.nspname IN ('public','sesto_internal') AND p.prokind='f'
  AND NOT EXISTS(SELECT 1 FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')
-), tbl AS (SELECT * FROM rel WHERE relkind IN ('r','p','v','m'))
+), tbl AS MATERIALIZED (SELECT * FROM rel WHERE relkind IN ('r','p','v','m'))
 SELECT 'unexpected_relation_owner' AS kind,relname AS object FROM rel WHERE owner<>'postgres'
 UNION ALL SELECT 'unexpected_function_owner',name FROM fn WHERE owner<>'postgres'
 UNION ALL SELECT 'missing_rls',relname FROM rel WHERE relkind IN ('r','p') AND NOT relrowsecurity
 UNION ALL SELECT 'anon_relation',relname FROM tbl WHERE has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
 UNION ALL SELECT 'dangerous_relation',relname FROM tbl WHERE has_table_privilege('authenticated',oid,'TRUNCATE,REFERENCES,TRIGGER')
 UNION ALL SELECT 'column_acl',t.relname||'.'||a.attname FROM tbl t JOIN pg_attribute a ON a.attrelid=t.oid WHERE a.attnum>0 AND NOT a.attisdropped AND (has_column_privilege('anon',t.oid,a.attnum,'SELECT,INSERT,UPDATE,REFERENCES') OR has_column_privilege('authenticated',t.oid,a.attnum,'REFERENCES'))
-UNION ALL SELECT 'unsafe_view',relname FROM rel WHERE relkind='v' AND has_table_privilege('authenticated',oid,'SELECT') AND NOT coalesce('security_invoker=true'=ANY(reloptions),false)
-UNION ALL SELECT 'materialized_view_exposed',relname FROM rel WHERE relkind='m' AND has_table_privilege('authenticated',oid,'SELECT')
-UNION ALL SELECT 'anon_sequence',relname FROM rel WHERE relkind='S' AND has_sequence_privilege('anon',oid,'USAGE,SELECT,UPDATE')
+UNION ALL SELECT 'unsafe_view',relname FROM tbl WHERE relkind='v' AND has_table_privilege('authenticated',oid,'SELECT') AND NOT coalesce('security_invoker=true'=ANY(reloptions),false)
+UNION ALL SELECT 'materialized_view_exposed',relname FROM tbl WHERE relkind='m' AND has_table_privilege('authenticated',oid,'SELECT')
+UNION ALL SELECT 'anon_sequence',relname FROM rel WHERE CASE WHEN relkind='S' THEN has_sequence_privilege('anon',oid,'USAGE,SELECT,UPDATE') ELSE false END
 UNION ALL SELECT 'anon_function',name FROM fn WHERE has_function_privilege('anon',oid,'EXECUTE')
 UNION ALL SELECT 'trigger_execute',name FROM fn WHERE prorettype='trigger'::regtype AND has_function_privilege('authenticated',oid,'EXECUTE')
 UNION ALL SELECT 'definer_without_search_path',name FROM fn WHERE prosecdef AND NOT EXISTS(SELECT 1 FROM unnest(proconfig) x WHERE x LIKE 'search_path=%')
