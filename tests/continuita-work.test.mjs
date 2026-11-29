@@ -26,6 +26,10 @@ test('Regressioni Work: doppio clic, reset solo dopo successo e data italiana',(
  const drawer=read('components/ui/Drawer.tsx'),edit=read('components/EditForm.tsx'),profile=read('app/area-personale/profilo/page.tsx'),action=read('app/area-personale/profilo/actions.ts');
  assert.match(drawer,/e.detail>0&&performance.now\(\)-openedAt.current<500/);
  assert.doesNotMatch(drawer,/backdropPress/);
+ assert.match(drawer,/openingTimer.current=setTimeout/);
+ assert.match(drawer,/onClickCapture=\{suppressOpeningPointer\}/);
+ assert.match(read('app/area-personale/corsi/page.tsx'),/<Drawer protectDoubleClick/);
+ assert.match(read('scripts/member-patch-e2e.mjs'),/Doppio clic non invia automaticamente la richiesta/);
  assert.match(edit,/if\(resetOnSuccess\)\{form.reset\(\);requestId.current=null;\}/);
  assert.match(profile,/resetOnSuccess=\{!record\}/);
  assert.match(profile,/name="ottenuto_il" max=\{todayRome\(\)\}/);

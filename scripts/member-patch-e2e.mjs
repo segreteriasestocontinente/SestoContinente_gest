@@ -182,7 +182,9 @@ try{
  const courseCard=p.locator('article').filter({has:p.getByRole('heading',{name:editionName,exact:true})});await courseCard.waitFor();
  await courseCard.getByRole('button',{name:'Richiedi iscrizione',exact:true}).dblclick();
  const courseDialog=p.getByRole('dialog',{name:'Richiedi iscrizione · '+editionName});
- await courseDialog.waitFor();await p.waitForTimeout(600);check(await courseDialog.isVisible(),'Doppio clic mantiene aperta edizione scelta');
+ await courseDialog.waitFor();await p.waitForTimeout(600);
+ check((await ok(db.from('iscrizioni_corsi').select('id').eq('edizione_id',edition).eq('persona_id',student.id))).length===0,'Doppio clic non invia automaticamente la richiesta');
+ check(await courseDialog.isVisible(),'Doppio clic mantiene aperta edizione scelta');
  await courseDialog.getByRole('button',{name:'Chiudi pannello'}).click();await courseDialog.waitFor({state:'hidden'});
  await courseCard.getByRole('button',{name:'Richiedi iscrizione',exact:true}).click();await courseDialog.waitFor();
  check(await courseDialog.locator('[name^=emergenza_]').count()===0,'Richiesta senza contatto emergenza');
