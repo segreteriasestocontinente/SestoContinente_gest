@@ -213,11 +213,36 @@ try{
  await s.waitForURL(u=>u.pathname==='/gestionale/soci/'+student.id&&u.searchParams.get('msg')==='elemento_salvato',{timeout:15000});
  const activated=await ok(db.from('adesioni').select('stato,verbale_cda_id').eq('id',adhesion).single());
  check(activated.stato==='attiva'&&activated.verbale_cda_id===verbale,'Segreteria attiva adesione dal modulo con delibera approvata');
- await ok(db.from('tesseramenti').insert({adesione_id:adhesion,ente:'QA',stato:'attiva',scade_il:date(100)}));
+ await s.goto(origin+'/gestionale/moduli/tesseramenti?nuovo=1&persona='+student.id+'&adesione='+adhesion);
+ const studentCard=s.getByRole('dialog',{name:'Registra tesseramento',exact:true});await studentCard.waitFor();
+ check(await studentCard.locator('select[name=adesione_id]').inputValue()===adhesion,'Segreteria: tessera collegata alla corretta adesione');
+ await studentCard.locator('input[name=ente]').fill('QA');
+ await studentCard.locator('input[name=numero_tessera]').fill('QA-'+run);
+ await studentCard.locator('input[name=scade_il]').fill(date(100));
+ await studentCard.locator('select[name=stato]').selectOption('attiva');
+ await studentCard.getByRole('button',{name:'Salva tesseramento',exact:true}).click();
+ await s.waitForURL(u=>u.searchParams.get('msg')==='salvato'||u.searchParams.get('msg')==='elemento_salvato');
+ const registeredCard=await ok(db.from('tesseramenti').select('stato,numero_tessera').eq('adesione_id',adhesion).single());
+ check(registeredCard.stato==='attiva'&&registeredCard.numero_tessera==='QA-'+run,'Segreteria registra tesseramento dal vero modulo');
  await s.goto(origin+staffCourses+'?tab=allievi');await requestRow.getByRole('button',{name:'Cambia stato'}).click();await s.getByRole('dialog').locator('select[name=stato]').selectOption('iscritto');await s.getByRole('dialog').getByRole('button',{name:'Salva',exact:true}).click();
  await s.waitForURL(u=>u.searchParams.has('msg'));check((await ok(db.from('iscrizioni_corsi').select('stato').eq('id',req.id).single())).stato==='iscritto','Segreteria conferma dopo tesseramento');
  await ok(db.from('iscrizioni_corsi').insert({edizione_id:edition,persona_id:child.id,stato:'iscritto'}));
  check((await ok(db.from('iscrizioni_corsi').select('id').eq('edizione_id',edition).eq('stato','iscritto'))).length===2,'Superato precedente limite senza alterarlo');
+ // Fixture lezione e incarico, poi lettura e presenza attraverso il browser dell'istruttore.
+ await ok(db.from('qualifiche_istruttori').insert({persona_id:director.id,titolo:'QA istruttore'}));
+ await ok(db.from('assegnazioni_istruttori').upsert({edizione_id:edition,persona_id:director.id,ruolo:'responsabile'},{onConflict:'edizione_id,persona_id'}));
+ const poolName='QA Piscina '+run,pool=(await ok(db.from('piscine').insert({nome:poolName}).select('id').single())).id;
+ const lessonTitle='QA Lezione '+run,lesson=(await ok(db.from('lezioni').insert({edizione_id:edition,piscina_id:pool,titolo:lessonTitle,inizio:date(2)+'T18:00:00+01:00',fine:date(2)+'T19:00:00+01:00'}).select('id').single())).id;
+ const ip=rolePages.get('istruttore');
+ await ip.goto(origin+'/istruttore?tab=lezioni&edizione='+edition);
+ await ip.getByRole('heading',{name:lessonTitle,exact:true}).waitFor();
+ check(await ip.getByText('Piscina: '+poolName,{exact:true}).count()===1,'Istruttore: piscina della lezione visibile');
+ await ip.goto(origin+'/istruttore?tab=presenze&edizione='+edition+'&lezione='+lesson);
+ await ip.getByRole('heading',{name:'Registro presenze · '+lessonTitle}).waitFor();
+ const participant=ip.locator('article').filter({has:ip.getByRole('heading',{name:'QA socio Collaudo approvato',exact:true})});
+ await participant.waitFor();check(await participant.count()===1,'Istruttore vede il corsista confermato dalla segreteria');
+ check(await ip.getByText('Piscina: '+poolName,{exact:true}).count()===1,'Istruttore: piscina visibile nel registro');
+ check((await ok(db.from('presenze').select('persona_id').eq('lezione_id',lesson))).length===0,'Apertura registro non crea assenze automaticamente');
  await ad.goto(origin+'/gestionale/corsi/nuovo');check(await ad.locator('[name=massimo_partecipanti]').count()===0,'Capienza assente da nuova edizione');
  // Cambio email: l'azione deve rifiutare password errata e non cambiare identificativo.
  await openProfile(p);await p.getByText('Modifica email di accesso',{exact:true}).click();
