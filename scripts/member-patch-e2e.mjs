@@ -207,6 +207,64 @@ try{
  check((await ok(db.from('collegamenti_persone').select('persona_id').eq('utente_id',member.id))).some(x=>x.persona_id===student.id),'Anagrafica invariata dopo cambio email');
  check(Boolean((await studentClient.auth.signInWithPassword({email:member.email,password})).error),'Vecchia email non accede dopo conferma');
  member.email=newEmail;const fresh=await context();await login(fresh.p,member);check(new URL(fresh.p.url()).pathname==='/area-personale','Nuovo login funzionante da sessione indipendente');await fresh.ctx.close();
+ // Registrazione completa: account nuovo, email Mailpit, documenti di prova e domanda.
+ const registration=await context(),rp=registration.p,registrationEmail='memberqa-'+run+'-registration@example.invalid';
+ await rp.goto(origin+'/registrati');
+ await rp.locator('input[name=email]').fill(registrationEmail);
+ await rp.locator('input[name=password]').fill(password);
+ await rp.locator('input[name=confirm]').fill(password);
+ const regConsent=rp.locator('input[name=presa_visione]'),imageConsent=rp.locator('input[name=immagini]');
+ check(await regConsent.evaluate(el=>el.required)&&!await regConsent.isChecked(),'Registrazione: privacy obbligatoria e non preselezionata');
+ check(!await imageConsent.evaluate(el=>el.required)&&!await imageConsent.isChecked(),'Registrazione: foto facoltative e non preselezionate');
+ await rp.getByRole('button',{name:'Crea account',exact:true}).click();
+ check(await regConsent.evaluate(el=>!el.validity.valid),'Registrazione bloccata senza privacy');
+ await regConsent.check();await rp.getByRole('button',{name:'Crea account',exact:true}).click();
+ await rp.waitForURL(u=>u.pathname==='/registrati'&&u.searchParams.get('ok')==='verifica',{timeout:30000});
+ const applicantApi=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false}});
+ const before=await applicantApi.auth.signInWithPassword({email:registrationEmail,password});
+ check(Boolean(before.error),'Login non consentito prima della conferma email');
+ let registrationMail;
+ for(let i=0;i<30;i++){
+  const res=await fetch(mailApi+'/messages');
+  if(res.ok)registrationMail=((await res.json()).messages??[]).find(m=>m.To?.some(t=>t.Address===registrationEmail));
+  if(registrationMail)break;await new Promise(resolve=>setTimeout(resolve,1000));
+ }
+ assert.ok(registrationMail,'Email conferma registrazione locale mancante');
+ const mailRes=await fetch(mailApi+'/message/'+encodeURIComponent(registrationMail.ID));assert.ok(mailRes.ok);
+ const registrationData=await mailRes.json(),registrationBody=registrationData.HTML??registrationData.Text??'';
+ const rawLink=registrationBody.match(/https?:\/\/[^"'<>\s]+\/auth\/v1\/verify\?[^"'<>\s]+/)?.[0];
+ assert.ok(rawLink,'Link conferma registrazione non trovato');
+ const confirmation=new URL(rawLink.replaceAll('&amp;','&'));
+ assert.ok(['localhost','127.0.0.1'].includes(confirmation.hostname)&&confirmation.port==='54321');
+ await rp.goto(confirmation.href,{waitUntil:'domcontentloaded'});
+ const confirmed=await ok(applicantApi.auth.signInWithPassword({email:registrationEmail,password}));
+ check(Boolean(confirmed.user?.email_confirmed_at),'Conferma email reale in Auth locale');
+ if(new URL(rp.url()).pathname==='/accedi')await login(rp,{email:registrationEmail});
+ await rp.goto(origin+'/richiesta/nuova');
+ await rp.getByRole('heading',{name:'Compila la domanda',exact:true}).waitFor();
+ for(const kind of ['statuto','privacy']){
+  const doc=await registration.ctx.request.get(origin+'/richiesta/documenti-test?tipo='+kind);
+  check(doc.ok()&&(await doc.text()).includes('TEST-COLLAUDO-1'),'Documento di prova consultabile: '+kind);
+ }
+ const application=rp.locator('form.sc-application');
+ for(const [name,value] of Object.entries({nome:'Elia',cognome:'Registrazione QA '+run,data_nascita:'2000-01-01',luogo_nascita:'Maranello',indirizzo:'Via di prova 1',cap:'41053',comune:'Maranello',telefono:'3331234589'}))await application.locator('input[name='+name+']').fill(value);
+ await waitProvince(rp,'provincia_nascita','MO');check(true,'Adesione: provincia di nascita automatica');
+ await application.locator('input[name=flag_statuto]').check();
+ const privacy=application.locator('input[name=flag_privacy]');
+ check(await privacy.evaluate(el=>el.required)&&!await privacy.isChecked(),'Adesione punto 3: conferma privacy obbligatoria e non preselezionata');
+ await application.getByRole('button',{name:'Controlla e invia'}).click();
+ check(await privacy.evaluate(el=>!el.validity.valid),'Adesione bloccata senza dichiarazione privacy');
+ check((await ok(db.from('richieste').select('id').eq('utente_id',confirmed.user.id))).length===0,'Nessuna domanda creata senza privacy');
+ await privacy.check();await application.locator('input[name=immagini]').uncheck();
+ await application.getByRole('button',{name:'Controlla e invia'}).click();
+ const recap=rp.getByRole('dialog',{name:'Riepilogo della domanda'});await recap.waitFor();
+ await recap.getByRole('button',{name:'Conferma e invia alla segreteria'}).click();
+ await rp.waitForURL(u=>u.pathname==='/richiesta/stato'&&u.searchParams.get('msg')==='inviata',{timeout:30000});
+ const submitted=await ok(db.from('richieste').select('stato,flag_statuto,flag_privacy,provincia_nascita,versione_statuto,versione_privacy,immagini_scelta').eq('utente_id',confirmed.user.id).single());
+ check(submitted.stato==='inviata'&&submitted.flag_statuto&&submitted.flag_privacy&&submitted.provincia_nascita==='MO'&&submitted.immagini_scelta===false,'Adesione simulata persistita con privacy positiva e foto negative');
+ check(submitted.versione_statuto==='TEST-COLLAUDO-1'&&submitted.versione_privacy==='TEST-COLLAUDO-1','Versioni di prova distinte da quelle ufficiali');
+ await rp.goto(origin+'/gestionale');check(new URL(rp.url()).pathname!=='/gestionale','Richiedente non accede area amministrativa');
+ await registration.ctx.close();
  // Controllo responsivo di profilo, corsi e certificati su desktop/iPad/iPhone.
  for(const [name,engine,options] of [['desktop',browser,{viewport:{width:1440,height:1000}}],['ipad',mobile,devices['iPad (gen 7)']],['iphone',mobile,devices['iPhone 13']]]){
   for(const account of accounts){

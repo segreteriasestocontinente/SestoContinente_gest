@@ -31,7 +31,8 @@ export default function EditForm({action,children,className='stack',identifyRequ
    }else{
     if(resetOnSuccess){form.reset();requestId.current=null;}
     markFormSaved(form);
-    if(successHref){router.replace(successHref);if(resetOnSuccess)router.refresh();}
+    if(successHref)router.replace(successHref);
+    if(successHref&&resetOnSuccess)router.refresh();
    }
   }catch{setAnchor(null);setFailure({error:'Salvataggio non riuscito. Puoi riprovare conservando i dati inseriti.'});}
   finally{busy.current=false;setPending(false);}
