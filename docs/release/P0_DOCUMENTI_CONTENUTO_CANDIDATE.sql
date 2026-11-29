@@ -32,9 +32,9 @@ BEGIN
  OR nullif(btrim(d.categoria),'') IS NULL OR length(d.categoria)>80 OR ext IS NULL
  OR d.impronta_invii_p0 IS NULL OR d.impronta_invii_p0 !~ '^[a-f0-9]{64}$'
  OR d.dimensione_bytes IS NULL OR d.dimensione_bytes<=0
- OR d.dimensione_bytes>CASE WHEN medico THEN 10485760 ELSE 3145728 END
+ OR d.dimensione_bytes>(CASE WHEN medico THEN 10485760 ELSE 3145728 END)
  OR d.percorso_storage IS NULL
- OR d.percorso_storage !~ ('^'||p_attore::text||CASE WHEN medico THEN '/certificati/' ELSE '/' END||'[a-f0-9]{64}[.]'||ext||'$')
+ OR d.percorso_storage !~ ('^'||p_attore::text||(CASE WHEN medico THEN '/certificati/' ELSE '/' END)||'[a-f0-9]{64}[.]'||ext||'$')
  THEN RAISE EXCEPTION 'Documento non valido' USING ERRCODE='22023'; END IF;
  IF medico THEN
   IF NOT coalesce(d.categoria='Certificato medico' AND d.ambito='personale' AND d.visibilita='proprietario'
