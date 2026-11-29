@@ -34,9 +34,9 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
       r.nome&&r.cognome&&r.data_nascita&&!r.nome.includes('*')&&!r.cognome.includes('*')?supabase.from('persone').select('id',{count:'exact',head:true}).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita):Promise.resolve({count:null,error:true}),
     ]);
     const duplicate=duplicateCheck([cf.count,identity.count],Boolean(cf.error||identity.error));
-    if(!cf.error&&!identity.error&&cf.count===1&&identity.count===1&&r.codice_fiscale&&r.nome&&r.cognome&&r.data_nascita&&!minorAge(r.data_nascita)){
+    if(!cf.error&&!identity.error&&cf.count===1&&identity.count===1&&r.codice_fiscale&&r.nome&&r.cognome&&r.data_nascita){
       const match=await supabase.from('persone').select('id').ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita).maybeSingle();
-      if(!match.error&&match.data){existingPerson=match.data.id;duplicate.status='ok';duplicate.detail='Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
+      if(!match.error&&match.data){existingPerson=match.data.id;duplicate.status='ok';duplicate.detail=minorAge(r.data_nascita)?'Anagrafica del minore individuata. Il database richiede un tutore già collegato all’account e una relazione di tutela registrata.':'Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
     }
     checks.push(declarationCheck(r),seasonCheck(season.count,Boolean(season.error)),duplicate);
   }

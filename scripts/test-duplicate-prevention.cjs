@@ -85,6 +85,23 @@ async function main(){
   assert.equal(await scalar(a,"select stato from public.importazioni_batch where id=$1",[batch]),'anteprima');
   assert.equal(await scalar(a,"select count(*)::int from public.persone where upper(btrim(codice_fiscale))='CLLMRA90A01H501A'"),1);
   console.log('PASS historical import duplicate refused in database, batch preserved');
+  // A minor's existing record can be linked only to the actual verified
+  // guardian account, never an account claiming a matching name alone.
+  const guardian=randomUUID(),minor=randomUUID(),guardianAccount=randomUUID(),minorRequest=randomUUID();
+  const guardianEmail=guardianAccount+'@example.invalid';
+  await a.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())",[guardianAccount,guardianEmail]);
+  await a.query("insert into public.persone(id,nome,cognome,email) values($1,'Tutore','QA',$2)",[guardian,guardianEmail]);
+  await a.query("insert into public.persone(id,nome,cognome,data_nascita,codice_fiscale) values($1,'Minore','QA','2015-01-01','QAMNR15A01H501X')",[minor]);
+  await a.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'titolare')",[guardianAccount,guardian]);
+  await a.query("insert into public.richieste(id,utente_id,stato,nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,cap,comune,telefono,nome_tutore,cognome_tutore,parentela_tutore,presa_visione,informativa_versione,flag_statuto,flag_privacy,versione_statuto,versione_privacy) values($1,$2,'in_verifica','Minore','QA','2015-01-01','Reggio Emilia','QAMNR15A01H501X','Via QA','42100','Reggio Emilia','000','Tutore','QA','genitore',true,'QA',true,true,'QA','QA')",[minorRequest,guardianAccount]);
+  await assert.rejects(b.query(approve,[minorRequest,minor]),{code:'P0001'});
+  assert.equal(await scalar(a,"select count(*)::int from public.collegamenti_persone where persona_id=$1",[minor]),0);
+  await a.query("insert into public.relazioni_tutori(minore_id,tutore_id,parentela) values($1,$2,'genitore')",[minor,guardian]);
+  await b.query(approve,[minorRequest,minor]);
+  assert.equal(await scalar(a,"select persona_id from public.richieste where id=$1 and stato='approvata'",[minorRequest]),minor);
+  assert.equal(await scalar(a,"select count(*)::int from public.collegamenti_persone where utente_id=$1 and persona_id=$2 and relazione='tutore'",[guardianAccount,minor]),1);
+  assert.equal(await scalar(a,"select count(*)::int from public.collegamenti_persone where utente_id=$1 and relazione='titolare'",[guardianAccount]),1);
+  console.log('PASS minor linked only after pre-existing guardian relation, no new guardian identity');
   console.log('PASS existing identity linkage, authorization, existing adhesion/document preserved, repeat approval rejected');
   console.log('PASS concurrent normalized equipment, one owner, one personal account, multiple tutor links, season adhesion and one certificate per document');
  }finally{await Promise.all([a.end(),b.end()]);}
