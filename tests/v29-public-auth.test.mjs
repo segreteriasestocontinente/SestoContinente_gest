@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),ts=require('typescript');
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 function load(path,deps={}){
- const js=ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const js=ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const exports={};new Function('exports','require',js)(exports,id=>deps[id]??require(id));return exports;
 }
 const input=load('lib/application-input.ts');
@@ -37,7 +37,7 @@ function mock({auth={},legal={configured:true,testMode:false,statutoVersion:'1',
  const actions=load('app/actions.ts',{
   '@/lib/application-input':input,'@/lib/registrazione':{informativaRegistrazione:()=>({url:'https://example.test/privacy',versione:'1',test:false})},'@/lib/scelte':{versioneImmagini:'1'},'@/lib/codice-fiscale':{validaCF:()=>true},
   'next/navigation':{redirect},'next/cache':{revalidatePath:()=>{}},'@/lib/supabase/server':{createClient:async()=>db},'@/lib/security':{requireUser:async()=>({supabase:db,user})},
-  '@/lib/application-config':{applicationLegalConfig:()=>legal,isTestApplication:r=>String(r.versione_privacy).startsWith('TEST-')},'@/lib/application-review':{},'@/lib/verifica-anagrafica':{}
+  '@/lib/application-config':{applicationLegalConfig:()=>legal,isTestApplication:r=>String(r.versione_privacy).startsWith('TEST-')},'@/lib/application-review':{},'@/lib/verifica-anagrafica':{},'@/lib/province-comuni':load('lib/province-comuni.ts')
  });return {actions,calls};
 }
 test('Registrazione: privacy obbligatoria e checkbox facoltativa negativa; password opaca',async()=>{

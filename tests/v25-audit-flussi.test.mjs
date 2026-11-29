@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),ts=require('typescript');
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 function load(path,deps={}){
- const js=ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const js=ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const exports={};new Function('exports','require',js)(exports,id=>deps[id]??require(id));return exports;
 }
 const redirect=path=>{throw new Error('redirect:'+path);};
@@ -16,7 +16,7 @@ test('Autenticazione: spazi della password preservati in login e registrazione; 
  const actions=load('app/actions.ts',{
   '@/lib/registrazione':{informativaRegistrazione:()=>({url:'https://example.test/privacy',versione:'1',test:false})},
   '@/lib/scelte':{versioneImmagini:'1'},'@/lib/application-input':load('lib/application-input.ts'),'@/lib/codice-fiscale':{},'next/navigation':{redirect},'next/cache':{},
-  '@/lib/supabase/server':{createClient:async()=>({auth})},'@/lib/security':{},'@/lib/application-config':{},'@/lib/application-review':{},'@/lib/verifica-anagrafica':{}
+  '@/lib/supabase/server':{createClient:async()=>({auth})},'@/lib/security':{},'@/lib/application-config':{},'@/lib/application-review':{},'@/lib/verifica-anagrafica':{},'@/lib/province-comuni':load('lib/province-comuni.ts')
  });
  const old=process.env.NEXT_PUBLIC_SITE_URL;process.env.NEXT_PUBLIC_SITE_URL='https://example.test';
  try{

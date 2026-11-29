@@ -29,6 +29,10 @@ export async function saveModuleRecord(form:FormData) {
  // Le modifiche a lezioni esistenti passano dall'editor atomico di orario e corsie.
  if(key==='calendario'&&id)redirect(`/gestionale/calendario-visivo/${id}`);
  if(key==='calendario'&&!id)return {error:'Usa il modulo guidato Nuova lezione dal calendario.',href:'/gestionale/calendario-visivo?nuovo=1'};
+ if(key==='anagrafiche'){
+  const {compilaProvincia}=await import('@/lib/province-comuni');
+  await compilaProvincia(form,'nascita');await compilaProvincia(form,'residenza');
+ }
  const changes:Record<string,unknown>={};
  for(const field of module.fields) {
   const raw=text(form,field.name);

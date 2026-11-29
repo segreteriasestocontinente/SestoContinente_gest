@@ -13,13 +13,13 @@ export default function ComuneProvincia({tipo,comune='',provincia='',required=fa
  }
  useEffect(()=>{
   const input=town.current,field=province.current,form=input?.form;if(!input||!field||!form)return;
-  let seq=0,timer:ReturnType<typeof setTimeout>,lastKey='',previousTown=input.value,previousCountry='';
+  let seq=0,timer:ReturnType<typeof setTimeout>,lastKey='',previousTown=input.value,previousCountry=String(new FormData(form).get(countryName)??'').trim();
   function update(event?:Event){
    const target=event?.target;
    if(event&&(!(target instanceof HTMLInputElement)||![townName,countryName,'data_nascita'].includes(target.name)))return;
    const data=new FormData(form!),country=String(data.get(countryName)??'').trim(),date=nascita?String(data.get('data_nascita')??''):'',name=input!.value.trim();
    const key=JSON.stringify([name,country,date]);if(key===lastKey)return;
-   if(event&&(input!.value!==previousTown||(previousCountry&&country!==previousCountry))){field!.value='';field!.dispatchEvent(new Event('input',{bubbles:true}));}
+   if(event&&(input!.value!==previousTown||country!==previousCountry)){field!.value='';field!.dispatchEvent(new Event('input',{bubbles:true}));}
    previousTown=input!.value;previousCountry=country;lastKey=key;
    const ticket=++seq;clearTimeout(timer);setChoices([]);setMessage('');
    if(name.length<2||country&&!/^(italia|it)$/i.test(country))return;
