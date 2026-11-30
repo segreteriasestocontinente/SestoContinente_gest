@@ -80,6 +80,34 @@ try{
  assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[request]),'iscritto');
  await root.query("update public.tesseramenti set stato='attiva' where id=$1",[cardId]);
  assert.equal((await status(member.api)).stato,'idonea');
+ // Stesso gate per conferma ordinaria, richiesta già presente e tentativi di bypass.
+ const newEdition=async()=>ok(admin.api.from('edizioni_corsi').insert({corso_id:catalog,stagione_id:season,nome:'QA ordinaria '+randomUUID(),inizio:start,fine:end,direttore_id:teacher.person,stato:'programmato'}).select('id').single());
+ const normal=await newEdition(),args={p_edizione:normal.id,p_persona:member.person,p_requisiti_specifici:true,p_tutore:false};
+ await denied(staff.api.from('iscrizioni_corsi').insert({edizione_id:normal.id,persona_id:member.person,stato:'iscritto'}).select('id'));
+ await denied(staff.api.rpc('iscrivi_con_contatto',{p_edizione:normal.id,p_persona:member.person,p_nome:'',p_telefono:'',p_richiesta:false}));
+ await denied(member.api.rpc('iscrivi_ordinaria_verificata',args));
+ await denied(staff.api.rpc('iscrivi_ordinaria_verificata',args)); // regole assenti: rollback
+ assert.equal(await scalar("select count(*)::int from public.iscrizioni_corsi where edizione_id=$1 and persona_id=$2",[normal.id,member.person]),0);
+ await ok(admin.api.from('regole_riserva_corso').insert({...rules,edizione_id:normal.id}));
+ await denied(staff.api.rpc('iscrivi_ordinaria_verificata',{...args,p_requisiti_specifici:false}));
+ const normalId=await ok(staff.api.rpc('iscrivi_ordinaria_verificata',args));
+ assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[normalId]),'iscritto');
+ assert.equal(await scalar("select modalita_ordinaria_verificata from public.iscrizioni_corsi where id=$1",[normalId]),true);
+ assert.equal((await ok(member.api.from('gest_idoneita_riserva').select('esito').eq('id',normalId).single())).esito.modalita,'ordinaria');
+ await denied(staff.api.from('iscrizioni_corsi').update({modalita_ordinaria_verificata:false}).eq('id',normalId).select('id'));
+ await denied(staff.api.rpc('iscrivi_ordinaria_verificata',args));
+ const pendingEdition=await newEdition();
+ const pending=await ok(member.api.rpc('richiedi_iscrizione_corso',{p_edizione:pendingEdition.id,p_persona:member.person}));
+ const originalDate=await scalar("select iscritta_il::text from public.iscrizioni_corsi where id=$1",[pending]);
+ await denied(staff.api.from('iscrizioni_corsi').update({stato:'iscritto'}).eq('id',pending).select('id'));
+ await denied(staff.api.rpc('iscrivi_ordinaria_verificata',{...args,p_edizione:pendingEdition.id,p_iscrizione:pending}));
+ assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[pending]),'in_attesa');
+ assert.equal(await scalar("select riserva_autorizzata_il from public.iscrizioni_corsi where id=$1",[pending]),null);
+ await ok(admin.api.from('regole_riserva_corso').insert({...rules,edizione_id:pendingEdition.id}));
+ assert.equal(await ok(staff.api.rpc('iscrivi_ordinaria_verificata',{...args,p_edizione:pendingEdition.id,p_iscrizione:pending})),pending);
+ assert.equal(await scalar("select iscritta_il::text from public.iscrizioni_corsi where id=$1",[pending]),originalDate);
+ assert.equal(await scalar("select modalita_ordinaria_verificata from public.iscrizioni_corsi where id=$1",[pending]),true);
+ console.log('PASS ordinaria: stesso motore, rollback su prova mancante, ACL, blocco API legacy, richiesta originale preservata');
  await ok(staff.api.from('iscrizioni_corsi').update({stato:'ritirato'}).eq('id',request).select('id').single());
  await ok(db.rpc('genera_promemoria_riserve'));
  assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[request]),'ritirato');

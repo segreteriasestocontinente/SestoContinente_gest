@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),ts=require('typescript');
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const exp={};new Function('exports',ts.transpileModule(read('lib/historical-attendance.ts'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(exp);
+test('CONT-014 own attendance survives withdrawal without granting lesson access',()=>{
+ const rows=[{id:'a',persona_id:'own',lezione_id:'lesson',registrata_il:'2026-11-29',presente:true},{id:'b',persona_id:'other',lezione_id:'lesson',registrata_il:'2026-11-30',presente:false}];
+ const lesson={id:'lesson',edizione_id:'course',titolo:'Lezione'};
+ assert.deepEqual(exp.personalAttendanceHistory(rows,['own'],[],[]),[{record:rows[0],lesson:null}]);
+ assert.deepEqual(exp.personalAttendanceHistory(rows,['own'],[lesson],[{persona_id:'own',edizione_id:'course'}]),[{record:rows[0],lesson}]);
+ assert.deepEqual(exp.personalAttendanceHistory(rows,['own','other'],[lesson],[{persona_id:'other',edizione_id:'course'}]),[{record:rows[1],lesson},{record:rows[0],lesson:null}]);
+ assert.deepEqual(exp.personalAttendanceHistory(rows,[],[lesson],[]),[]);
+ const p=read('app/area-personale/corsi/page.tsx');
+ assert.match(p,/personalAttendanceHistory\(presence.data\?\?\[\],ids,lessons\?\?\[\],myEnrollments\?\?\[\]\)/);
+ assert.match(p,/presente,registrata_il/);
+ assert.match(p,/Presenza storica · dettagli della lezione non disponibili/);
+ assert.match(p,/Registrata il \{formatValue\(p.registrata_il\)\}/);
+ assert.match(p,/readCourseChunks\(myCourseIds,\(group,da,a\)=>supabase.from\('documenti'\)/);
+});
