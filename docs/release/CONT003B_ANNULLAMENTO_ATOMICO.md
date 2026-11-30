@@ -21,3 +21,6 @@ Stato: proposta tecnica, non implementata né collaudata. Baseline b2ae24a. Non 
 - Due sessioni: creazione lezione vs annullamento, modifica orari/corsie vs annullamento, registrazione presenza vs annullamento, richiesta/conferma iscrizione e addebito vs annullamento, doppio invio; verificare anche deadlock e retry. Iniettare errore a metà operazione e confrontare stato completo e notifiche.
 - Browser desktop/iPad/iPhone: anteprima, conferma, ritorno contestuale, errore risolvibile, stato in area personale/istruttore e calendario; nessuna modifica a pagine estranee.
 - Nessun GO prima di test transazionali, sicurezza, conservazione storico e decisione sulla politica associativa. Nessuna migrazione di produzione.
+
+## Primo candidato di laboratorio
+Il file CONT003B_CONT006_CANDIDATE.sql implementa solo il nucleo: transizione DB e rollback, guardie scheduling/addebito, avviso complessivo e conservazione storico. Nessuna applicazione hosted. Non integrare ancora la UI di conferma; le notifiche per lezione restano separate. La riapertura e il riannullamento, la concorrenza completa, le prenotazioni di attrezzature, i pagamenti e la parità del registro sanitario richiedono prove ulteriori. Il test iniziale non costituisce GO.

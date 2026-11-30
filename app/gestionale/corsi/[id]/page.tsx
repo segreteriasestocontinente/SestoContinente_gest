@@ -11,6 +11,7 @@ import {pageNumber,singleSearchParams} from '@/lib/module-ui';
 import {Drawer,ConfirmDialog} from '@/components/ui/Drawer';
 import ActionForm from '@/components/ui/ActionForm';
 import {statoSingolo} from '@/lib/certificati';
+import {latestMedicalDocuments} from '@/lib/medical-roster';
 import {tesseraValida} from '@/lib/tesseramenti-validita';
 import CancelEditButton from '@/components/CancelEditButton';
 import EditForm from '@/components/EditForm';
@@ -28,7 +29,7 @@ type Person={id:string;nome:string;cognome:string};
 type Enrollment={id:string;persona_id:string;edizione_id:string;stato:string;iscritta_il:string;sort_cognome:string;sort_nome:string};
 type Assignment={id:string;persona_id:string;ruolo:string;sort_cognome:string;sort_nome:string};
 type Lesson={id:string;titolo:string;inizio:string;fine:string;piscina_id:string|null;esercizi:string|null;materiale:string|null};
-type Certificate={stato_certificato:string;persona_id:string;scade_il:string;idoneita_verificata:boolean};
+type Certificate={id:string;documento_id:string|null;creato_il:string;stato_certificato:string;persona_id:string;scade_il:string;idoneita_verificata:boolean};
 type Qualification={persona_id:string;titolo:string;scade_il:string|null};
 const message:Record<string,string>={
  direttore:'Il direttore non può essere iscritto come allievo dello stesso corso.',gia_iscritto:'Questo allievo ha già un’iscrizione a questa edizione.',
@@ -94,7 +95,7 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
  const teacherCandidateIds=new Set(teacherCandidates.map(person=>person.id));
  const confirmed=enrollments.filter(x=>x.stato==='iscritto');
  const [certResult,membershipResult,cardResult,emergencyResult,programResult,versionDetail,patentResult,documentResult]=await Promise.all([
- tab==='allievi'?readCourseChunks(enrollments.map(x=>x.persona_id),(ids,da,a)=>supabase.from('stato_certificati').select('persona_id,scade_il,idoneita_verificata,stato_certificato').in('persona_id',ids).order('creato_il',{ascending:false}).order('id').range(da,a)):{data:[],error:null},
+ tab==='allievi'?readCourseChunks(enrollments.map(x=>x.persona_id),(ids,da,a)=>supabase.from('stato_certificati').select('id,persona_id,documento_id,creato_il,scade_il,idoneita_verificata,stato_certificato').in('persona_id',ids).order('creato_il',{ascending:false}).order('id').range(da,a)):{data:[],error:null},
  tab==='allievi'?tutteLePagine((da,a)=>supabase.from('adesioni').select('id,persona_id,stato').eq('stagione_id',ed.stagione_id).order('id').range(da,a)):{data:[],error:null},
  tab==='allievi'?tutteLePagine((da,a)=>supabase.from('tesseramenti').select('id,adesione_id,stato,scade_il,emessa_il,numero_tessera,numero_obbligatorio_snapshot,adesioni!inner(stagione_id)').eq('adesioni.stagione_id',ed.stagione_id).order('id').range(da,a)):{data:[],error:null},
  tab==='allievi'?readCourseChunks([...enrollments.map(x=>x.persona_id),...eligiblePeople.map(x=>x.id)],(ids,da,a)=>supabase.from('contatti_emergenza').select('persona_id,nominativo,telefono').in('persona_id',ids).order('persona_id').range(da,a)):{data:[],error:null},
@@ -104,8 +105,7 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
  tab==='stampe'?supabase.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('edizione_id',id).order('caricato_il',{ascending:false}).order('id').range((page-1)*size,page*size-1):{data:[],error:null,count:null},
  ]);
  const certificateList=(certResult.data??[]) as Certificate[];
- const certificateByPerson=new Map<string,Certificate>();
- for(const cert of certificateList)if(!certificateByPerson.has(cert.persona_id))certificateByPerson.set(cert.persona_id,cert);
+ const certificateByPerson=latestMedicalDocuments(certificateList);
  const membershipByPerson=new Map((membershipResult.data??[]).map(x=>[x.persona_id,x]));
  const validCard=new Set((cardResult.data??[]).filter(c=>tesseraValida(c,today)).map(c=>c.adesione_id));
  const emergencyByPerson=new Map((emergencyResult.data??[]).map(x=>[x.persona_id,x]));

@@ -7,7 +7,7 @@ permissions:
 jobs:
   targeted:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
       NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
@@ -16,6 +16,10 @@ jobs:
       SC_STRUCTURAL_RPC_RELEASE: 'false'
       SESTO_TEST_MODE: 'true'
       SESTO_LEGAL_MANAGED: 'false'
+      QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +28,51 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/continuita-catalogo-corsi.test.mjs tests/area-personale-iscrizioni-brevetti.test.mjs tests/v31-course-redesign.test.mjs tests/v48-course-instructor-override.test.mjs tests/v32-calendar-redesign.test.mjs tests/continuita-annullamento-lezioni.test.mjs tests/continuita-tesseramenti-corso.test.mjs
-      - run: npx eslint app/area-personale/corsi/page.tsx lib/course-ui.ts 'app/gestionale/calendario-visivo/[id]/page.tsx' 'app/gestionale/corsi/[id]/page.tsx' app/gestionale/calendario-visivo/page.tsx app/istruttore/page.tsx app/area-personale/page.tsx lib/tesseramenti-validita.ts
+      - run: node --test tests/continuita-catalogo-corsi.test.mjs tests/area-personale-iscrizioni-brevetti.test.mjs tests/v31-course-redesign.test.mjs tests/v48-course-instructor-override.test.mjs tests/v32-calendar-redesign.test.mjs tests/continuita-annullamento-lezioni.test.mjs tests/continuita-tesseramenti-corso.test.mjs tests/continuita-certificati-corso.test.mjs tests/medical-roster.test.mjs
+      - run: npx eslint app/area-personale/corsi/page.tsx lib/course-ui.ts 'app/gestionale/calendario-visivo/[id]/page.tsx' 'app/gestionale/corsi/[id]/page.tsx' app/gestionale/calendario-visivo/page.tsx app/istruttore/page.tsx app/area-personale/page.tsx lib/tesseramenti-validita.ts lib/medical-roster.ts
       - run: npm run typecheck
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Replay canonical schema in local disposable Supabase
+        run: |
+          set -euo pipefail
+          test "$QA_ISOLATED_ENV" = true
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/cont-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/cont-original"
+          cp -a "$RUNNER_TEMP/cont-canonical" supabase/migrations
+          supabase start > "$RUNNER_TEMP/cont-local.log" 2>&1 || { grep -Ei 'ERROR:|SQLSTATE|Applying migration|syntax error' "$RUNNER_TEMP/cont-local.log" | tail -25; exit 1; }
+          status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/cont.XXXXXX")
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Apply exact consolidated schema and generate candidate migration locally
+        run: |
+          set -euo pipefail
+          test "$QA_ISOLATED_ENV" = true
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*|*localhost:54322/postgres*) ;; *) exit 1;; esac
+          for source in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$source.sql"
+          done
+          supabase migration new --help
+          supabase migration new continuita_annullamento_certificati
+          migration=$(find supabase/migrations -maxdepth 1 -name '*_continuita_annullamento_certificati.sql')
+          test -f "$migration"
+          cp docs/release/CONT003B_CONT006_CANDIDATE.sql "$migration"
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "$migration"
+          mkdir -p artifacts/continuity
+          sha256sum "$migration" > artifacts/continuity/candidate.sha256
+      - name: Focused cancellation, access, history and race smoke
+        run: node scripts/test-cont003b-candidate.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: continuity-candidate
+          path: artifacts/continuity
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable database
+        if: always()
+        run: supabase stop --no-backup || true
