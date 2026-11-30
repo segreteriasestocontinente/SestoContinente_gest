@@ -33,6 +33,12 @@ export function personalEnrollmentAvailability(input:{unavailable:boolean;isDire
  return {allowed:true,message:''};
 }
 
+/** Closing an edition blocks rescheduling, but must not block cleanup of its unrecorded lessons. */
+export function lessonManagementAvailability(input:{failed:boolean;attendances:number|null;cancelled:boolean;editionState?:string|null}){
+ const safe=!input.failed&&input.attendances===0&&!input.cancelled;
+ const operational=input.editionState==='programmato'||input.editionState==='attivo';
+ return {canEdit:safe&&operational,canCancel:safe&&(operational||input.editionState==='annullato')};
+}
 export function emergencyPair(name:string,phone:string){return (!name&&!phone)||(name.trim().length>=2&&phone.trim().length>=5);}
 
 export async function readCourseChunks<T>(ids:string[],read:(ids:string[],from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown}>){
