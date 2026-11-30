@@ -1,7 +1,5 @@
 import {PageHeader,StatusBadge,Alert} from '@/components/ui/Primitives';
 import {searchTerms} from '@/lib/secretariat';
-import {tutteLePagine} from '@/lib/pagine';
-import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import EditForm from '@/components/EditForm';
 import {Drawer,ConfirmDialog} from '@/components/ui/Drawer';
 import ActionForm from '@/components/ui/ActionForm';
@@ -16,16 +14,9 @@ export default async function ProgrammiDidattici({searchParams}:{searchParams:Pr
  const ordine=['codice','titolo','tipo'].includes(rawOrder??'')?rawOrder!:'pre_id';
  const page=pageNumber(p),size=30;
  const {supabase}=await requireStaff();let query=supabase.from('moduli_didattici').select('id,pre_id,tipo,codice,titolo,descrizione',{count:'exact'});
- const terms=localSearchTerms(cleanSearch(q)?searchTerms(q).join(' '):'');
+ const search=cleanSearch(q);if(search)for(const term of searchTerms(q))query=query.or(['codice','titolo','descrizione'].map(c=>c+'.ilike.%'+term+'%').join(','));
  if(['Piscina','Teoria'].includes(tipo))query=query.eq('tipo',tipo);
- query=query.order(ordine).order('id');
- const readRows=async()=>{
-  if(!terms.length)return query.range((page-1)*size,page*size-1);
-  const archive=await tutteLePagine((da,a)=>query.range(da,a));
-  const matching=(archive.data??[]).filter(row=>matchesLocalSearch([row.codice,row.titolo,row.descrizione].filter(Boolean).join(' '),terms));
-  return {data:archive.error?null:matching.slice((page-1)*size,page*size),count:archive.error?null:matching.length,error:archive.error};
- };
- const {data,error,count}=await readRows();
+ const {data,error,count}=await query.order(ordine).order('id').range((page-1)*size,page*size-1);
  return <><PageHeader area="teaching" icon="course" marine eyebrow="Corsi e didattica" title="Archivio moduli didattici" description="Moduli precaricati dal file di specifiche. Dalla scheda di ciascun corso puoi combinarli e stamparli nei registri delle lezioni."/>
  <nav className="sc-course-shortcuts" aria-label="Archivi didattici"><QuickActionLink href="/gestionale/corsi" area="teaching" icon="course">Corsi ed edizioni</QuickActionLink><QuickActionLink href="/gestionale/moduli/programmi" area="teaching" icon="document">Programmi didattici</QuickActionLink><QuickActionLink href="/gestionale/moduli/versioni" area="calendar" icon="archive">Versioni dei programmi</QuickActionLink></nav>
  {msg&&<p className="notice">{msg==='eliminato'?'Modulo rimosso.':msg==='salvato'?'Modulo aggiornato.':'Operazione non consentita o modulo collegato a lezioni.'}</p>}

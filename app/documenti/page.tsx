@@ -1,7 +1,6 @@
 import {PageHeader,StatusBadge,Alert} from '@/components/ui/Primitives';
 import {Icon} from '@/components/ui/Icon';
 import {tutteLePagine} from '@/lib/pagine';
-import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {scopeLabel,visibilityLabel,documentAudience,documentFileKind,documentSize} from '@/lib/document-ui';
 import DocumentDestination from '@/components/DocumentDestination';
 import {formatDate} from '@/lib/security';
@@ -23,20 +22,14 @@ export default async function Documenti({searchParams}:{searchParams:Promise<{ms
  const {msg,pubblica,q='',p,ambito='',persona,visibilita='',ordine:rawOrder}=singleSearchParams(await searchParams);
  const ordine=['nome','categoria','recente','riesame'].includes(rawOrder??'')?rawOrder!:'recente';
  const personId=persona&&UUID_RE.test(persona)?persona:'';
- const page=pageNumber(p),size=30,terms=localSearchTerms(cleanSearch(q));
+ const page=pageNumber(p),size=30,search=cleanSearch(q);
  let query=supabase.from('gest_elenco_documenti').select('id,nome,categoria,ambito,visibilita,utente_id,mime,caricato_il,dimensione_bytes,scadenza_conservazione,sort_cognome,sort_nome',{count:'exact'});
  if(personId)query=query.eq('persona_id',personId);
+ if(search)query=query.or('nome.ilike.%'+search+'%,categoria.ilike.%'+search+'%');
  if(['associazione','personale','didattica','amministrativo'].includes(ambito))query=query.eq('ambito',ambito);
  if(['staff','proprietario','soci','istruttori'].includes(visibilita))query=query.eq('visibilita',visibilita);
- query=query.order(ordine==='recente'?'caricato_il':ordine==='riesame'?'scadenza_conservazione':ordine,{ascending:ordine!=='recente',nullsFirst:false}).order('id');
- const readDocuments=async()=>{
-  if(!terms.length)return query.range((page-1)*size,page*size-1);
-  const archive=await tutteLePagine((da,a)=>query.range(da,a));
-  const matching=(archive.data??[]).filter(d=>matchesLocalSearch([d.nome,d.categoria].filter(Boolean).join(' '),terms));
-  return {data:archive.error?null:matching.slice((page-1)*size,page*size),error:archive.error,count:archive.error?null:matching.length};
- };
  const [{data:docs,error,count},{data:people,error:peopleError},{data:users,error:usersError},{data:editions,error:editionsError},{data:versions,error:versionsError}]=await Promise.all([
-  readDocuments(),
+  query.order(ordine==='recente'?'caricato_il':ordine==='riesame'?'scadenza_conservazione':ordine,{ascending:ordine!=='recente',nullsFirst:false}).order('id').range((page-1)*size,page*size-1),
   isStaff?tutteLePagine((da,a)=>supabase.from('persone').select('id,nome,cognome').order('cognome').order('nome').order('id').range(da,a)):Promise.resolve({data:[],error:null}),
   isStaff?tutteLePagine((da,a)=>supabase.from('collegamenti_persone').select('utente_id,persona_id').order('utente_id').order('persona_id').range(da,a)):Promise.resolve({data:[],error:null}),
   isStaff?tutteLePagine((da,a)=>supabase.from('edizioni_corsi').select('id,nome').order('inizio',{ascending:false}).order('id').range(da,a)):Promise.resolve({data:[],error:null}),

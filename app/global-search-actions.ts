@@ -1,7 +1,6 @@
 'use server';
 import {createClient} from '@/lib/supabase/server';
-import {SEARCH_LIMIT,searchWords,resultLink,type SearchResponse,type SearchResult,type SearchCategory} from '@/lib/global-search';
-import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
+import {SEARCH_LIMIT,searchWords,searchOr,resultLink,type SearchResponse,type SearchResult,type SearchCategory} from '@/lib/global-search';
 
 /** Read-only, bounded searches in the current user's session. No privileged client. */
 export async function globalSearch(raw:unknown):Promise<SearchResponse>{
@@ -20,39 +19,28 @@ export async function globalSearch(raw:unknown):Promise<SearchResponse>{
   const instructor=(roles??[]).some(r=>r.ruolo==='istruttore');
   let partial=false;
   const results:SearchResult[]=[];
-  const terms=localSearchTerms(words.join(' '));
-  const fields=(row:Record<string,unknown>,keys:readonly string[])=>keys.map(k=>row[k]).filter(v=>typeof v==='string').join(' ');
-  // Bound work per category, use the same authenticated client and mark incomplete results.
-  // Stop on the seventh DISTINCT match, not the seventh enrollment row.
-  const scan=async(category:SearchCategory,read:(from:number,to:number)=>PromiseLike<{data:unknown[]|null;error:unknown}>,keys:readonly string[],label:(r:Record<string,unknown>)=>string,id='id',mode?:string)=>{
-   const seen=new Map<string,SearchResult>(),PAGE=250,MAX=2500;
-   for(let offset=0;offset<MAX;offset+=PAGE){
-    const r=await read(offset,offset+PAGE-1);
-    if(r.error||!Array.isArray(r.data)){partial=true;return;}
-    for(const raw of r.data){
-     if(!raw||typeof raw!=='object')continue;
-     const row=raw as Record<string,unknown>;
-     if(!matchesLocalSearch(fields(row,keys),terms))continue;
-     const item=resultLink(category,row[id],label(row),mode);
-     if(item&&!seen.has(item.href))seen.set(item.href,item);
-     if(seen.size>SEARCH_LIMIT){partial=true;results.push(...Array.from(seen.values()).slice(0,SEARCH_LIMIT));return;}
-    }
-    if(r.data.length<PAGE){results.push(...seen.values());return;}
+  const add=(category:SearchCategory,rows:readonly Record<string,unknown>[]|null,error:unknown,label:(r:Record<string,unknown>)=>string,id='id',mode?:string)=>{
+   if(error){partial=true;return;}
+   if((rows?.length??0)>SEARCH_LIMIT)partial=true;
+   const seen=new Set<string>();
+   for(const row of rows??[]){
+    const item=resultLink(category,row[id],label(row),mode);
+    if(item&&!seen.has(item.href)){seen.add(item.href);if(seen.size<=SEARCH_LIMIT)results.push(item);}
    }
-   partial=true;results.push(...seen.values());
   };
-  const full=(r:Record<string,unknown>)=>fields(r,['cognome','nome']);
+  const full=(r:Record<string,unknown>)=>[r.cognome,r.nome].filter(v=>typeof v==='string').join(' ');
   const name=(r:Record<string,unknown>)=>typeof r.nome==='string'?r.nome:'';
   const jobs:PromiseLike<void>[]=[];
   if(staff){
-   const people=supabase.from('persone').select('id,nome,cognome').order('cognome').order('nome').order('id');
-   const students=supabase.from('gest_elenco_iscrizioni_corsi').select('id,persona_id,sort_nome,sort_cognome').in('stato',['iscritto','concluso']).order('sort_cognome').order('sort_nome').order('id');
-   const courses=supabase.from('edizioni_corsi').select('id,nome').order('nome').order('id');
-   const equipment=supabase.from('attrezzature').select('id,codice,categoria,marca,modello,matricola').order('codice').order('id');
-   jobs.push(scan('Soci e persone',(da,a)=>people.range(da,a),['nome','cognome'],full));
-   jobs.push(scan('Allievi',(da,a)=>students.range(da,a),['sort_nome','sort_cognome'],row=>full({nome:row.sort_nome,cognome:row.sort_cognome}),'persona_id'));
-   jobs.push(scan('Corsi',(da,a)=>courses.range(da,a),['nome'],name));
-   jobs.push(scan('Attrezzature',(da,a)=>equipment.range(da,a),['codice','categoria','marca','modello','matricola'],row=>[row.codice,row.categoria,row.marca,row.modello,row.matricola].filter(v=>typeof v==='string').join(' · ')));
+   let people=supabase.from('persone').select('id,nome,cognome');
+   let students=supabase.from('gest_elenco_iscrizioni_corsi').select('id,persona_id,sort_nome,sort_cognome').in('stato',['iscritto','concluso']);
+   let courses=supabase.from('edizioni_corsi').select('id,nome');
+   let equipment=supabase.from('attrezzature').select('id,codice,categoria,marca,modello');
+   for(const word of words){people=people.or(searchOr(['nome','cognome'],word));students=students.or(searchOr(['sort_nome','sort_cognome'],word));courses=courses.ilike('nome','%'+word+'%');equipment=equipment.or(searchOr(['codice','categoria','marca','modello'],word));}
+   jobs.push(people.order('cognome').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Soci e persone',r.data,r.error,full)));
+   jobs.push(students.order('sort_cognome').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Allievi',r.data,r.error,row=>full({nome:row.sort_nome,cognome:row.sort_cognome}),'persona_id')));
+   jobs.push(courses.order('nome').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Corsi',r.data,r.error,name)));
+   jobs.push(equipment.order('codice').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Attrezzature',r.data,r.error,row=>[row.codice,row.categoria,row.marca,row.modello].filter(v=>typeof v==='string').join(' · '))));
   }else if(instructor){
    // Match the exact assignment scope of /istruttore. Truncation is explicit.
    jobs.push((async()=>{
@@ -66,20 +54,23 @@ export async function globalSearch(raw:unknown):Promise<SearchResponse>{
     if((assignments.data?.length??0)>200)partial=true;
     const editions=[...new Set((assignments.data??[]).slice(0,200).map(r=>r.edizione_id))];
     if(!editions.length)return;
-    const query=supabase.from('edizioni_corsi').select('id,nome').in('id',editions).order('nome').order('id');
-    await scan('Corsi',(da,a)=>query.range(da,a),['nome'],name,'id','instructor');
+    let query=supabase.from('edizioni_corsi').select('id,nome').in('id',editions);
+    for(const word of words)query=query.ilike('nome','%'+word+'%');
+    const r=await query.order('nome').order('id').limit(SEARCH_LIMIT+1);
+    add('Corsi',r.data,r.error,name,'id','instructor');
    })());
   }
   if(staff||instructor){
-   let events=supabase.from('eventi_soci').select('id,titolo,destinazione');
+   let events=supabase.from('eventi_soci').select('id,titolo');
    if(!staff)events=events.eq('responsabile_id',user.id);
-   events=events.order('titolo').order('id');
-   jobs.push(scan('Eventi',(da,a)=>events.range(da,a),['titolo','destinazione'],row=>typeof row.titolo==='string'?row.titolo:''));
+   for(const word of words)events=events.or(searchOr(['titolo','destinazione'],word));
+   jobs.push(events.order('titolo').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Eventi',r.data,r.error,row=>typeof row.titolo==='string'?row.titolo:'')));
   }
   // Deliberately only documents published for members, not health, personal or internal files.
   // The actual document handler checks authorization again. No storage URLs are fetched.
-  const docs=supabase.from('documenti').select('id,nome').eq('ambito','associazione').eq('visibilita','soci').order('nome').order('id');
-  jobs.push(scan('Documenti',(da,a)=>docs.range(da,a),['nome'],name));
+  let docs=supabase.from('documenti').select('id,nome').eq('ambito','associazione').eq('visibilita','soci');
+  for(const word of words)docs=docs.ilike('nome','%'+word+'%');
+  jobs.push(docs.order('nome').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Documenti',r.data,r.error,name)));
   await Promise.all(jobs);
   const order=['Soci e persone','Allievi','Corsi','Eventi','Attrezzature','Documenti'];
   return {results:results.sort((a,b)=>order.indexOf(a.category)-order.indexOf(b.category)||a.label.localeCompare(b.label,'it')),partial};
