@@ -23,8 +23,10 @@ try{
   ['iphone',mobile,devices['iPhone 13'],staff]
  ].entries()){
   const applicant=await account(null),request=randomUUID();let person=randomUUID();
-  const baseCF='VRDLGI90A01H501',chars='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',odd=[1,0,5,7,9,13,15,17,19,21,1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23];
-  const cf=index===0?baseCF+String.fromCharCode(65+[...baseCF].reduce((n,c,i)=>n+(i%2?(chars.indexOf(c)<10?chars.indexOf(c):chars.indexOf(c)-10):odd[chars.indexOf(c)]),0)%26):'QATEST90A01H50'+index+'X';
+  const baseCF='VRDLGI90A01H50'+(index+1),chars='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',odd=[1,0,5,7,9,13,15,17,19,21,1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23];
+  const cf=baseCF+String.fromCharCode(65+[...baseCF].reduce((n,c,i)=>n+(i%2?(chars.indexOf(c)<10?chars.indexOf(c):chars.indexOf(c)-10):odd[chars.indexOf(c)]),0)%26);
+  // Separate namespace from duplicate-approval-e2e; fail closed if any fixture already exists.
+  check((await ok(db.from('persone').select('id').eq('codice_fiscale',cf))).length===0,name+' fresh independent historical CF fixture');
   const surname='Collaudo '+randomUUID().slice(0,8);
   if(index===0){
    const importer=createClient(url,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});

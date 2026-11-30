@@ -25,6 +25,12 @@ on:
       - 'perf/3.1-rc-integration'
       - 'release/gestionale-3.1'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      shared_checks_in_member_gate:
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -38,6 +44,8 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-no-real-credentials
       NEXT_PUBLIC_SITE_URL: http://localhost:3000
       SESTO_TEST_MODE: 'false'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
     steps:
       - name: Scarica sorgenti
         uses: actions/checkout@v4
@@ -48,10 +56,13 @@ jobs:
       - name: Installa dipendenze
         run: npm ci --no-audit --no-fund
       - name: Lint applicazione
+        if: ${{ !inputs.shared_checks_in_member_gate }}
         run: npm run lint
       - name: Controllo TypeScript
+        if: ${{ !inputs.shared_checks_in_member_gate }}
         run: npm run typecheck
       - name: Test automatici
+        if: ${{ !inputs.shared_checks_in_member_gate }}
         run: npm run test:static
       - name: Build produzione
         run: npm run build

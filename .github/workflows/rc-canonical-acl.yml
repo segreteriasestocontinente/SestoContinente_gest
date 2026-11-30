@@ -118,6 +118,8 @@ jobs:
           node scripts/test-minimum-privileges.cjs
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Catalog baseline after canonical ACL
+        run: node scripts/p322-schema-delta.cjs baseline
       - name: Apply 3.2.1 candidate locally only
         run: |
           set -euo pipefail
@@ -134,6 +136,8 @@ jobs:
           mv "$RUNNER_TEMP/rc-original-p321" supabase/migrations
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Catalog delta after recovery and document ACL
+        run: node scripts/p322-schema-delta.cjs recovery
       - name: Apply Tesseramenti security candidate locally only
         if: (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc'
         run: |
@@ -153,6 +157,8 @@ jobs:
           mv "$RUNNER_TEMP/rc-original-tess" supabase/migrations
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Catalog delta after Tesseramenti integrity
+        run: node scripts/p322-schema-delta.cjs tess
       - name: Apply 3.2.2 candidate locally only
         run: |
           set -euo pipefail
@@ -171,6 +177,8 @@ jobs:
           mv "$RUNNER_TEMP/rc-original-p322" supabase/migrations
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Catalog delta after operational audit
+        run: node scripts/p322-schema-delta.cjs operational
       - name: P322 deterministic CDA upload and recovery tests
         run: node --experimental-strip-types --test scripts/p322-cda-recovery.test.mjs
       - name: P322 direct API and concurrency gate
@@ -213,6 +221,9 @@ jobs:
       - name: Collaudo PR 16 profilo, sei ruoli, corsi, brevetti, email e schermi
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         run: node scripts/member-patch-e2e.mjs
+      - name: Catalog unchanged after all synthetic tests
+        if: ${{ success() }}
+        run: node scripts/p322-schema-delta.cjs final
       - name: Acquisisci risultati e screenshot
         if: always()
         uses: actions/upload-artifact@v4
@@ -223,6 +234,7 @@ jobs:
             artifacts/medical-e2e
             artifacts/duplicate-approval-e2e
             artifacts/historical-member-inline-e2e
+            artifacts/p322-schema-delta
             ${{ runner.temp }}/p321.manifest.json
             ${{ runner.temp }}/tess.manifest.json
             ${{ runner.temp }}/p322.manifest.json
@@ -234,8 +246,15 @@ jobs:
         if: always()
         run: supabase stop --no-backup || true
 
+  general-qa:
+    name: 3.2.2 general residual and restore gate
+    if: (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc'
+    uses: ./.github/workflows/verify.yml
+    with:
+      shared_checks_in_member_gate: true
+
   benchmark-off:
     name: 3.2.2 consolidated benchmark OFF/OFF after functional gate
-    needs: member-qa
+    needs: [member-qa, general-qa]
     if: (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc'
     uses: ./.github/workflows/rc-benchmark-off.yml
