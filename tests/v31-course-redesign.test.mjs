@@ -55,13 +55,15 @@ test('Azioni: direttore e requisiti mancanti non invocano RPC; contatto separato
  eligible=false;
  assert.match((await a.addEnrollment(f)).error,/adesione/i);assert.equal(calls.length,0);
  eligible=true; // Il campo legacy eventualmente inviato deve essere ignorato.
+ assert.match((await a.addEnrollment(f)).error,/requisiti specifici/);assert.equal(calls.length,0);
+ f.set('requisiti_specifici_verificati','on');
  await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=iscritto/);
- assert.equal(calls.length,1);assert.equal(calls[0][0],'iscrivi_con_contatto');assert.equal(calls[0][1].p_nome,'');assert.equal(calls[0][1].p_telefono,'');
+ assert.equal(calls.length,1);assert.equal(calls[0][0],'iscrivi_ordinaria_verificata');assert.equal(calls[0][1].p_requisiti_specifici,true);assert.equal(calls[0][1].p_motivo,null);assert.equal(calls[0][1].p_tutore,false);assert.equal('p_nome' in calls[0][1],false);
  qualified=true;assert.match((await a.addEnrollment(f)).error,/deroga/i);assert.equal(calls.length,1);
  f.set('deroga_istruttore','on');f.set('deroga_motivo','Istruttore ARA in corso APNEA');assigned=true;
  assert.match((await a.addEnrollment(f)).error,/stessa edizione/i);assert.equal(calls.length,1);
  assigned=false;await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=iscritto/);
- assert.equal(calls.length,2);assert.equal(calls[1][0],'iscrivi_con_deroga');assert.equal(calls[1][1].p_motivo,'Istruttore ARA in corso APNEA');
+ assert.equal(calls.length,2);assert.equal(calls[1][0],'iscrivi_ordinaria_verificata');assert.equal(calls[1][1].p_motivo,'Istruttore ARA in corso APNEA');
 });
 test('Creazione lezione: orario italiano, tipo coerente, RPC atomica e messaggio conflitto',async()=>{
  const calls=[];let error=null;

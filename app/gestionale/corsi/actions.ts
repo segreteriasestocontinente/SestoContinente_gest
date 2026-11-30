@@ -145,8 +145,9 @@ export async function addEnrollment(form:FormData){
  }
  const motivo=String(form.get('deroga_motivo')??'').trim();
  if(instructor&&(form.get('deroga_istruttore')!=='on'||motivo.length<5||motivo.length>500))return {field:'deroga_motivo',error:'Per iscrivere un istruttore autorizza esplicitamente la deroga e indica la motivazione (5–500 caratteri).'};
- const {error}=instructor?await supabase.rpc('iscrivi_con_deroga',{p_edizione:id,p_persona:person,p_motivo:motivo,p_nome:'',p_telefono:''}):await supabase.rpc('iscrivi_con_contatto',{p_edizione:id,p_persona:person,p_nome:'',p_telefono:'',p_richiesta:false});
- if(error)return {error:error.code==='P3520'?'Un istruttore assegnato non può essere allievo nella stessa edizione.':error.code==='P3521'?'Serve una deroga istruttore autorizzata.':error.code==='P3421'?'L’istruttore responsabile non può essere allievo.':error.code==='23505'?'Iscrizione già presente.':error.code==='P3413'?'Requisiti associativi non più soddisfatti.':'Iscrizione non riuscita: verifica i requisiti e aggiorna la scheda.'};
+ if(form.get('requisiti_specifici_verificati')!=='on')return {error:'Conferma la verifica dei requisiti specifici oppure scegli l’iscrizione con riserva.'};
+ const {error}=await supabase.rpc('iscrivi_ordinaria_verificata',{p_edizione:id,p_persona:person,p_motivo:instructor?motivo:null,p_requisiti_specifici:true,p_tutore:form.get('tutore_verificato')==='on'});
+ if(error)return {error:error.code==='P3520'?'Un istruttore assegnato non può essere allievo nella stessa edizione.':error.code==='P3521'?'Serve una deroga istruttore autorizzata.':error.code==='P3421'?'L’istruttore responsabile non può essere allievo.':error.code==='23505'?'Iscrizione già presente.':error.code==='P3413'?'Requisiti associativi non più soddisfatti.':error.code==='P3852'?'Requisiti non soddisfatti. Verifica le regole del corso oppure scegli l’iscrizione con riserva.':'Iscrizione non riuscita: verifica i requisiti e aggiorna la scheda.'};
  refresh(id);redirect(detailHref(id,'iscritto'));
 }
 
@@ -171,6 +172,12 @@ export async function updateEnrollment(form:FormData){
  if(!edition||!row)return {error:'Iscrizione non disponibile.'};
  const expected=String(form.get('stato_atteso')??'');
  if(!ENROLLMENT_STATES.some(s=>s===expected)||row.stato!==expected)return {error:'Lo stato dell’iscrizione è cambiato. Ricarica la scheda prima di salvare.'};
+ if(!row.riserva_autorizzata_il&&row.stato==='in_attesa'&&stato==='iscritto'){
+  if(form.get('requisiti_specifici_verificati')!=='on')return {error:'Conferma la verifica dei requisiti specifici oppure autorizza una riserva.'};
+  const {error}=await supabase.rpc('iscrivi_ordinaria_verificata',{p_edizione:id,p_persona:row.persona_id,p_iscrizione:iscrizione,p_requisiti_specifici:true,p_tutore:form.get('tutore_verificato')==='on'});
+  if(error)return {error:error.code==='P3521'?'Autorizza prima la deroga istruttore.':'Conferma non riuscita: verifica tutti i requisiti o autorizza la riserva.'};
+  refreshReservation(id);redirect(courseViewHref(id,'allievi','iscritto'));
+ }
  if(row.riserva_autorizzata_il&&stato!==row.stato&&!['ritirato','respinto'].includes(stato)){
   if(row.stato==='in_attesa'&&stato==='iscritto'){
    const {data:proof,error}=await supabase.from('gest_idoneita_riserva').select('esito').eq('id',iscrizione).maybeSingle();
