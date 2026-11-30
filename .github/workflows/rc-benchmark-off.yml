@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: p0-off-off-${{ github.ref }}
+  group: p0-off-off-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   compare:
@@ -25,7 +25,7 @@ jobs:
       SC_STRUCTURAL_RPC: 'false'
       SC_STRUCTURAL_RPC_RELEASE: 'false'
       QA_RPC_MODE: OFF/OFF
-      QA_BASELINE_SHA: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc' && '81e08759242d53ce6e78bc96e3aa3f32223fd428' || '4576ef70d83d5f4452ac7bf8c99a62c318a34fa2' }}
+      QA_BASELINE_SHA: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc' && 'd61db9f2b153ee9b70945a04e0a250e8be6f42a7' || '4576ef70d83d5f4452ac7bf8c99a62c318a34fa2' }}
       QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       QA_TESS_COMPARISON: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc' && 'true' || 'false' }}
       QA_DB_LATENCY_MS: '40'
@@ -72,9 +72,9 @@ jobs:
           node scripts/verify-sql-privilege-boundary.cjs
           if [ "$QA_TESS_COMPARISON" = true ]; then
             case "$QA_DB_URL" in *127.0.0.1*|*localhost*) ;; *) exit 1 ;; esac
-            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql
-            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P321_TESSERAMENTI_INTEGRITA.sql
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P322_AUDIT_OPERATIVO.sql
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P322_TESSERAMENTI_DIFFERENZIALE.sql
             node scripts/verify-sql-privilege-boundary.cjs
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
           fi

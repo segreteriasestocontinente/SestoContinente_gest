@@ -2,12 +2,13 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{Client}=require('pg');
 const url=process.env.QA_DB_URL,phase=process.argv[2],dir='artifacts/p322-schema-delta';
 assert.ok(process.env.QA_ISOLATED_ENV==='true'&&process.env.MEMBER_QA_LOCAL_ONLY==='1'&&url&&['localhost','127.0.0.1'].includes(new URL(url).hostname),'isolated catalog only');
-const order=['baseline','recovery','tess','operational','final'];
+const order=['baseline','recovery','operational','tess','final'];
 assert.ok(order.includes(phase));
 const rules={
  recovery:{
-  functions:['riprendi_certificato_p321','registra_certificato_personale','annulla_upload_documento','proteggi_file_medico','proteggi_prestito_p321','proteggi_intestatario_quota_p321'],
-  exact:{policies:['public.documenti.documenti_prenotazione_medica_p321','public.documenti.documenti_upd'],indexes:['public.lezioni.lezioni_identita_attiva_p321'],triggers:['public.assegnazioni_attrezzature.proteggi_prestito_p321','public.quote_associative.proteggi_intestatario_quota_p321']},
+  functions:['riprendi_certificato_p321','registra_certificato_personale','annulla_upload_documento','proteggi_file_medico','proteggi_prestito_p321','proteggi_intestatario_quota_p321','valida_tessera_p321','genera_promemoria_tessere'],
+  tables:['public.gest_soci_iscrivibili'],
+  exact:{policies:['public.documenti.documenti_prenotazione_medica_p321','public.documenti.documenti_upd'],indexes:['public.lezioni.lezioni_identita_attiva_p321','public.tesseramenti.tesseramenti_ente_normalizzato_p321'],triggers:['public.tesseramenti.valida_tessera_p321','public.assegnazioni_attrezzature.proteggi_prestito_p321','public.quote_associative.proteggi_intestatario_quota_p321']},
   required:[['functions','public.registra_certificato_personale('],['policies','public.documenti.documenti_prenotazione_medica_p321'],['indexes','public.lezioni.lezioni_identita_attiva_p321']]
  },
  tess:{
@@ -25,7 +26,7 @@ const rules={
  final:{functions:[],tables:[],exact:{},required:[]}
 };
 function permitted(rule,kind,key,action){
- if(action==='removed')return phase==='tess'&&kind==='column_acl'&&key.startsWith('public.tesseramenti.');
+ if(action==='removed')return phase==='tess'&&((kind==='column_acl'&&key.startsWith('public.tesseramenti.'))||(['functions','function_acl'].includes(kind)&&key.startsWith('public.valida_tessera_p321('))||(kind==='indexes'&&key==='public.tesseramenti.tesseramenti_ente_normalizzato_p321')||(kind==='triggers'&&key==='public.tesseramenti.valida_tessera_p321'));
  if(kind==='functions'||kind==='function_acl')return rule.functions.some(n=>key.startsWith('public.'+n+'(')||key.startsWith('sesto_internal.'+n+'('));
  if((rule.exact?.[kind]||[]).includes(key))return true;
  return ['relations','columns','constraints','indexes','triggers','policies','relation_acl','column_acl','sequence_acl'].includes(kind)&&(rule.tables||[]).some(t=>key===t||key.startsWith(t+'.')||key.startsWith(t+':'));

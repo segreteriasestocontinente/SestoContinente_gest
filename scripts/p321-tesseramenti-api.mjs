@@ -64,6 +64,15 @@ const renewed=await ok(admin.api.rpc('rinnova_tesseramento_p321',{p_id:id,p_revi
 const revisions=await ok(admin.api.from('tesseramenti_revisioni').select('tipo,revisione').eq('tessera_id',id).order('revisione'));assert.deepEqual(revisions.map(x=>x.tipo),['rettifica','rinnovo']);
 await denied(admin.api.from('enti_tesseramento_p321').update({ambito_numero:'non_univoco'}).eq('id',issuer.id).select('id'));
 for(const x of [guest,...Object.values(accounts).map(a=>a.api)])await denied(x.rpc('genera_promemoria_tessere'));
+const optionalIssuer=await ok(admin.api.from('enti_tesseramento_p321').insert({nome:'QA optional '+randomUUID(),ambito_numero:'non_univoco',numero_obbligatorio:false,numero_case_sensitive:true,regola_scadenza:'manuale'}).select('id').single());
+const optionalRow={...row,richiesta_id:randomUUID(),numero:null};
+const optionalReg=()=>admin.api.rpc('registra_tesseramenti_p321',{p_ente:optionalIssuer.id,p_righe:[optionalRow]});
+const [optionalId]=await ok(optionalReg());
+const optional=await ok(db.from('tesseramenti').select('numero_tessera,numero_obbligatorio_snapshot,stato').eq('id',optionalId).single());
+assert.deepEqual(optional,{numero_tessera:null,numero_obbligatorio_snapshot:false,stato:'attiva'});
+assert.equal((await ok(admin.api.from('gest_elenco_tesseramenti').select('stato_effettivo').eq('id',optionalId).single())).stato_effettivo,'valida');
+await denied(admin.api.rpc('registra_tesseramenti_p321',{p_ente:optionalIssuer.id,p_righe:[{...optionalRow,richiesta_id:randomUUID()}]}));
+console.log('PASS optional issuer number and normalized duplicate guard after hosted differential');
 console.log('PASS TESS: issuer policy, atomic batch rollback, direct API ACL, immutable parent, revision race, renewal history, reminder ACL');
 
 const romeToday=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());

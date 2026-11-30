@@ -1,4 +1,4 @@
-name: 3.2.2 consolidated isolated ACL and E2E
+name: 3.2.2 differential release preflight
 on:
   push:
     branches: ['integration/3.2.2-consolidated-rc']
@@ -7,9 +7,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc' }}
+  cancel-in-progress: false
 jobs:
   member-qa:
     name: 3.2.2 consolidated ACL and full E2E gate
@@ -128,9 +129,9 @@ jobs:
           supabase migration new recupero_certificati_acl
           generated=$(find supabase/migrations -maxdepth 1 -name '*_recupero_certificati_acl.sql')
           test -n "$generated"
-          cp docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql "$generated"
+          cp docs/release/P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql "$generated"
           supabase migration up --local
-          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1],out=process.argv[2];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/rc-final.manifest.json"));a.push({source:"docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(out,JSON.stringify(a));' "$generated" "$RUNNER_TEMP/p321.manifest.json"
+          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1],out=process.argv[2];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/rc-final.manifest.json"));a.push({source:"docs/release/P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(out,JSON.stringify(a));' "$generated" "$RUNNER_TEMP/p321.manifest.json"
           node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/p321.manifest.json"
           mv supabase/migrations "$RUNNER_TEMP/rc-p321-applied"
           mv "$RUNNER_TEMP/rc-original-p321" supabase/migrations
@@ -138,40 +139,19 @@ jobs:
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Catalog delta after recovery and document ACL
         run: node scripts/p322-schema-delta.cjs recovery
-      - name: Apply Tesseramenti security candidate locally only
-        if: (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc'
-        run: |
-          set -euo pipefail
-          case "$QA_DB_URL" in *127.0.0.1*|*localhost*) ;; *) exit 1 ;; esac
-          test "$QA_ISOLATED_ENV" = true
-          mv supabase/migrations "$RUNNER_TEMP/rc-original-tess"
-          cp -a "$RUNNER_TEMP/rc-p321-applied" supabase/migrations
-          supabase migration new tesseramenti_integrita_p321
-          generated=$(find supabase/migrations -maxdepth 1 -name '*_tesseramenti_integrita_p321.sql')
-          test -f "$generated"
-          cp docs/release/P321_TESSERAMENTI_INTEGRITA.sql "$generated"
-          supabase migration up --local
-          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/p321.manifest.json"));a.push({source:"docs/release/P321_TESSERAMENTI_INTEGRITA.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(process.env.RUNNER_TEMP+"/tess.manifest.json",JSON.stringify(a));' "$generated"
-          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/tess.manifest.json"
-          mv supabase/migrations "$RUNNER_TEMP/rc-tess-applied"
-          mv "$RUNNER_TEMP/rc-original-tess" supabase/migrations
-          node scripts/verify-sql-privilege-boundary.cjs
-          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
-      - name: Catalog delta after Tesseramenti integrity
-        run: node scripts/p322-schema-delta.cjs tess
       - name: Apply 3.2.2 candidate locally only
         run: |
           set -euo pipefail
           case "$QA_DB_URL" in *127.0.0.1*|*localhost*) ;; *) exit 1 ;; esac
           test "$QA_ISOLATED_ENV" = true
           mv supabase/migrations "$RUNNER_TEMP/rc-original-p322"
-          cp -a "$RUNNER_TEMP/rc-tess-applied" supabase/migrations
+          cp -a "$RUNNER_TEMP/rc-p321-applied" supabase/migrations
           supabase migration new audit_operativo_p322
           generated=$(find supabase/migrations -maxdepth 1 -name '*_audit_operativo_p322.sql')
           test -n "$generated"
           cp docs/release/P322_AUDIT_OPERATIVO.sql "$generated"
           supabase migration up --local
-          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/tess.manifest.json"));a.push({source:"docs/release/P322_AUDIT_OPERATIVO.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(process.env.RUNNER_TEMP+"/p322.manifest.json",JSON.stringify(a));' "$generated"
+          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/p321.manifest.json"));a.push({source:"docs/release/P322_AUDIT_OPERATIVO.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(process.env.RUNNER_TEMP+"/p322.manifest.json",JSON.stringify(a));' "$generated"
           node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/p322.manifest.json"
           mv supabase/migrations "$RUNNER_TEMP/rc-p322-applied"
           mv "$RUNNER_TEMP/rc-original-p322" supabase/migrations
@@ -179,6 +159,52 @@ jobs:
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Catalog delta after operational audit
         run: node scripts/p322-schema-delta.cjs operational
+      - name: Seed one historical card before differential
+        run: node scripts/p322-differential-fixture.cjs before
+      - name: Apply Tesseramenti differential locally only
+        if: (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc'
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1*|*localhost*) ;; *) exit 1 ;; esac
+          test "$QA_ISOLATED_ENV" = true
+          mv supabase/migrations "$RUNNER_TEMP/rc-original-tess"
+          cp -a "$RUNNER_TEMP/rc-p322-applied" supabase/migrations
+          supabase migration new tesseramenti_differenziale_p322
+          generated=$(find supabase/migrations -maxdepth 1 -name '*_tesseramenti_differenziale_p322.sql')
+          test -f "$generated"
+          cp docs/release/P322_TESSERAMENTI_DIFFERENZIALE.sql "$generated"
+          # Deliberately fail after all DDL but before COMMIT; prove full atomic rollback.
+          psql "$QA_DB_URL" -X -At -v ON_ERROR_STOP=1 -f scripts/rc-schema-fingerprint.sql > "$RUNNER_TEMP/tess-before-rollback.txt"
+          sed 's/^COMMIT;$/SELECT 1\/0; COMMIT;/' "$generated" > "$RUNNER_TEMP/tess-forced-rollback.sql"
+          if psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/tess-forced-rollback.sql" > "$RUNNER_TEMP/tess-forced-rollback.log" 2>&1; then echo "Forced failure unexpectedly passed"; exit 1; fi
+          grep -q 'division by zero' "$RUNNER_TEMP/tess-forced-rollback.log"
+          psql "$QA_DB_URL" -X -At -v ON_ERROR_STOP=1 -f scripts/rc-schema-fingerprint.sql > "$RUNNER_TEMP/tess-after-rollback.txt"
+          cmp "$RUNNER_TEMP/tess-before-rollback.txt" "$RUNNER_TEMP/tess-after-rollback.txt"
+          echo "PASS forced differential failure left catalog unchanged"
+          supabase migration up --local
+          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/p322.manifest.json"));a.push({source:"docs/release/P322_TESSERAMENTI_DIFFERENZIALE.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(process.env.RUNNER_TEMP+"/tess.manifest.json",JSON.stringify(a));' "$generated"
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/tess.manifest.json"
+          mv supabase/migrations "$RUNNER_TEMP/rc-tess-applied"
+          mv "$RUNNER_TEMP/rc-original-tess" supabase/migrations
+          node scripts/verify-sql-privilege-boundary.cjs
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Catalog delta after Tesseramenti integrity
+        run: node scripts/p322-schema-delta.cjs tess
+      - name: Verify preserved historical card and replacement guards
+        run: node scripts/p322-differential-fixture.cjs after
+      - name: Retrieve prior validated canonical catalog
+        uses: actions/download-artifact@v4
+        with:
+          name: rc-integrated-member-medical-e2e
+          run-id: 46405795768
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/validated-canonical
+      - name: Exact schema convergence with previously validated catalog
+        run: |
+          set -euo pipefail
+          mapfile -t matches < <(find "$RUNNER_TEMP/validated-canonical" -path '*/p322-schema-delta/operational.json' -type f)
+          test "${#matches[@]}" = 1
+          node -e 'const fs=require("fs"),assert=require("node:assert/strict");const a=JSON.parse(fs.readFileSync(process.argv[1])),b=JSON.parse(fs.readFileSync("artifacts/p322-schema-delta/tess.json"));const d=[];for(const k of new Set([...Object.keys(a),...Object.keys(b)])){for(const n of new Set([...Object.keys(a[k]||{}),...Object.keys(b[k]||{})]))if(a[k]?.[n]!==b[k]?.[n])d.push({kind:k,key:n});}console.log(JSON.stringify({canonicalObjects:Object.values(a).reduce((n,g)=>n+Object.keys(g).length,0),differentialObjects:Object.values(b).reduce((n,g)=>n+Object.keys(g).length,0),differences:d}));fs.writeFileSync("artifacts/p322-schema-delta/convergence.json",JSON.stringify(d,null,2));assert.equal(d.length,0);' "${matches[0]}"
       - name: P322 deterministic CDA upload and recovery tests
         run: node --experimental-strip-types --test scripts/p322-cda-recovery.test.mjs
       - name: P322 direct API and concurrency gate
@@ -235,6 +261,7 @@ jobs:
             artifacts/duplicate-approval-e2e
             artifacts/historical-member-inline-e2e
             artifacts/p322-schema-delta
+            ${{ runner.temp }}/tess-forced-rollback.log
             ${{ runner.temp }}/p321.manifest.json
             ${{ runner.temp }}/tess.manifest.json
             ${{ runner.temp }}/p322.manifest.json
