@@ -76,7 +76,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{modulo:stri
     if(selectedFilter)query=query.eq(selectedFilter.name,filterValue);
    }
   }
-  if(modulo==='contabilita'){if(UUID_RE.test(edit))query=query.eq('id',edit);else{if(filter.dal)query=query.gte('data_movimento',filter.dal);if(filter.al)query=query.lte('data_movimento',filter.al);if(filter.tipo)query=query.eq('tipo',filter.tipo);if(filter.categoria)query=query.eq('categoria',filter.categoria);if(filter.metodo)query=query.eq('metodo',filter.metodo);if(filter.origine==='manuale')query=query.is('pagamento_id',null);if(filter.origine==='automatico')query=query.not('pagamento_id','is',null);if(filter.q)query=query.ilike('descrizione','%'+filter.q+'%');}}
+  if(modulo==='contabilita'){if(UUID_RE.test(edit))query=query.eq('id',edit);else{if(filter.dal)query=query.gte('data_movimento',filter.dal);if(filter.al)query=query.lte('data_movimento',filter.al);if(filter.tipo)query=query.eq('tipo',filter.tipo);if(filter.categoria)query=query.eq('categoria',filter.categoria);if(filter.metodo)query=query.eq('metodo',filter.metodo);if(filter.origine==='manuale')query=query.is('pagamento_id',null);if(filter.origine==='automatico')query=query.not('pagamento_id','is',null);}}
   if(sorted||module.table==='persone')query=query.order(sorted?'sort_cognome':'cognome',{nullsFirst:false}).order(sorted?'sort_nome':'nome');
   const {data,error}=await query.order('id',{ascending:true}).range(offset,offset+PAGE_SIZE-1);
   if(error)return new Response('Errore lettura',{status:500});
@@ -85,6 +85,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{modulo:stri
    const row:unknown=rawRow;
    const record:Record<string,unknown>=row!==null && typeof row==='object' && !Array.isArray(row)
     ? row as Record<string,unknown> : {};
+   if(modulo==='contabilita'&&!UUID_RE.test(edit)&&filter.q&&!matchesLocalSearch(String(record.descrizione??''),localSearchTerms(filter.q)))continue;
    if(terms.length&&fields.length&&!matchesLocalSearch(fields.map(key=>String(record[key]??'')).join(' '),terms))continue;
    lines.push(columns.map(k=>escapeCSV(record[k])).join(';'));
   }
