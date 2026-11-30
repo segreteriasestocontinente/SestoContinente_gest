@@ -8,6 +8,7 @@ import {romeDay,shiftDay,dayBounds} from '@/lib/calendar-tools';
 import {validLevel} from '@/lib/course-ui';
 import {statiCertificato} from '@/lib/certificati';
 import {tutteLePagine} from '@/lib/pagine';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 const escapeCSV=(input:unknown):string=>{
  const raw=String(input??'');
  // Le celle che iniziano con formule sono neutralizzate per Excel/Calc.
@@ -50,7 +51,9 @@ export async function GET(_request:Request,{params}:{params:Promise<{modulo:stri
  for(let offset=0;;offset+=PAGE_SIZE){
   const peopleSorted=['adesioni','iscrizioni_corsi','assegnazioni_istruttori','qualifiche_istruttori','brevetti_allievi','certificati_medici','presenze','assegnazioni_attrezzature','quote_associative','tesseramenti','addebiti_corsi','pagamenti'].includes(module.table);
   const sorted=filtered&&module.table==='pagamenti'?false:peopleSorted;
-  const selection=columns.join(',')+(filtered&&modulo==='prenotazioni'&&pool?',corsie!inner(piscina_id)':'');
+  const fields=sorted||medical?['sort_cognome','sort_nome']:moduleUi[modulo].fields;
+  const terms=filtered&&!edit?localSearchTerms(sorted||medical||modulo==='anagrafiche'?searchTerms(rawQ).join(' '):cleanSearch(rawQ)):[];
+  const selection=[...new Set([...columns,...(terms.length?fields:[])])].join(',')+(filtered&&modulo==='prenotazioni'&&pool?',corsie!inner(piscina_id)':'');
   let query=supabase.from(medical?'stato_certificati':sorted?`gest_elenco_${module.table}`:module.table).select(selection);
   if(filtered){
    if(edit)query=query.eq('id',edit);
@@ -71,8 +74,6 @@ export async function GET(_request:Request,{params}:{params:Promise<{modulo:stri
     if(dateColumn&&al)query=query.lte(dateColumn,al);
     if(level!==null)query=query.eq('livello',level);
     if(selectedFilter)query=query.eq(selectedFilter.name,filterValue);
-    const safeSearch=cleanSearch(rawQ),fields=sorted||medical?['sort_cognome','sort_nome']:moduleUi[modulo].fields;
-    if(safeSearch&&fields.length){const terms=sorted||medical||modulo==='anagrafiche'?searchTerms(rawQ):[safeSearch];for(const term of terms)query=query.or(fields.map(field=>field+'.ilike.%'+term+'%').join(','));}
    }
   }
   if(modulo==='contabilita'){if(UUID_RE.test(edit))query=query.eq('id',edit);else{if(filter.dal)query=query.gte('data_movimento',filter.dal);if(filter.al)query=query.lte('data_movimento',filter.al);if(filter.tipo)query=query.eq('tipo',filter.tipo);if(filter.categoria)query=query.eq('categoria',filter.categoria);if(filter.metodo)query=query.eq('metodo',filter.metodo);if(filter.origine==='manuale')query=query.is('pagamento_id',null);if(filter.origine==='automatico')query=query.not('pagamento_id','is',null);if(filter.q)query=query.ilike('descrizione','%'+filter.q+'%');}}
@@ -84,6 +85,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{modulo:stri
    const row:unknown=rawRow;
    const record:Record<string,unknown>=row!==null && typeof row==='object' && !Array.isArray(row)
     ? row as Record<string,unknown> : {};
+   if(terms.length&&fields.length&&!matchesLocalSearch(fields.map(key=>String(record[key]??'')).join(' '),terms))continue;
    lines.push(columns.map(k=>escapeCSV(record[k])).join(';'));
   }
   if((data?.length??0)<PAGE_SIZE)break;
