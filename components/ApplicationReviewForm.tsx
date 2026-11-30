@@ -11,17 +11,15 @@ export type ExistingPersonMatch={id:string;nome:string;cognome:string;data_nasci
 export default function ApplicationReviewForm({id,testMode,checks,existingPerson}:{id:string;testMode:boolean;checks:ReviewCheck[];existingPerson?:ExistingPersonMatch}){
  const router=useRouter();
  const [confirmed,setConfirmed]=useState(false);
- const [linkConfirmed,setLinkConfirmed]=useState(false);
  const [message,setMessage]=useState('');
  const [note,setNote]=useState('');
  const [error,setError]=useState('');
  const [pending,setPending]=useState(false);
  const submitting=useRef(false);
  const blockingChecks=checks.filter(c=>c.status==='blocked'||(Boolean(existingPerson)&&c.status==='unknown'));
- const linkIncomplete=Boolean(existingPerson&&(!linkConfirmed||note.trim().length<10));
- const blocked=blockingChecks.length>0||linkIncomplete;
+ const blocked=blockingChecks.length>0;
  const approveLabel=existingPerson?'Collega anagrafica e approva':testMode?'Approva (collaudo)':'Approva';
- const noteField=<label>{existingPerson?'Motivazione interna (obbligatoria per il collegamento o il rifiuto)':'Motivazione interna (obbligatoria per il rifiuto)'}<textarea name="motivo_interno" rows={3} value={note} onChange={e=>setNote(e.target.value)} disabled={pending} placeholder={existingPerson?'Es. Identità e titolarità verificate sul documento (minimo 10 caratteri)':'Visibile soltanto alla segreteria'}/></label>;
+ const noteField=<label>Motivazione interna (solo in caso di rifiuto)<textarea name="motivo_interno" rows={3} value={note} onChange={e=>setNote(e.target.value)} disabled={pending} placeholder="Visibile soltanto alla segreteria"/></label>;
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(submitting.current)return;
   const button=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;
@@ -30,6 +28,7 @@ export default function ApplicationReviewForm({id,testMode,checks,existingPerson
   if(validation){setError(validation);return;}
   if(action==='approvata'&&blocked){setError('Risolvi i controlli bloccanti prima di approvare.');return;}
   const form=e.currentTarget;const data=new FormData(form);data.set('action',action);
+  if(existingPerson&&confirmed)data.set('verifiche_confermate','on');
   submitting.current=true;setPending(true);setError('');
   let succeeded=false;
   try{
@@ -59,16 +58,13 @@ export default function ApplicationReviewForm({id,testMode,checks,existingPerson
      <div><dt>Codice fiscale</dt><dd style={{margin:0}}>{existingPerson.codice_fiscale||'Non disponibile'}</dd></div>
     </dl>
     <input type="hidden" name="persona_esistente" value={existingPerson.id}/>
-    <label className="check-label"><input type="checkbox" name="collegamento_confermato" checked={linkConfirmed} onChange={e=>setLinkConfirmed(e.target.checked)} disabled={pending}/><span>Ho verificato l’identità e la titolarità: confermo il collegamento a questa persona.</span></label>
-    {noteField}
-    <p className="tiny" aria-live="polite">{note.trim().length<10?'Motivazione: '+note.trim().length+'/10 caratteri minimi.':'Motivazione compilata.'} La nota è riservata alla segreteria.</p>
+    <label className="check-label"><input type="checkbox" name="collegamento_confermato" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={pending}/><span>{testMode?'Confermo di aver simulato le verifiche di identità, titolarità, duplicati e competenza a deliberare e autorizzo il collegamento.':'Confermo di aver effettuato le verifiche preliminari, incluse identità, titolarità dell’account, duplicati, poteri del tutore (se previsto) e competenza a deliberare, e autorizzo il collegamento a questa persona.'}</span></label>
    </section>}
    <label>Messaggio per eventuale integrazione<textarea name="messaggio" rows={3} value={message} onChange={e=>setMessage(e.target.value)} disabled={pending} placeholder="Indica le informazioni da correggere (minimo 10 caratteri)"/></label>
-   {!existingPerson&&noteField}
-   <label className="check-label"><input name="verifiche_confermate" type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={pending}/><span>{testMode?'Confermo di aver simulato le verifiche preliminari sui dati di collaudo (identità, duplicati e competenza a deliberare).':'Confermo di aver effettuato le verifiche previste prima dell’approvazione, incluse identità, duplicati e competenza a deliberare.'}</span></label>
+   {noteField}
+   {!existingPerson&&<label className="check-label"><input name="verifiche_confermate" type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={pending}/><span>{testMode?'Confermo di aver simulato le verifiche preliminari sui dati di collaudo (identità, duplicati e competenza a deliberare).':'Confermo di aver effettuato le verifiche previste prima dell’approvazione, incluse identità, duplicati e competenza a deliberare.'}</span></label>}
    <div id="review-feedback" aria-live="polite">
     {!confirmed&&<p className="notice warning">Per abilitare «{approveLabel}», conferma le verifiche preliminari.</p>}
-    {linkIncomplete&&<p className="notice warning">{!linkConfirmed?'Conferma il collegamento al socio esistente. ':''}{note.trim().length<10?'Compila la motivazione interna (almeno 10 caratteri).':''}</p>}
     {blockingChecks.length>0&&<div className="notice error"><strong>Controlli da risolvere prima di approvare:</strong><ul>{blockingChecks.map(c=><li key={c.label}>{c.label}: {c.detail}</li>)}</ul><p>Puoi comunque chiedere un’integrazione o respingere.</p></div>}
     {error&&<p role="alert" className="notice error">{error}</p>}
     {pending&&<p role="status">Registrazione della decisione in corso…</p>}
