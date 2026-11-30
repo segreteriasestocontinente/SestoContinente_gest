@@ -412,29 +412,94 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION public.iscrivi_ordinaria_verificata(uuid,uuid,uuid,text,boolean,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.iscrivi_ordinaria_verificata(uuid,uuid,uuid,text,boolean,boolean,text) TO authenticated;
--- Routine business (non RPC prestazionale): invocabile solo dal cron di produzione già protetto.
+-- Preferenza autonoma: non sovrascrivere impostazioni eventualmente già registrate.
+INSERT INTO public.impostazioni_promemoria(tipo,giorni_anticipo,attivo)
+VALUES('riserva_corso',ARRAY[30,7,1],true) ON CONFLICT(tipo) DO NOTHING;
+-- Stato tecnico per notificare una sola volta ogni nuova sospensione e regolarizzazione.
+CREATE TABLE sesto_riserva_privata.stato_avvisi (
+ iscrizione_id uuid PRIMARY KEY REFERENCES public.iscrizioni_corsi(id) ON DELETE CASCADE,
+ sospesa boolean NOT NULL,
+ episodio integer NOT NULL CHECK(episodio>=0)
+);
+REVOKE ALL ON sesto_riserva_privata.stato_avvisi FROM PUBLIC,anon,authenticated,service_role;
+-- Data di scadenza più vicina tra prove che coprono già la prima attività prevista.
+CREATE FUNCTION sesto_riserva_privata.scadenza(p_id uuid) RETURNS date
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE i public.iscrizioni_corsi%ROWTYPE; e public.edizioni_corsi%ROWTYPE; r public.regole_riserva_corso%ROWTYPE;
+ oggi date:=(now() AT TIME ZONE 'Europe/Rome')::date; riferimento date; tessera date; medico date; brevetto date;
+BEGIN
+ SELECT * INTO i FROM public.iscrizioni_corsi WHERE id=p_id;
+ SELECT * INTO e FROM public.edizioni_corsi WHERE id=i.edizione_id;
+ SELECT * INTO r FROM public.regole_riserva_corso WHERE edizione_id=e.id;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ SELECT greatest(oggi,least(e.inizio,coalesce(min((l.inizio AT TIME ZONE 'Europe/Rome')::date),e.inizio))) INTO riferimento
+ FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL;
+ SELECT max(t.scade_il) INTO tessera FROM public.adesioni a JOIN public.tesseramenti t ON t.adesione_id=a.id JOIN public.enti_tesseramento_p321 ente ON ente.id=t.ente_id
+ WHERE a.persona_id=i.persona_id AND a.stagione_id=e.stagione_id AND a.stato='attiva' AND t.ente_id=r.ente_id AND ente.attivo AND t.stato='attiva'
+ AND t.emessa_il<=least(oggi,riferimento) AND t.scade_il>=riferimento
+ AND (NOT t.numero_obbligatorio_snapshot OR nullif(btrim(t.numero_tessera),'') IS NOT NULL);
+ IF r.certificato_richiesto THEN
+  SELECT c.scade_il INTO medico FROM public.certificati_medici c WHERE c.persona_id=i.persona_id AND c.documento_id IS NOT NULL ORDER BY c.creato_il DESC,c.id DESC LIMIT 1;
+ END IF;
+ IF cardinality(r.brevetti_ammessi)>0 THEN
+  SELECT CASE WHEN bool_or(p.scade_il IS NULL) THEN NULL ELSE max(p.scade_il) END INTO brevetto
+  FROM public.brevetti_allievi p WHERE p.persona_id=i.persona_id AND p.titolo=ANY(r.brevetti_ammessi) AND p.stato_verifica='verificato'
+  AND p.ottenuto_il<=least(oggi,riferimento) AND (p.scade_il IS NULL OR p.scade_il>=riferimento) AND p.edizione_id IS DISTINCT FROM e.id;
+ END IF;
+ RETURN least(tessera,medico,brevetto);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION sesto_riserva_privata.scadenza(uuid) FROM PUBLIC,anon,authenticated,service_role;
+-- Routine business (non RPC prestazionale): invocabile solo dal cron già protetto.
 CREATE FUNCTION public.genera_promemoria_riserve() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
-DECLARE n integer; oggi date:=(now() AT TIME ZONE 'Europe/Rome')::date;
+DECLARE n integer; oggi date:=(now() AT TIME ZONE 'Europe/Rome')::date; soglie integer[];
 BEGIN
  IF coalesce(auth.role(),'')<>'service_role' THEN RAISE EXCEPTION 'Accesso negato' USING ERRCODE='42501'; END IF;
  PERFORM public.blocco_tess_p321();
  PERFORM sesto_riserva_privata.promuovi(NULL);
- -- Una notifica per destinatario, data effettiva del corso e soglia; nessun dato sanitario nel testo.
- WITH pendenti AS (
-  SELECT i.id,i.persona_id,e.id AS edizione_id,least(e.inizio,coalesce((SELECT min((l.inizio AT TIME ZONE 'Europe/Rome')::date) FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL),e.inizio)) AS inizio
+ SELECT array_agg(DISTINCT g ORDER BY g) INTO soglie FROM public.impostazioni_promemoria p CROSS JOIN LATERAL unnest(p.giorni_anticipo) g
+ WHERE p.tipo='riserva_corso' AND p.attivo AND g BETWEEN 0 AND 365;
+ IF soglie IS NULL THEN RETURN 0; END IF;
+ WITH valutati AS MATERIALIZED (
+  SELECT i.id,i.persona_id,i.stato,e.fine,
+    least(e.inizio,coalesce((SELECT min((l.inizio AT TIME ZONE 'Europe/Rome')::date) FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL),e.inizio)) AS inizio,
+    cardinality(sesto_riserva_privata.blocchi(i.id,NULL,false))>0 AS sospesa
   FROM public.iscrizioni_corsi i JOIN public.edizioni_corsi e ON e.id=i.edizione_id
-  WHERE i.riserva_autorizzata_il IS NOT NULL AND i.stato='in_attesa' AND e.stato IN ('programmato','attivo')
-  AND cardinality(sesto_riserva_privata.blocchi(i.id,NULL,false))>0
+  WHERE e.stato IN ('programmato','attivo') AND e.fine>=oggi AND
+   (i.stato='in_attesa' AND i.riserva_autorizzata_il IS NOT NULL OR i.stato='iscritto' AND (i.riserva_autorizzata_il IS NOT NULL OR EXISTS(SELECT 1 FROM public.verifiche_riserva_corso v WHERE v.iscrizione_id=i.id)))
+ ), transizioni AS (
+  INSERT INTO sesto_riserva_privata.stato_avvisi AS a(iscrizione_id,sospesa,episodio)
+  SELECT id,sospesa,CASE WHEN sospesa THEN 1 ELSE 0 END FROM valutati WHERE stato='iscritto'
+  ON CONFLICT(iscrizione_id) DO UPDATE SET sospesa=excluded.sospesa,episodio=a.episodio+CASE WHEN excluded.sospesa THEN 1 ELSE 0 END
+  WHERE a.sospesa IS DISTINCT FROM excluded.sospesa
+  RETURNING iscrizione_id,sospesa,episodio
+ ), scadenze AS MATERIALIZED (
+  SELECT v.id,v.persona_id,v.fine,sesto_riserva_privata.scadenza(v.id) AS scade
+  FROM valutati v WHERE v.stato='iscritto' AND NOT v.sospesa
+ ), eventi AS (
+  SELECT v.id,v.persona_id,'riserva:'||v.inizio::text||':'||x.soglia::text AS chiave,
+   'Iscrizione con riserva' AS titolo,'Prima della frequenza consulta il gestionale e completa i requisiti del corso.' AS messaggio,x.soglia<=7 AS corsista
+  FROM valutati v CROSS JOIN LATERAL (SELECT min(g) AS soglia FROM unnest(soglie) g WHERE g>=v.inizio-oggi) x
+  WHERE v.stato='in_attesa' AND v.sospesa AND v.inizio>=oggi AND x.soglia IS NOT NULL
+  UNION ALL
+  SELECT s.id,s.persona_id,'scadenza:'||s.scade::text||':'||x.soglia::text,
+   'Requisito del corso in scadenza','Consulta il gestionale per rinnovare i requisiti prima delle prossime attività.',x.soglia<=7
+  FROM scadenze s CROSS JOIN LATERAL (SELECT min(g) AS soglia FROM unnest(soglie) g WHERE g>=s.scade-oggi) x
+  WHERE s.scade>=oggi AND s.scade<s.fine AND x.soglia IS NOT NULL
+  UNION ALL
+  SELECT v.id,v.persona_id,CASE WHEN t.sospesa THEN 'sospensione:' ELSE 'ripristino:' END||t.episodio::text,
+   CASE WHEN t.sospesa THEN 'Idoneità al corso sospesa' ELSE 'Requisiti del corso regolarizzati' END,
+   CASE WHEN t.sospesa THEN 'La frequenza non è abilitata. Consulta il gestionale per verificare i requisiti.' ELSE 'I requisiti risultano nuovamente soddisfatti. Consulta il gestionale.' END,true
+  FROM transizioni t JOIN valutati v ON v.id=t.iscrizione_id WHERE t.episodio>0
  ), destinatari AS (
-  SELECT p.id,p.inizio,c.utente_id FROM pendenti p JOIN public.collegamenti_persone c ON c.persona_id=p.persona_id WHERE p.inizio-oggi<=7 AND c.relazione IN ('titolare','tutore')
-  UNION SELECT p.id,p.inizio,r.utente_id FROM pendenti p CROSS JOIN public.ruoli_utente r WHERE r.ruolo IN ('amministratore','segreteria')
+  SELECT e.id,e.chiave,e.titolo,e.messaggio,c.utente_id FROM eventi e JOIN public.collegamenti_persone c ON c.persona_id=e.persona_id WHERE e.corsista AND c.relazione IN ('titolare','tutore')
+  UNION SELECT e.id,e.chiave,e.titolo,e.messaggio,r.utente_id FROM eventi e CROSS JOIN public.ruoli_utente r WHERE r.ruolo IN ('amministratore','segreteria')
  )
  INSERT INTO public.notifiche(utente_id,tipo,riferimento,titolo,messaggio)
- SELECT DISTINCT d.utente_id,'riserva_corso',d.id::text||':riserva:'||d.inizio::text||':'||(CASE WHEN d.inizio-oggi<=1 THEN 1 WHEN d.inizio-oggi<=7 THEN 7 ELSE 30 END)::text,
- 'Iscrizione con riserva','Prima della frequenza consulta il gestionale e completa i requisiti del corso.'
+ SELECT DISTINCT d.utente_id,'riserva_corso',d.id::text||':'||d.chiave,d.titolo,d.messaggio
  FROM destinatari d JOIN auth.users u ON u.id=d.utente_id
- WHERE d.inizio-oggi BETWEEN 0 AND 30 AND u.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
+ WHERE u.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
  AND NOT EXISTS(SELECT 1 FROM public.eliminazioni_account_pendenti x WHERE x.utente_id=d.utente_id)
  ON CONFLICT(utente_id,tipo,riferimento) DO NOTHING;
  GET DIAGNOSTICS n=ROW_COUNT;
