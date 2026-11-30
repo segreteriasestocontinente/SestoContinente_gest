@@ -198,7 +198,11 @@ export async function saveModuleRecord(form:FormData) {
   if(changes.stato==='confermata'&&lesson.data.annullata_il)return {error:'Non puoi prenotare una lezione annullata.'};
  }
  let query;
- if(key==='iscrizioni'&&!id&&form.get('deroga_istruttore')==='on'&&text(form,'deroga_motivo').trim()){
+ if(key==='tesseramenti'&&id){
+  const revision=text(form,'revisione_attesa');
+  if(!/^[1-9][0-9]{0,14}$/.test(revision))return {error:'Riapri la tessera prima di salvarla.'};
+  query=supabase.rpc('aggiorna_tesseramento_p321',{p_id:id,p_revisione:Number(revision),p_adesione:changes.adesione_id,p_ente:changes.ente,p_numero:changes.numero_tessera,p_emessa:changes.emessa_il,p_scade:changes.scade_il,p_stato:changes.stato,p_note:changes.note});
+ }else if(key==='iscrizioni'&&!id&&form.get('deroga_istruttore')==='on'&&text(form,'deroga_motivo').trim()){
   const motivo=text(form,'deroga_motivo').trim();
   if(motivo.length<5||motivo.length>500)return {field:'deroga_motivo',error:'Indica una motivazione di 5–500 caratteri.'};
   query=supabase.rpc('iscrivi_con_deroga',{p_edizione:changes.edizione_id,p_persona:changes.persona_id,p_motivo:motivo,p_note:changes.note});
@@ -221,6 +225,9 @@ export async function saveModuleRecord(form:FormData) {
  else query=supabase.from(module.table).insert(changes).select('id').single();
  const {error}=await query;
  if(error) {
+  if(key==='tesseramenti'&&error.code==='P3701')return {error:'La tessera è stata modificata da un altro operatore. Riaprila prima di riprovare.'};
+  if(key==='tesseramenti'&&error.code==='P3702')return {error:'Non puoi riassegnare una tessera a un altro socio o ente.'};
+  if(key==='tesseramenti'&&error.code==='23505')return {error:'Esiste già un tesseramento per questa adesione e questo ente.',field:'ente'};
   if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Attivazione senza delibera'))return {error:'La nuova procedura di attivazione non è ancora disponibile. Contatta l’amministratore.'};
   if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Delibera non valida'))return {field:'verbale_cda_id',error:'La delibera facoltativa selezionata non è approvata per l’ammissione soci.'};
   if(key==='adesioni'&&error.code==='23505')return {field:'stagione_id',error:'Esiste già un’adesione per questa persona e stagione.'};
