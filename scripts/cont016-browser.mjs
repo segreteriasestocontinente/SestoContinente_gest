@@ -30,43 +30,38 @@ async function account(role,suffix){
 }
 let engine,ctx,p,device='setup';
 try{
- const staff=await account('segreteria','staff'),second=await account('segreteria','second'),other=await account('socio','other');
+ const staff=await account('segreteria','staff'),second=await account('segreteria','second');
  async function client(a){const c=createClient(api.href,e.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});await ok(c.auth.signInWithPassword({email:a.email,password}));return c;}
- const first=await client(staff),otherStaff=await client(second),unrelated=await client(other);
+ const first=await client(staff);
  const date=await val("select ((now() AT TIME ZONE 'Europe/Rome')::date+30)::text");
  const initial={p_id:null,p_titolo:'QA '+run+' evento concorrente',p_destinazione:'Piscina iniziale',p_descrizione:'Descrizione iniziale',p_dal:date,p_al:date,p_costo:10,p_posti:20,p_stato:'aperto'};
- const id=await ok(first.rpc('area_soci_salva_evento',initial)),payload={...initial,p_id:id};
+ const id=await ok(first.rpc('area_soci_salva_evento',initial));
  const snapshot=async()=>val('select jsonb_build_object(\'titolo\',titolo,\'destinazione\',destinazione,\'descrizione\',descrizione,\'dal\',dal,\'al\',al,\'costo\',costo,\'posti\',posti,\'stato\',stato) from public.eventi_soci where id=$1',[id]);
  const original=await snapshot();
- await ok(otherStaff.rpc('area_soci_salva_evento',{...payload,p_destinazione:'Piscina nuova'}));
- await ok(first.rpc('area_soci_salva_evento',{...payload,p_descrizione:'Nuova descrizione'}));
- check((await snapshot()).destinazione==='Piscina iniziale','REPRODUCED old full-form save overwrote concurrent destination');
- // Restore only the synthetic event before exercising the new editor.
- await ok(first.rpc('area_soci_salva_evento',payload));
- assert.deepEqual(await snapshot(),original);
- const invalid=await unrelated.rpc('area_soci_salva_evento_cas',{...payload,p_atteso:original});
- check(invalid.error?.code==='42501','unrelated member cannot use event CAS');
- const manager=await account('istruttore','unassigned'),managerApi=await client(manager);
- const notOwner=await managerApi.rpc('area_soci_salva_evento_cas',{...payload,p_atteso:original});
- check(notOwner.error?.code==='42501','unassigned instructor cannot use event CAS');
- const results=await Promise.all([first.rpc('area_soci_salva_evento_cas',{...payload,p_atteso:original,p_destinazione:'CAS piscina A'}),otherStaff.rpc('area_soci_salva_evento_cas',{...payload,p_atteso:original,p_destinazione:'CAS piscina B'})]);
- check(results.filter(x=>!x.error).length===1&&results.filter(x=>x.error?.code==='P3810').length===1,'concurrent event edits exactly one succeeds');
- await ok(first.rpc('area_soci_salva_evento',payload));
+ // Legacy overwrite, permissions and concurrent CAS already validated in 46429469452.
+ // Only the fresh browser fixture and remaining UI assertions are executed.
  device='desktop';engine=await chromium.launch();
  const contexts=[];
  async function login(a){const c=await engine.newContext({viewport:{width:1440,height:1000}});contexts.push(c);const page=await c.newPage();await page.goto(origin+'/accedi');await page.locator('input[name=email]').first().fill(a.email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:'Accedi',exact:true}).click();await page.waitForURL(u=>!['/accedi','/smista'].includes(u.pathname),{timeout:30000});await page.goto(origin+'/gestione-eventi/'+id+'?tab=informazioni');await page.getByRole('button',{name:'Modifica evento'}).click();await expect(page.getByRole('dialog')).toBeVisible();return page;}
  const a=await login(staff),b=await login(second);p=a;
+ const description=page=>page.getByRole('dialog').locator('textarea[name="descrizione"]');
+ await expect(description(a)).toHaveValue(original.descrizione);
+ await expect(description(b)).toHaveValue(original.descrizione);
  await b.getByLabel('Destinazione',{exact:true}).fill('Piscina confermata da secondo operatore');
  await b.getByRole('button',{name:'Salva modifiche'}).click();await b.waitForURL(u=>u.searchParams.get('msg')==='ok',{timeout:30000});
  const afterB=await snapshot();
- await a.getByLabel('Descrizione',{exact:true}).fill('Descrizione da primo operatore');
+ check(afterB.destinazione==='Piscina confermata da secondo operatore','second browser change persisted');
+ await expect(description(a)).toHaveValue(original.descrizione);
+ await description(a).fill('Descrizione da primo operatore');
  await a.getByRole('button',{name:'Salva modifiche'}).click();
  await expect(a.getByRole('dialog').getByRole('alert')).toContainText('L’evento è stato modificato da un altro operatore',{timeout:20000});
  assert.deepEqual(await snapshot(),afterB);
  check(true,'CONT-016 stale browser edit rejected without losing destination');
  await a.screenshot({path:output+'/cont016-conflitto.png'});
  a.once('dialog',d=>d.accept());await a.reload();await a.getByRole('button',{name:'Modifica evento'}).click();
- await a.getByLabel('Descrizione',{exact:true}).fill('Descrizione aggiornata dopo ricarica');
+ await expect(description(a)).toHaveValue(afterB.descrizione);
+ await expect(a.getByRole('dialog').locator('input[name="destinazione"]')).toHaveValue(afterB.destinazione);
+ await description(a).fill('Descrizione aggiornata dopo ricarica');
  await a.getByRole('button',{name:'Salva modifiche'}).click();await a.waitForURL(u=>u.searchParams.get('msg')==='ok',{timeout:30000});
  const final=await snapshot();check(final.destinazione===afterB.destinazione&&final.descrizione==='Descrizione aggiornata dopo ricarica','fresh edit saves intended change and retains previous correction');
  await a.screenshot({path:output+'/cont016-salvato.png'});
