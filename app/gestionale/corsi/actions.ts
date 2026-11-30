@@ -165,11 +165,12 @@ export async function updateEnrollment(form:FormData){
  catch{return {error:'Stato di iscrizione non valido.'};}
  const [{data:edition},{data:row}]=await Promise.all([
   supabase.from('edizioni_corsi').select('stagione_id,stato').eq('id',id).maybeSingle(),
-  supabase.from('iscrizioni_corsi').select('persona_id,stato').eq('edizione_id',id).eq('id',iscrizione).maybeSingle()
+  supabase.from('iscrizioni_corsi').select('persona_id,stato,riserva_autorizzata_il').eq('edizione_id',id).eq('id',iscrizione).maybeSingle()
  ]);
  if(!edition||!row)return {error:'Iscrizione non disponibile.'};
  const expected=String(form.get('stato_atteso')??'');
  if(!ENROLLMENT_STATES.some(s=>s===expected)||row.stato!==expected)return {error:'Lo stato dell’iscrizione è cambiato. Ricarica la scheda prima di salvare.'};
+ if(row.riserva_autorizzata_il&&stato!==row.stato&&!['ritirato','respinto'].includes(stato))return {error:'La riserva non è ancora abilitabile alla frequenza.'};
  if(['in_attesa','iscritto'].includes(stato)&&stato!==row.stato){
   if(!['programmato','attivo'].includes(edition.stato))return {error:'Lo stato attuale del corso o dell’iscrizione non consente questa modifica.'};
   const {data:member}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',row.persona_id).eq('stagione_id',edition.stagione_id).limit(1);
