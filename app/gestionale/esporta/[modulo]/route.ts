@@ -46,7 +46,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{modulo:stri
  // Paginazione ordinata, senza taglio silenzioso a 5.000 righe.
  // Il limite esplicito evita timeout/memoria e segnala quando serve un export dedicato.
  const PAGE_SIZE=500;const MAX_ROWS=50000;
- const lines:string[]=[columns.map(escapeCSV).join(';')];
+ const lines:string[]=[columns.map(k=>escapeCSV(modulo==='edizioni'&&k==='direttore_id'?'istruttore_responsabile_id':k)).join(';')];
  for(let offset=0;;offset+=PAGE_SIZE){
   const peopleSorted=['adesioni','iscrizioni_corsi','assegnazioni_istruttori','qualifiche_istruttori','brevetti_allievi','certificati_medici','presenze','assegnazioni_attrezzature','quote_associative','tesseramenti','addebiti_corsi','pagamenti'].includes(module.table);
   const sorted=filtered&&module.table==='pagamenti'?false:peopleSorted;

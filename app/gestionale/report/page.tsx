@@ -24,12 +24,12 @@ export default async function Report({searchParams}:{searchParams:Promise<{perio
  tutteLePagine((da,a)=>supabase.from('documenti').select('id,nome,scadenza_conservazione').not('scadenza_conservazione','is',null).order('id').range(da,a)),
  tutteLePagine((da,a)=>supabase.from('tesseramenti').select('id,adesione_id,ente,scade_il,stato').order('id').range(da,a)),
  tutteLePagine((da,a)=>supabase.from('adesioni').select('id,persona_id,stato,stagione_id').order('id').range(da,a)),
- tutteLePagine((da,a)=>supabase.from('edizioni_corsi').select('id,nome,inizio,direttore_id').in('stato',['programmato','attivo']).order('id').range(da,a)),
- tutteLePagine((da,a)=>supabase.from('assegnazioni_istruttori').select('id,edizione_id').order('id').range(da,a)),
+ tutteLePagine((da,a)=>supabase.from('edizioni_corsi').select('id,nome,inizio').in('stato',['programmato','attivo']).order('id').range(da,a)),
+ tutteLePagine((da,a)=>supabase.from('assegnazioni_istruttori').select('id,edizione_id').eq('ruolo','responsabile').order('id').range(da,a)),
  tutteLePagine((da,a)=>supabase.from('cda_verbali').select('id,oggetto,data_consiglio,stato,precedente_id').is('rimosso_il',null).order('id').range(da,a))
  ]);
  const errors=[equipment,medical,quotes,courseFees,people,requests,lessons,events,loans,docs,tickets,adhesions,courses,instructors,verbali].some(x=>x.error);
- const names=new Map((people.data??[]).map(p=>[p.id,p.cognome+' '+p.nome])),assets=new Map((equipment.data??[]).map(e=>[e.id,[e.categoria,e.marca,e.modello,e.codice].filter(Boolean).join(' · ')])),memberships=new Map((adhesions.data??[]).map(a=>[a.id,a.persona_id])),assigned=new Set((instructors.data??[]).map(i=>i.edizione_id));
+ const names=new Map((people.data??[]).map(p=>[p.id,p.cognome+' '+p.nome])),assets=new Map((equipment.data??[]).map(e=>[e.id,[e.categoria,e.marca,e.modello,e.codice].filter(Boolean).join(' · ')])),memberships=new Map((adhesions.data??[]).map(a=>[a.id,a.persona_id])),responsibleEditions=new Set((instructors.data??[]).map(i=>i.edizione_id));
  const person=(id:string|null)=>id?names.get(id)??'Anagrafica non disponibile':'—',tasks:Task[]=[];
  function add(category:string,id:string,entity:string,description:string,date:string|null,href:string,kind:Task['kind']='deadline',status='Da verificare'){tasks.push({id:category+':'+id,category,entity,description,date,href,kind,status});}
  for(const e of equipment.data??[])add('Revisioni',e.id,assets.get(e.id)??e.codice,e.prossima_revisione?'Revisione prevista':'Data revisione non acquisita',e.prossima_revisione,'/gestionale/attrezzature/'+e.id,e.prossima_revisione?'deadline':'open');
@@ -42,7 +42,7 @@ export default async function Report({searchParams}:{searchParams:Promise<{perio
  for(const d of docs.data??[])add('Documenti',d.id,d.nome,'Riesame della conservazione',d.scadenza_conservazione,'/documenti');
  for(const t of tickets.data??[])if(t.stato==='attiva'||t.stato==='scaduta')add('Tesseramenti',t.id,person(memberships.get(t.adesione_id)??null),'Scadenza tessera · '+t.ente,t.scade_il,'/gestionale/moduli/tesseramenti?edit='+t.id,'deadline',t.stato);
  for(const a of adhesions.data??[])if(a.stato==='da_perfezionare')add('Adesioni',a.id,person(a.persona_id),'Adesione da perfezionare',null,'/gestionale/moduli/adesioni?edit='+a.id,'open');
- for(const c of courses.data??[]){if(!c.direttore_id)add('Corsi',c.id,c.nome,'Direttore non assegnato',c.inizio,'/gestionale/corsi/'+c.id,'open');if(!instructors.error&&!assigned.has(c.id))add('Corsi',c.id+':istruttori',c.nome,'Nessun istruttore assegnato',c.inizio,'/gestionale/corsi/'+c.id,'open');}
+ if(!instructors.error)for(const c of courses.data??[]){if(!responsibleEditions.has(c.id))add('Corsi',c.id,c.nome,'Istruttore responsabile non assegnato',c.inizio,'/gestionale/corsi/'+c.id+'?tab=configurazione','open');}
  const previous=new Set((verbali.data??[]).map(v=>v.precedente_id).filter(Boolean));for(const v of verbali.data??[])if(['bozza','in_approvazione'].includes(v.stato)&&!previous.has(v.id))add('Verbali',v.id,v.oggetto,v.stato==='bozza'?'Bozza da completare':'Votazione in corso',v.data_consiglio,'/organi-sociali?tab='+(v.stato==='bozza'?'bozze':'votazioni'),'open',v.stato.replaceAll('_',' '));
  const qStats=debtSummary([...(quotes.data??[]),...(courseFees.data??[])],period),selected=orderTasks(tasks.filter(t=>inPeriod(t,period)&&(!s.categoria||t.category===s.categoria)),today),categories=[...new Set(tasks.map(t=>t.category))].sort();
  return <><PageHeader area="secretariat" icon="clipboard" marine eyebrow="Segreteria · Centro operativo" title="Scadenze e attività da gestire" description="Scadenze, attività senza termine e appuntamenti. Il residuo totale comprende tutte le stagioni, indipendentemente dal periodo."/>

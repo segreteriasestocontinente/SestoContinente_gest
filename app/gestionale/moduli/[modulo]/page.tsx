@@ -261,9 +261,10 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
   const missingIds=[...new Set((data??[]).flatMap(row=>currentKeys.map(k=>String(row[k]??''))).filter(id=>id&&!selectedIds.has(id)))];
   if(missingIds.length){const {data:extra,error:extraError}=await supabase.from(table).select(cols).in('id',missingIds);if(extraError)referenceError=true;selected.push(...((extra??[]) as unknown as Row[]));}
   selected.sort((a,b)=>labelOf(a,ref?.labels??['id']).localeCompare(labelOf(b,ref?.labels??['id']),'it'));
-  if(modulo==='istruttori'&&table==='persone'){
+  if((modulo==='istruttori'||modulo==='edizioni')&&table==='persone'){
    const ids=new Set<string>();for(let offset=0;;offset+=500){const {data:batch,error}=await supabase.from('qualifiche_istruttori').select('persona_id').order('id').range(offset,offset+499);if(error){referenceError=true;break;}for(const entry of batch??[])ids.add(entry.persona_id);if((batch??[]).length<500)break;}
-   selected=selected.filter(person=>ids.has(person.id));
+   const existingResponsibleIds=modulo==='edizioni'?new Set((data??[]).map(row=>String(row.direttore_id??''))):new Set<string>();
+   selected=selected.filter(person=>ids.has(person.id)||existingResponsibleIds.has(person.id));
   }
   if(modulo==='adesioni'&&table==='cda_verbali'){
    const ids=new Set<string>();for(let offset=0;;offset+=500){const {data:batch,error}=await supabase.from('cda_verbali').select('id').eq('stato','approvato').in('tipo',['Approvazione Adesioni Soci','Misto']).order('id').range(offset,offset+499);if(error){referenceError=true;break;}for(const entry of batch??[])ids.add(entry.id);if((batch??[]).length<500)break;}selected=selected.filter(row=>ids.has(row.id));

@@ -249,6 +249,8 @@ export async function saveModuleRecord(form:FormData) {
   if(key==='iscrizioni'&&error.code==='PGRST116')return {error:'Iscrizione modificata da un altro operatore. Riapri la scheda.'};
   if(key==='revisioni'&&error.code==='PGRST116')return {error:'La revisione è cambiata. Riapri la scheda prima di riprovare.'};
   if(key==='edizioni'||key==='corsi'){const dup=await courseDuplicate(supabase,module.table,changes,error);if(dup)return dup;}
+  if(key==='edizioni'&&error.code==='P3512')return {field:'direttore_id',error:'Scegli un istruttore con qualifica registrata e non già assegnato come aiuto nello stesso corso.'};
+  if(key==='edizioni'&&error.code==='P3511')return {field:'direttore_id',error:'L’incarico di un corso concluso o annullato non è modificabile.'};
   if(error.code==='P3510')return {error:'Incarico non coerente. Modifica l’istruttore responsabile dalla configurazione del corso.',field:key==='edizioni'?'direttore_id':'persona_id'};
   if(error.code==='P3520')return {field:'persona_id',error:'La stessa persona non può essere allievo e istruttore nella stessa edizione.'};
   if(error.code==='P3521')return {field:'persona_id',error:'Per iscrivere un istruttore occorre una deroga. Per iscrizioni già esistenti, apri la scheda del corso.'};
