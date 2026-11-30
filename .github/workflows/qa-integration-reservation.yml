@@ -1,0 +1,97 @@
+name: QA consolidamento riserva e continuita - OFF/OFF
+on:
+  push:
+    branches: ['integration/3.2.2-riserva-completa-rc']
+    paths:
+      - '.github/workflows/qa-integration-reservation.yml'
+      - 'scripts/qa-integration-reservation.mjs'
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      SESTO_TEST_MODE: 'true'
+      SESTO_LEGAL_MANAGED: 'false'
+      QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Combined cancellation and responsible CAS guard
+        run: node --test tests/continuita-annulla-corso-guidato.test.mjs tests/continuita-tesseramenti-corso.test.mjs tests/continuita-presenze-storiche.test.mjs
+      - name: Combined application typecheck
+        run: npm run typecheck
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Replay canonical schema in local disposable Supabase
+        run: |
+          set -euo pipefail
+          test "$QA_ISOLATED_ENV" = true
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/cont-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/cont-original"
+          cp -a "$RUNNER_TEMP/cont-canonical" supabase/migrations
+          supabase start > "$RUNNER_TEMP/cont-local.log" 2>&1 || { grep -Ei 'ERROR:|SQLSTATE|Applying migration|syntax error' "$RUNNER_TEMP/cont-local.log" | tail -25; exit 1; }
+          status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/cont.XXXXXX")
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Apply exact consolidated schema and generate candidate migration locally
+        run: |
+          set -euo pipefail
+          test "$QA_ISOLATED_ENV" = true
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*|*localhost:54322/postgres*) ;; *) exit 1;; esac
+          for source in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$source.sql"
+          done
+          for source in CONT003B_CONT006_CANDIDATE CONT016_EVENTI_CAS_CANDIDATE COURSE_RESPONSIBLE_CANDIDATE COURSE_RESERVATION_PHASE1_CANDIDATE COURSE_RESERVATION_PHASE2_CANDIDATE CONT013_PRESENZE_CAS_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$source.sql"
+          done
+      - name: Reload PostgREST schema after isolated candidate
+        run: psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Build local app for focused browser gate
+        env:
+          SESTO_TEST_MODE: 'false'
+          NEXT_TELEMETRY_DISABLED: '1'
+          SESTO_LEGAL_MANAGED: 'true'
+          STATUTO_VERSION: 'QA-STATUTO-1'
+          NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
+        run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Start isolated app and run combined course browser scenarios
+        env:
+          SESTO_TEST_MODE: 'false'
+          SESTO_LEGAL_MANAGED: 'true'
+          STATUTO_VERSION: 'QA-STATUTO-1'
+          NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
+        run: |
+          set -euo pipefail
+          test "$QA_ISOLATED_ENV" = true
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/cont-next.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node scripts/qa-integration-reservation.mjs
+      - name: Stop disposable database
+        if: always()
+        run: supabase stop --no-backup || true
