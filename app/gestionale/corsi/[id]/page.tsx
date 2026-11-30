@@ -72,7 +72,7 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
   tab==='didattica'?tutteLePagine((da,a)=>supabase.from('versioni_programmi').select('id,programma_id,versione,stato').eq('stato','approvato').order('id').range(da,a)):{data:[],error:null}
  ]);
  const enrollments=(enrollData??[]) as Enrollment[];const assignments=(teacherData??[]) as Assignment[];
- const reservedIds=enrollments.filter(x=>Boolean(x.riserva_autorizzata_il)).map(x=>x.id);
+ const reservedIds=enrollments.filter(x=>Boolean(x.riserva_autorizzata_il)||x.stato==='iscritto').map(x=>x.id);
  const [reservationResult,reservationRules,issuerOptions,configRoles,reservationReview]=await Promise.all([
   ['allievi','presenze','panoramica'].includes(tab)&&reservedIds.length?readCourseChunks(reservedIds,(ids,da,a)=>supabase.from('gest_idoneita_riserva').select('id,esito').in('id',ids).order('id').range(da,a)):{data:[],error:null},
   tab==='configurazione'?supabase.from('regole_riserva_corso').select('ente_id,eta_minima,certificato_richiesto,brevetti_ammessi,fonte,verificata_il').eq('edizione_id',id).maybeSingle():{data:null,error:null},
@@ -82,7 +82,7 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
  ]);
  const reservationById=new Map((reservationResult.data??[]).map(r=>[r.id,reservationState(r.esito)]));
  const reviewById=new Map((reservationReview.data??[]).map(r=>[r.iscrizione_id,r]));
- const reservationInfo=(i:Enrollment)=>i.riserva_autorizzata_il?reservationById.get(i.id)??reservationState(null):null;
+ const reservationInfo=(i:Enrollment)=>i.riserva_autorizzata_il||i.stato==='iscritto'?reservationById.get(i.id)??reservationState(null):null;
  const rule=reservationRules.data,adminConfig=configRoles.data?.some(r=>r.ruolo==='amministratore');
  const deroghe=tab==='allievi'?await readCourseChunks(enrollments.map(x=>x.id),(ids,da,a)=>supabase.from('deroghe_iscrizioni_corsi').select('iscrizione_id,motivo,autorizzata_il').in('iscrizione_id',ids).order('iscrizione_id').range(da,a)):{data:[],error:null};
  const derogheByEnrollment=new Map((deroghe.data??[]).map(d=>[d.iscrizione_id,d]));
@@ -167,8 +167,8 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
     <div className="actions"><button className="button">Salva modifiche</button><Link className="button ghost" href={`/gestionale/moduli/edizioni?edit=${id}`}>Date e altri dati</Link><CancelEditButton/></div>
     <p className="tiny muted">Conclusione e annullamento bloccano le nuove iscrizioni dalla scheda guidata.</p>
    </EditForm></Drawer>}
-   <div className="sc-card stack"><h3>Requisiti per le iscrizioni con riserva</h3>
-    {reservationRules.error||issuerOptions.error||configRoles.error?<Alert tone="warning">Configurazione dei requisiti non verificabile.</Alert>:rule?<p>Regole configurate · età minima {rule.eta_minima} · certificato {rule.certificato_richiesto?'richiesto':'non richiesto'}. Fonte: {rule.fonte}</p>:<Alert tone="warning">Regole da configurare. Nessuna riserva può essere confermata finché i requisiti non sono verificati.</Alert>}
+   <div className="sc-card stack"><h3>Requisiti per tutte le iscrizioni</h3>
+    {reservationRules.error||issuerOptions.error||configRoles.error?<Alert tone="warning">Configurazione dei requisiti non verificabile.</Alert>:rule?<p>Regole configurate · età minima {rule.eta_minima} · certificato {rule.certificato_richiesto?'richiesto':'non richiesto'}. Fonte: {rule.fonte}</p>:<Alert tone="warning">Regole da configurare. Nessuna nuova frequenza può essere confermata finché i requisiti non sono verificati. Le presenze già registrate restano nello storico.</Alert>}
     {adminConfig&&canEdit&&!reservationRules.error&&!issuerOptions.error&&<Drawer title="Configura requisiti del corso" trigger="Configura requisiti"><EditForm action={saveCourseReservationRules} className="stack">
      <input type="hidden" name="edizione_id" value={id}/><input type="hidden" name="verificata_attesa" value={rule?.verificata_il??''}/>
      <label>Ente di tesseramento richiesto<select name="ente_id" required defaultValue={rule?.ente_id??''}><option value="">Seleziona l’ente…</option>{issuerOptions.data?.map(e=><option key={e.id} value={e.id}>{e.nome}</option>)}</select></label>

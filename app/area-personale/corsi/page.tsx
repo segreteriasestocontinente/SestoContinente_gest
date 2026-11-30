@@ -22,10 +22,10 @@ export default async function MyCourses({searchParams}:{searchParams:Promise<{ms
  ]);
  const ids=links?.map(l=>l.persona_id)??[];
  const {data:enrollments,error:enrollmentError}=await readCourseChunks(ids,(group,da,a)=>supabase.from('iscrizioni_corsi').select('id,persona_id,edizione_id,stato,riserva_autorizzata_il').in('persona_id',group).order('id').range(da,a));
- const reserveIds=(enrollments??[]).filter(i=>i.riserva_autorizzata_il).map(i=>i.id);
+ const reserveIds=(enrollments??[]).filter(i=>i.riserva_autorizzata_il||i.stato==='iscritto').map(i=>i.id);
  const reservationResult=reserveIds.length?await readCourseChunks(reserveIds,(group,da,a)=>supabase.from('gest_idoneita_riserva').select('id,esito').in('id',group).order('id').range(da,a)):{data:[],error:null};
  const reservations=new Map((reservationResult.data??[]).map(r=>[r.id,reservationState(r.esito)]));
- const reservationInfo=(i:{id:string;riserva_autorizzata_il:unknown})=>i.riserva_autorizzata_il?reservations.get(i.id)??reservationState(null):null;
+ const reservationInfo=(i:{id:string;riserva_autorizzata_il:unknown;stato:string})=>i.riserva_autorizzata_il||i.stato==='iscritto'?reservations.get(i.id)??reservationState(null):null;
  const myEnrollments=enrollments?.filter(i=>['iscritto','concluso'].includes(i.stato));
  const myCourseIds=[...new Set((myEnrollments??[]).map(x=>x.edizione_id))];
  const {data:didacticFiles,error:filesError}=await readCourseChunks(myCourseIds,(group,da,a)=>supabase.from('documenti').select('id,nome,edizione_id').in('edizione_id',group).eq('ambito','didattica').eq('visibilita','soci').order('id').range(da,a));
@@ -44,7 +44,7 @@ export default async function MyCourses({searchParams}:{searchParams:Promise<{ms
   existingState:enrollments?.find(i=>i.persona_id===p.id&&i.edizione_id===edition)?.stato
  });
  const eligibleFor=(season:string,edition:string)=>people?.filter(p=>availabilityFor(p,season,edition).allowed)??[];
- const upcoming=(lessons??[]).filter(l=>Date.parse(l.fine)>=Date.now()&&myEnrollments?.some(i=>i.edizione_id===l.edizione_id&&(!i.riserva_autorizzata_il||reservationInfo(i)?.state==='idonea'))).sort((a,b)=>a.inizio.localeCompare(b.inizio));
+ const upcoming=(lessons??[]).filter(l=>Date.parse(l.fine)>=Date.now()&&myEnrollments?.some(i=>i.edizione_id===l.edizione_id&&(i.stato==='concluso'?!i.riserva_autorizzata_il:reservationInfo(i)?.state==='idonea'))).sort((a,b)=>a.inizio.localeCompare(b.inizio));
  const presence=tab==='presenze'?await readCourseChunks(ids,(group,da,a)=>supabase.from('presenze').select('id,lezione_id,persona_id,presente,registrata_il').in('persona_id',group).order('id').range(da,a)):{data:[],error:null};
  const visiblePresence=personalAttendanceHistory(presence.data??[],ids,lessons??[],myEnrollments??[]);
  const presenceUnavailable=Boolean(presence.error||linkError||peopleError);

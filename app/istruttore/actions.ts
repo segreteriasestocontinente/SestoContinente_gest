@@ -30,7 +30,7 @@ export async function saveReservationDidacticApproval(form:FormData){
  const iscrizione_id=String(form.get('iscrizione_id')??''),edizione_id=String(form.get('edizione_id')??''),expected=String(form.get('approvata_attesa')??'');
  if(!uuid.test(iscrizione_id)||!uuid.test(edizione_id)||(expected&&!Number.isFinite(Date.parse(expected))))return {error:'Riserva non valida.'};
  const {data:i,error:readError}=await supabase.from('iscrizioni_corsi').select('id,stato,riserva_autorizzata_il').eq('id',iscrizione_id).eq('edizione_id',edizione_id).maybeSingle();
- if(readError||!i?.riserva_autorizzata_il||!['in_attesa','iscritto'].includes(i.stato))return {error:'Riserva non disponibile.'};
+ if(readError||!i||!['in_attesa','iscritto'].includes(i.stato)||i.stato==='in_attesa'&&!i.riserva_autorizzata_il)return {error:'Iscrizione non disponibile per la verifica.'};
  const row={iscrizione_id,ingresso_tardivo:form.get('ingresso_tardivo')==='on',esito_finale:form.get('esito_finale')==='on'};
  if(i.stato==='in_attesa'&&row.esito_finale)return {error:'La verifica finale richiede un’iscrizione confermata.'};
  const {error}=expected?await supabase.from('approvazioni_didattiche_riserva').update(row).eq('iscrizione_id',iscrizione_id).eq('approvata_il',expected).select('iscrizione_id').single():await supabase.from('approvazioni_didattiche_riserva').insert(row);

@@ -311,8 +311,8 @@ export async function saveCourseReservationReview(form:FormData){
  const {supabase}=await requireStaff();let edizione_id='',iscrizione_id='',expected='';
  try{edizione_id=uuidValue(form,'edizione_id');iscrizione_id=uuidValue(form,'iscrizione_id');expected=valueOf(form,'verificata_attesa',64);if(expected&&!Number.isFinite(Date.parse(expected)))throw Error();}
  catch{return {error:'Verifica non valida.'};}
- const {data:i,error:readError}=await supabase.from('iscrizioni_corsi').select('id').eq('id',iscrizione_id).eq('edizione_id',edizione_id).not('riserva_autorizzata_il','is',null).in('stato',['in_attesa','iscritto']).maybeSingle();
- if(readError||!i)return {error:'Riserva non disponibile.'};
+ const {data:i,error:readError}=await supabase.from('iscrizioni_corsi').select('id,stato,riserva_autorizzata_il').eq('id',iscrizione_id).eq('edizione_id',edizione_id).in('stato',['in_attesa','iscritto']).maybeSingle();
+ if(readError||!i||i.stato==='in_attesa'&&!i.riserva_autorizzata_il)return {error:'Iscrizione non disponibile per la verifica.'};
  const row={iscrizione_id,tutore_verificato:form.get('tutore_verificato')==='on',requisiti_specifici_verificati:form.get('requisiti_specifici_verificati')==='on'};
  const {error}=expected?await supabase.from('verifiche_riserva_corso').update(row).eq('iscrizione_id',iscrizione_id).eq('verificata_il',expected).select('iscrizione_id').single():await supabase.from('verifiche_riserva_corso').insert(row);
  if(error)return {error:'Verifica non salvata. Riapri la scheda e controlla i requisiti.'};

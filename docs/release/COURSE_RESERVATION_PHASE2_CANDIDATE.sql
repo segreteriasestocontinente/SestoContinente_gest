@@ -85,12 +85,12 @@ BEGIN
  ELSIF TG_TABLE_NAME='verifiche_riserva_corso' THEN
   IF NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Verifica riservata alla segreteria' USING ERRCODE='42501'; END IF;
   IF TG_OP='UPDATE' AND NEW.iscrizione_id<>OLD.iscrizione_id THEN RAISE EXCEPTION 'Iscrizione immutabile' USING ERRCODE='P3853'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND i.riserva_autorizzata_il IS NOT NULL AND i.stato IN ('in_attesa','iscritto')) THEN RAISE EXCEPTION 'Riserva non operativa' USING ERRCODE='P3853'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND (i.riserva_autorizzata_il IS NOT NULL AND i.stato='in_attesa' OR i.stato='iscritto')) THEN RAISE EXCEPTION 'Riserva non operativa' USING ERRCODE='P3853'; END IF;
   NEW.verificata_il:=clock_timestamp();NEW.verificata_da:=auth.uid();
  ELSE
   IF NOT sesto_riserva_privata.responsabile(NEW.iscrizione_id) THEN RAISE EXCEPTION 'Verifica riservata al responsabile' USING ERRCODE='42501'; END IF;
   IF TG_OP='UPDATE' AND NEW.iscrizione_id<>OLD.iscrizione_id THEN RAISE EXCEPTION 'Iscrizione immutabile' USING ERRCODE='P3853'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND i.riserva_autorizzata_il IS NOT NULL AND i.stato IN ('in_attesa','iscritto')) THEN RAISE EXCEPTION 'Riserva non disponibile' USING ERRCODE='P3853'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND (i.riserva_autorizzata_il IS NOT NULL AND i.stato='in_attesa' OR i.stato='iscritto')) THEN RAISE EXCEPTION 'Riserva non disponibile' USING ERRCODE='P3853'; END IF;
   IF NEW.esito_finale AND NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i JOIN public.edizioni_corsi e ON e.id=i.edizione_id WHERE i.id=NEW.iscrizione_id AND i.stato='iscritto' AND e.fine<=(now() AT TIME ZONE 'Europe/Rome')::date AND NOT EXISTS(SELECT 1 FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL AND l.fine>now())) THEN RAISE EXCEPTION 'Verifica finale anticipata rispetto al termine delle attività' USING ERRCODE='P3853'; END IF;
   NEW.approvata_il:=clock_timestamp();NEW.approvata_da:=auth.uid();
  END IF;
@@ -147,7 +147,7 @@ BEGIN
  AND NOT EXISTS(SELECT 1 FROM public.provenienza_accettazioni_storiche q WHERE q.persona_id=i.persona_id AND q.statuto_accettato AND q.informativa_ricevuta AND q.verifica_documentale) THEN b:=array_append(b,'privacy'); END IF;
  -- La segreteria verifica gli ulteriori requisiti specifici della didattica, inclusa l'equipollenza.
  IF NOT coalesce(v.requisiti_specifici_verificati,false) OR v.verificata_il<r.verificata_il THEN b:=array_append(b,'requisiti_specifici'); END IF;
- IF i.riserva_abilitata_il IS NULL AND oggi>=inizio AND (NOT coalesce(d.ingresso_tardivo,false) OR d.approvata_il<r.verificata_il OR NOT EXISTS(
+ IF i.stato='in_attesa' AND i.riserva_abilitata_il IS NULL AND oggi>=inizio AND (NOT coalesce(d.ingresso_tardivo,false) OR d.approvata_il<r.verificata_il OR NOT EXISTS(
   SELECT 1 FROM public.collegamenti_persone cp WHERE cp.utente_id=d.approvata_da AND cp.persona_id=e.direttore_id AND cp.relazione='titolare'
  )) THEN b:=array_append(b,'ingresso_tardivo'); END IF;
  IF p_finale AND (NOT coalesce(d.esito_finale,false) OR d.approvata_il<r.verificata_il OR NOT EXISTS(
@@ -192,6 +192,10 @@ BEGIN
  END IF;
  IF NEW.riserva_autorizzata_il IS NULL THEN
   IF NEW.stato='iscritto' AND OLD.stato IS DISTINCT FROM NEW.stato THEN RAISE EXCEPTION 'Confermare mediante il percorso di idoneità verificata' USING ERRCODE='P3852'; END IF;
+  -- Iscrizione ordinaria preesistente: non alterare lo storico, ma la nuova conclusione richiede idoneità.
+  IF OLD.stato='iscritto' AND NEW.stato='concluso' AND (NOT staff OR cardinality(sesto_riserva_privata.blocchi(OLD.id,NULL,true))<>0) THEN
+   RAISE EXCEPTION 'Requisiti e verifica didattica finale mancanti' USING ERRCODE='P3852';
+  END IF;
   RETURN NEW;
  END IF;
  IF NEW.iscritta_il IS DISTINCT FROM OLD.iscritta_il OR (NEW.persona_id,NEW.edizione_id) IS DISTINCT FROM (OLD.persona_id,OLD.edizione_id) THEN RAISE EXCEPTION 'Identità e data immutabili' USING ERRCODE='P3851'; END IF;
@@ -240,13 +244,21 @@ $fn$;
 -- Le presenze già registrate non vengono riscritte; un nuovo presente non può precedere l'attivazione.
 CREATE FUNCTION sesto_riserva_privata.verifica_presenza_riserva() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
-DECLARE i public.iscrizioni_corsi%ROWTYPE; l public.lezioni%ROWTYPE;
+DECLARE i public.iscrizioni_corsi%ROWTYPE; l public.lezioni%ROWTYPE; verifica timestamptz;
 BEGIN
  IF TG_OP='UPDATE' AND (NEW.persona_id,NEW.lezione_id)=(OLD.persona_id,OLD.lezione_id) AND NEW.presente IS NOT DISTINCT FROM OLD.presente THEN RETURN NEW; END IF;
  IF NOT NEW.presente THEN RETURN NEW; END IF;
  SELECT * INTO l FROM public.lezioni WHERE id=NEW.lezione_id;
  SELECT * INTO i FROM public.iscrizioni_corsi WHERE edizione_id=l.edizione_id AND persona_id=NEW.persona_id;
- IF i.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
+ IF i.riserva_autorizzata_il IS NULL THEN
+  -- Una presenza storica già registrata rimane consultabile; non attribuire frequenza nuova prima della verifica.
+  IF i.stato IS DISTINCT FROM 'iscritto' THEN RETURN NEW; END IF;
+  SELECT verificata_il INTO verifica FROM public.verifiche_riserva_corso WHERE iscrizione_id=i.id;
+  IF verifica IS NULL OR l.inizio<verifica OR l.inizio>now() OR cardinality(sesto_riserva_privata.blocchi(i.id,(l.inizio AT TIME ZONE 'Europe/Rome')::date,false))<>0 THEN
+   RAISE EXCEPTION 'Idoneità dell’iscrizione preesistente non verificata alla data della lezione' USING ERRCODE='P3852';
+  END IF;
+  RETURN NEW;
+ END IF;
  IF i.riserva_abilitata_il IS NULL OR l.inizio<i.riserva_abilitata_il OR l.inizio>now() OR
  cardinality(sesto_riserva_privata.blocchi(i.id,(l.inizio AT TIME ZONE 'Europe/Rome')::date,false))<>0 THEN
   RAISE EXCEPTION 'Allievo non abilitato alla frequenza' USING ERRCODE='P3852';
@@ -258,12 +270,19 @@ REVOKE ALL ON FUNCTION sesto_riserva_privata.verifica_presenza_riserva() FROM PU
 CREATE TRIGGER zz_verifica_presenza_riserva BEFORE INSERT OR UPDATE ON public.presenze FOR EACH ROW EXECUTE FUNCTION sesto_riserva_privata.verifica_presenza_riserva();
 CREATE FUNCTION sesto_riserva_privata.verifica_brevetto_riserva() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
-DECLARE i public.iscrizioni_corsi%ROWTYPE;
+DECLARE i public.iscrizioni_corsi%ROWTYPE; verifica timestamptz;
 BEGIN
  IF NEW.origine='esterno' THEN RETURN NEW; END IF;
  IF TG_OP='UPDATE' AND NEW.ottenuto_il IS NOT DISTINCT FROM OLD.ottenuto_il THEN RETURN NEW; END IF;
  SELECT * INTO i FROM public.iscrizioni_corsi WHERE edizione_id=NEW.edizione_id AND persona_id=NEW.persona_id;
- IF i.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
+ IF i.riserva_autorizzata_il IS NULL THEN
+  IF i.stato IS DISTINCT FROM 'iscritto' THEN RETURN NEW; END IF;
+  SELECT verificata_il INTO verifica FROM public.verifiche_riserva_corso WHERE iscrizione_id=i.id;
+  IF verifica IS NULL OR NEW.ottenuto_il IS NULL OR NEW.ottenuto_il<(verifica AT TIME ZONE 'Europe/Rome')::date OR NEW.ottenuto_il>(now() AT TIME ZONE 'Europe/Rome')::date OR cardinality(sesto_riserva_privata.blocchi(i.id,NEW.ottenuto_il,true))<>0 THEN
+   RAISE EXCEPTION 'Brevetto non autorizzato: requisiti da verificare' USING ERRCODE='P3852';
+  END IF;
+  RETURN NEW;
+ END IF;
  IF i.riserva_abilitata_il IS NULL OR NEW.ottenuto_il IS NULL OR NEW.ottenuto_il<(i.riserva_abilitata_il AT TIME ZONE 'Europe/Rome')::date OR NEW.ottenuto_il>(now() AT TIME ZONE 'Europe/Rome')::date OR
  cardinality(sesto_riserva_privata.blocchi(i.id,NEW.ottenuto_il,true))<>0 THEN RAISE EXCEPTION 'Brevetto non autorizzato: requisiti da verificare' USING ERRCODE='P3852'; END IF;
  RETURN NEW;
@@ -277,15 +296,15 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE i public.iscrizioni_corsi%ROWTYPE; b text[]; stato text; dettagli boolean; nome text; cognome text;
 BEGIN
  SELECT * INTO i FROM public.iscrizioni_corsi WHERE id=p_id;
- IF NOT FOUND OR i.riserva_autorizzata_il IS NULL THEN RETURN NULL; END IF;
+ IF NOT FOUND OR (i.riserva_autorizzata_il IS NULL AND i.stato<>'iscritto') THEN RETURN NULL; END IF;
  IF coalesce(auth.role(),'')<>'service_role' AND (auth.uid() IS NULL OR NOT coalesce(public.account_corrente_abilitato(),false) OR
  NOT (coalesce(public.is_staff(),false) OR coalesce(public.owns_person(i.persona_id),false) OR coalesce(public.insegna_edizione(i.edizione_id),false))) THEN RETURN NULL; END IF;
  dettagli:=coalesce(auth.role(),'')='service_role' OR coalesce(public.is_staff(),false) OR coalesce(public.owns_person(i.persona_id),false);
  SELECT p.nome,p.cognome INTO nome,cognome FROM public.persone p WHERE p.id=i.persona_id;
  IF i.stato IN ('ritirato','respinto','concluso') THEN RETURN jsonb_build_object('stato','storica','nome',nome,'cognome',cognome); END IF;
  b:=sesto_riserva_privata.blocchi(i.id,NULL,false);
- stato:=CASE WHEN i.stato='iscritto' AND i.riserva_abilitata_il IS NOT NULL THEN CASE WHEN cardinality(b)=0 THEN 'idonea' ELSE 'sospesa' END WHEN cardinality(b)=0 THEN 'pronta' ELSE 'con_riserva' END;
- RETURN jsonb_build_object('stato',stato,'modalita',CASE WHEN i.modalita_ordinaria_verificata THEN 'ordinaria' ELSE 'riserva' END,'nome',nome,'cognome',cognome,'blocchi',CASE WHEN dettagli THEN to_jsonb(b) ELSE '[]'::jsonb END);
+ stato:=CASE WHEN i.stato='iscritto' AND (i.riserva_abilitata_il IS NOT NULL OR i.riserva_autorizzata_il IS NULL) THEN CASE WHEN cardinality(b)=0 THEN 'idonea' WHEN i.riserva_autorizzata_il IS NULL AND NOT EXISTS(SELECT 1 FROM public.verifiche_riserva_corso v WHERE v.iscrizione_id=i.id) THEN 'da_verificare' ELSE 'sospesa' END WHEN cardinality(b)=0 THEN 'pronta' ELSE 'con_riserva' END;
+ RETURN jsonb_build_object('stato',stato,'modalita',CASE WHEN i.modalita_ordinaria_verificata OR i.riserva_autorizzata_il IS NULL THEN 'ordinaria' ELSE 'riserva' END,'nome',nome,'cognome',cognome,'blocchi',CASE WHEN dettagli THEN to_jsonb(b) ELSE '[]'::jsonb END);
 END;
 $fn$;
 REVOKE ALL ON FUNCTION sesto_riserva_privata.esito(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -293,7 +312,7 @@ GRANT USAGE ON SCHEMA sesto_riserva_privata TO service_role;
 GRANT EXECUTE ON FUNCTION sesto_riserva_privata.esito(uuid) TO authenticated,service_role;
 CREATE VIEW public.gest_idoneita_riserva WITH(security_invoker=true) AS
  SELECT i.id,i.edizione_id,i.persona_id,i.stato,i.riserva_abilitata_il,sesto_riserva_privata.esito(i.id) AS esito
- FROM public.iscrizioni_corsi i WHERE i.riserva_autorizzata_il IS NOT NULL;
+ FROM public.iscrizioni_corsi i WHERE i.riserva_autorizzata_il IS NOT NULL OR i.stato='iscritto';
 REVOKE ALL ON public.gest_idoneita_riserva FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.gest_idoneita_riserva TO authenticated,service_role;
 -- Deroga istruttori e riserva sono due autorizzazioni distinte ma atomiche.
