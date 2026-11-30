@@ -92,7 +92,7 @@ try{
  await ok(db.rpc('genera_promemoria_riserve'));
  assert.equal(await countEvent(request,'ripristino'),2);
  // Stesso gate per conferma ordinaria, richiesta già presente e tentativi di bypass.
- const newEdition=async()=>ok(admin.api.from('edizioni_corsi').insert({corso_id:catalog,stagione_id:season,nome:'QA ordinaria '+randomUUID(),inizio:start,fine:end,direttore_id:teacher.person,stato:'programmato'}).select('id').single());
+ const newEdition=async(fine=end)=>ok(admin.api.from('edizioni_corsi').insert({corso_id:catalog,stagione_id:season,nome:'QA ordinaria '+randomUUID(),inizio:start,fine,direttore_id:teacher.person,stato:'programmato'}).select('id').single());
  const normal=await newEdition(),args={p_edizione:normal.id,p_persona:member.person,p_requisiti_specifici:true,p_tutore:false};
  await denied(staff.api.from('iscrizioni_corsi').insert({edizione_id:normal.id,persona_id:member.person,stato:'iscritto'}).select('id'));
  await denied(staff.api.rpc('iscrivi_con_contatto',{p_edizione:normal.id,p_persona:member.person,p_nome:'',p_telefono:'',p_richiesta:false}));
@@ -120,7 +120,7 @@ try{
  assert.equal(await scalar("select modalita_ordinaria_verificata from public.iscrizioni_corsi where id=$1",[pending]),true);
  console.log('PASS ordinaria: stesso motore, rollback su prova mancante, ACL, blocco API legacy, richiesta originale preservata');
  // Simula un'iscrizione ordinaria anteriore alla migrazione, esclusivamente nel DB locale.
- const legacyEdition=await newEdition(),legacyId=randomUUID();
+ const legacyEdition=await newEdition(await date(45)),legacyId=randomUUID();
  await root.query('BEGIN');
  try{
   await root.query('ALTER TABLE public.iscrizioni_corsi DISABLE TRIGGER aab_proteggi_iscrizione_riserva');
@@ -144,7 +144,6 @@ try{
  await root.query("update public.tesseramenti set stato='attiva' where id=$1",[cardId]);
  assert.equal((await legacyStatus()).stato,'idonea');
  // Avvisi preventivi: prima alla segreteria, poi anche al corsista, senza duplicati.
- await root.query("update public.edizioni_corsi set fine=$2 where id=$1",[legacyEdition.id,await date(45)]);
  await ok(db.rpc('genera_promemoria_riserve'));await ok(db.rpc('genera_promemoria_riserve'));
  assert.equal(await countEvent(legacyId,'scadenza',staff.user),1);
  assert.equal(await countEvent(legacyId,'scadenza'),0);

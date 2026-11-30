@@ -43,12 +43,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=d7c6ddcf383d575cfb34b4d7e0f614a29557bbdd
+          baseline=0637b259612e05f779d2f8820590395fefe48d4a
           if git diff --name-only "$baseline" HEAD | grep -Ev '^(docs/release/COURSE_RESERVATION_PHASE[12]_CANDIDATE\.sql|\.github/workflows/course-reservation-qa\.yml)$'; then
             echo 'app_changed=true' >> "$GITHUB_OUTPUT"
           else
             echo 'app_changed=false' >> "$GITHUB_OUTPUT"
-            echo 'Application tests and global typecheck already passed on unchanged source in run 46445388289.'
+            echo 'Application tests and global typecheck already passed on unchanged source in run 46448088540.'
           fi
       - if: steps.scope.outputs.app_changed == 'true'
         run: |
