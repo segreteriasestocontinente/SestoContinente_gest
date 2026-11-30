@@ -55,6 +55,40 @@ CREATE TRIGGER cont003_guard_charge BEFORE INSERT ON public.addebiti_corsi
 FOR EACH ROW EXECUTE FUNCTION public.cont003_guard_charge();
 REVOKE ALL ON FUNCTION public.cont003_guard_charge() FROM PUBLIC,anon,authenticated;
 
+-- CONT-009: serialize new actual equipment deliveries with course cancellation.
+-- Open historical loans must remain open until actual return; do not touch them on cancellation.
+CREATE FUNCTION public.cont009_guard_delivery() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_state text;
+BEGIN
+ IF NEW.edizione_id IS NULL OR NEW.restituita_il IS NOT NULL THEN RETURN NEW; END IF;
+ SELECT stato INTO v_state FROM public.edizioni_corsi WHERE id=NEW.edizione_id FOR SHARE;
+ IF NOT FOUND OR v_state='annullato' THEN RAISE EXCEPTION 'Edizione annullata: nuova consegna non consentita' USING ERRCODE='P3803'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER aaa_cont009_guard_delivery BEFORE INSERT ON public.assegnazioni_attrezzature
+FOR EACH ROW EXECUTE FUNCTION public.cont009_guard_delivery();
+REVOKE ALL ON FUNCTION public.cont009_guard_delivery() FROM PUBLIC,anon,authenticated;
+
+-- Lock before existing enrollment validation so it cannot read a pre-cancellation state
+-- and only later wait for the edition lock in verifica_direttore.
+CREATE FUNCTION public.cont003_guard_enrollment() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_state text;
+BEGIN
+ IF NEW.stato NOT IN ('in_attesa','iscritto') THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' THEN
+  IF (NEW.edizione_id,NEW.persona_id,NEW.stato) IS NOT DISTINCT FROM
+     (OLD.edizione_id,OLD.persona_id,OLD.stato) THEN RETURN NEW; END IF;
+ END IF;
+ SELECT stato INTO v_state FROM public.edizioni_corsi WHERE id=NEW.edizione_id FOR UPDATE;
+ IF NOT FOUND OR v_state NOT IN ('programmato','attivo') THEN RAISE EXCEPTION 'Edizione non aperta' USING ERRCODE='P3413'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER aab_cont003_guard_enrollment BEFORE INSERT OR UPDATE OF edizione_id,persona_id,stato ON public.iscrizioni_corsi
+FOR EACH ROW EXECUTE FUNCTION public.cont003_guard_enrollment();
+REVOKE ALL ON FUNCTION public.cont003_guard_enrollment() FROM PUBLIC,anon,authenticated;
+
 -- Database-level transition: same effect from guided or advanced editor.
 -- AFTER UPDATE already holds the edition row lock; lock all affected lessons first.
 CREATE FUNCTION public.cont003_cancel_edition() RETURNS trigger
@@ -84,7 +118,7 @@ REVOKE ALL ON FUNCTION public.cont003_cancel_edition() FROM PUBLIC,anon,authenti
 -- Narrow privilege boundary: staff cannot insert arbitrary notifications.
 -- Private trigger function only, same transaction; existing per-lesson notifications preserved.
 CREATE FUNCTION sesto_continuity_private.cont003_notify_edition() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_reference text:=NEW.id::text||':corso_annullato:'||pg_catalog.gen_random_uuid()::text;
 BEGIN
  IF OLD.stato='annullato' OR NEW.stato<>'annullato' THEN RETURN NEW; END IF;

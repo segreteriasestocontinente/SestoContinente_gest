@@ -103,6 +103,49 @@ async function val(c,q,a=[]){return Object.values((await c.query(q,a)).rows[0])[
  const ch2=await ordered(staff,()=>cancel(staff,noCharge),competitor,()=>charge(competitor,en2));
  assert.equal(ch2.error?.code,'P3801');assert.equal(await val(root,'select count(*)::int from public.addebiti_corsi where iscrizione_id=$1',[en2]),0);
  console.log('PASS both serial orders: charge and cancellation');
+ // Pending request first, then cancellation; cancellation first must reject the new request.
+ const request=(c,e)=>val(c,'select public.richiedi_iscrizione_corso($1,$2)',[e,pending]);
+ const requestFirst=await edition();
+ const rq1=await ordered(requester,()=>request(requester,requestFirst),staff,()=>cancel(staff,requestFirst));
+ assert.ifError(rq1.error);assert.equal(await state(requestFirst),'annullato');
+ assert.equal(await val(root,'select stato from public.iscrizioni_corsi where id=$1',[rq1.firstValue]),'in_attesa');
+ const requestAfter=await edition();
+ const rq2=await ordered(staff,()=>cancel(staff,requestAfter),requester,()=>request(requester,requestAfter));
+ assert.ok(rq2.error);assert.equal(await val(root,'select count(*)::int from public.iscrizioni_corsi where edizione_id=$1',[requestAfter]),0);
+ // Confirm a pending request for a member with a valid card.
+ const reqStudent=async e=>val(member,'select public.richiedi_iscrizione_corso($1,$2)',[e,student]);
+ const confirm=(c,id)=>c.query("update public.iscrizioni_corsi set stato='iscritto' where id=$1",[id]);
+ const confirmFirst=await edition(),req1=await reqStudent(confirmFirst);
+ const cn1=await ordered(staff,()=>confirm(staff,req1),competitor,()=>cancel(competitor,confirmFirst));
+ assert.ifError(cn1.error);assert.equal(await val(root,'select stato from public.iscrizioni_corsi where id=$1',[req1]),'iscritto');
+ const confirmAfter=await edition(),req2=await reqStudent(confirmAfter);
+ const cn2=await ordered(staff,()=>cancel(staff,confirmAfter),competitor,()=>confirm(competitor,req2));
+ assert.equal(cn2.error?.code,'P3413');assert.equal(await val(root,'select stato from public.iscrizioni_corsi where id=$1',[req2]),'in_attesa');
+ console.log('PASS both serial orders: requests and confirmations vs cancellation');
+ // Equipment is an actual delivery, not a calendar reservation. Preserve custody until return.
+ const equipment=()=>val(staff,"insert into public.attrezzature(codice,categoria) values($1,'QA') returning id",['QA-'+randomUUID()]);
+ const delivery=(c,item,e)=>val(c,"insert into public.assegnazioni_attrezzature(attrezzatura_id,edizione_id,assegnata_il) values($1,$2,(now() at time zone 'Europe/Rome')::date) returning id",[item,e]);
+ const loanCourse=await edition(),gear=await equipment();
+ const eq1=await ordered(staff,()=>delivery(staff,gear,loanCourse),competitor,()=>cancel(competitor,loanCourse));
+ assert.ifError(eq1.error);assert.equal(await val(root,'select restituita_il from public.assegnazioni_attrezzature where id=$1',[eq1.firstValue]),null);
+ assert.equal(await val(root,'select stato from public.attrezzature where id=$1',[gear]),'assegnata');
+ await staff.query("update public.assegnazioni_attrezzature set restituita_il=(now() at time zone 'Europe/Rome')::date where id=$1",[eq1.firstValue]);
+ assert.equal(await val(root,'select stato from public.attrezzature where id=$1',[gear]),'disponibile');
+ const noLoan=await edition(),gear2=await equipment();
+ const eq2=await ordered(staff,()=>cancel(staff,noLoan),competitor,()=>delivery(competitor,gear2,noLoan));
+ assert.equal(eq2.error?.code,'P3803');assert.equal(await val(root,'select stato from public.attrezzature where id=$1',[gear2]),'disponibile');
+ assert.equal(await val(root,'select count(*)::int from public.assegnazioni_attrezzature where attrezzatura_id=$1',[gear2]),0);
+ console.log('PASS equipment custody retained until physical return and concurrent new delivery rejected');
+ // Direct new lane booking competes with cancellation.
+ const bookingCourse=await edition(),bookLesson=await lesson(bookingCourse,14,true);
+ const lane2=await val(staff,'insert into public.corsie(piscina_id,numero) values($1,2) returning id',[pool]);
+ const book=(c,l)=>c.query("insert into public.prenotazioni_corsie(lezione_id,corsia_id,inizio,fine,stato) select id,$2,inizio,fine,'confermata' from public.lezioni where id=$1",[l,lane2]);
+ const bk1=await ordered(staff,()=>book(staff,bookLesson),competitor,()=>cancel(competitor,bookingCourse));
+ assert.ifError(bk1.error);assert.equal(await val(root,"select count(*)::int from public.prenotazioni_corsie where lezione_id=$1 and stato='confermata'",[bookLesson]),0);
+ const bookingAfter=await edition(),bl2=await lesson(bookingAfter,15,true);
+ const bk2=await ordered(staff,()=>cancel(staff,bookingAfter),competitor,()=>book(competitor,bl2));
+ assert.ok(bk2.error);assert.equal(await val(root,"select count(*)::int from public.prenotazioni_corsie where lezione_id=$1 and stato='confermata'",[bl2]),0);
+ console.log('PASS both serial orders: new lane booking vs cancellation');
  // A new cancellation after deliberate reopening is not a double-click.
  const reopen=await edition();await assign(reopen);await enroll(reopen);
  const oldLesson=await lesson(reopen,11);await cancel(staff,reopen);const oldSnapshot=await snapshot(reopen);

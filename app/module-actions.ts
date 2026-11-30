@@ -113,6 +113,7 @@ export async function saveModuleRecord(form:FormData) {
   if(id)return {error:'Usa il pulsante Registra restituzione. I dati storici del prestito non sono riscrivibili da questo modulo.'};
   if(!changes.persona_id&&!changes.edizione_id)return {error:'Seleziona almeno una persona o un corso.'};
   if(changes.restituita_il||!validPaymentDate(String(changes.assegnata_il))||String(changes.assegnata_il)>todayRome())return {error:'Controlla la data della consegna. Registra la restituzione separatamente.'};
+  if(changes.edizione_id){const {data:edition,error:editionError}=await supabase.from('edizioni_corsi').select('stato').eq('id',String(changes.edizione_id)).maybeSingle();if(editionError||!edition)return {field:'edizione_id',error:'Corso non verificabile.'};if(edition.stato==='annullato')return {field:'edizione_id',error:'Non puoi registrare una nuova consegna per un corso annullato. Registra le restituzioni effettive nello storico.'};}
   const {data:item,error}=await supabase.from('attrezzature').select('stato').eq('id',String(changes.attrezzatura_id)).maybeSingle();
   if(error||!item||item.stato!=='disponibile')return {field:'attrezzatura_id',error:'Attrezzatura non disponibile per la consegna.'};
  }
@@ -254,6 +255,8 @@ export async function saveModuleRecord(form:FormData) {
   if(error.code==='P3521')return {field:'persona_id',error:'Per iscrivere un istruttore occorre una deroga. Per iscrizioni già esistenti, apri la scheda del corso.'};
   if(error.code==='P3421')return {error:'Il direttore non può essere allievo della stessa edizione.',field:key==='edizioni'?'direttore_id':'persona_id'};
   if(error.code==='P3422')return {error:'Controlla l’origine del brevetto e, per i brevetti interni, l’edizione frequentata con direttore assegnato.',field:'edizione_id'};
+  if(error.code==='P3803')return {field:'edizione_id',error:'Il corso è stato annullato. Nessuna consegna registrata.'};
+  if(error.code==='P3802')return {error:'Una lezione non terminata ha presenze registrate. Nessuna modifica effettuata: verifica prima il registro.'};
   if(key==='attrezzature')return {error:'Salvataggio non riuscito: verifica codice univoco e possibili modifiche concorrenti.'};
   if(key==='certificati')return {error:'Verifica documento, stato e date del certificato.',field:'esito_verifica'};
   // 23P01: violazione del vincolo PostgreSQL EXCLUDE sull'occupazione corsie.
