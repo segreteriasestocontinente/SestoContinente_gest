@@ -24,3 +24,5 @@ Stato: proposta tecnica, non implementata né collaudata. Baseline b2ae24a. Non 
 
 ## Primo candidato di laboratorio
 Il file CONT003B_CONT006_CANDIDATE.sql implementa solo il nucleo: transizione DB e rollback, guardie scheduling/addebito, avviso complessivo e conservazione storico. Nessuna applicazione hosted. Non integrare ancora la UI di conferma; le notifiche per lezione restano separate. La riapertura e il riannullamento, la concorrenza completa, le prenotazioni di attrezzature, i pagamenti e la parità del registro sanitario richiedono prove ulteriori. Il test iniziale non costituisce GO.
+
+Ciclo 5: smoke del primo candidato verde (46415325981). La notifica complessiva usa ora un identificativo distinto per transizione reale; ripetere lo stesso stato non genera effetti e una riapertura non ripristina le lezioni annullate. Questa scelta è da validare funzionalmente prima del rilascio; non introduce una nuova regola di riapertura.

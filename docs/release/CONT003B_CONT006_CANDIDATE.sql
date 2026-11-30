@@ -84,12 +84,13 @@ REVOKE ALL ON FUNCTION public.cont003_cancel_edition() FROM PUBLIC,anon,authenti
 -- Narrow privilege boundary: staff cannot insert arbitrary notifications.
 -- Private trigger function only, same transaction; existing per-lesson notifications preserved.
 CREATE FUNCTION sesto_continuity_private.cont003_notify_edition() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE v_reference text:=NEW.id::text||':corso_annullato:'||pg_catalog.gen_random_uuid()::text;
 BEGIN
  IF OLD.stato='annullato' OR NEW.stato<>'annullato' THEN RETURN NEW; END IF;
  IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
  INSERT INTO public.notifiche(utente_id,tipo,riferimento,titolo,messaggio)
- SELECT u.utente_id,'calendario',NEW.id::text||':corso_annullato','Corso annullato','Il corso è stato annullato. Controlla il calendario e contatta la segreteria per eventuali quote o rimborsi.'
+ SELECT u.utente_id,'calendario',v_reference,'Corso annullato','Il corso è stato annullato. Controlla il calendario e contatta la segreteria per eventuali quote o rimborsi.'
  FROM (
   SELECT cp.utente_id FROM public.iscrizioni_corsi i JOIN public.collegamenti_persone cp ON cp.persona_id=i.persona_id WHERE i.edizione_id=NEW.id AND i.stato IN ('in_attesa','iscritto')
   UNION SELECT cp.utente_id FROM public.assegnazioni_istruttori a JOIN public.collegamenti_persone cp ON cp.persona_id=a.persona_id WHERE a.edizione_id=NEW.id
