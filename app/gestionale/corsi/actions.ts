@@ -5,7 +5,7 @@ import {courseViewHref} from '@/lib/course-ui';
 import {courseDuplicate,findCourseDuplicate,removeCourseEdition} from '@/lib/course-errors';
 import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
-import {requireStaff} from '@/lib/security';
+import {requireStaff,requireAdmin} from '@/lib/security';
 import {asRomeISO,lessonInterval,COURSE_STATES,ENROLLMENT_STATES,UUID_RE,dateValue,detailHref,textValue,uuidValue} from '@/lib/course-tools';
 
 const fail='/gestionale/corsi/nuovo?msg=errore';
@@ -131,14 +131,15 @@ export async function addEnrollment(form:FormData){
  if(incarico.data?.length)return {field:'persona_id',error:'Un istruttore assegnato non può essere allievo nella stessa edizione.'};
  const instructor=Boolean(qualifica.data?.length);
  if(riserva){
-  if(instructor)return {error:'La combinazione con la deroga istruttori non è ancora abilitata.'};
+  const motivo=String(form.get('deroga_motivo')??'').trim();
+  if(instructor&&(form.get('deroga_istruttore')!=='on'||motivo.length<5||motivo.length>500))return {field:'deroga_motivo',error:'Conferma anche la deroga istruttore e indica la motivazione.'};
   const {data:membership,error:membershipError}=await supabase.from('adesioni').select('id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).in('stato',['attiva','da_perfezionare']).limit(1);
   if(membershipError)return {error:'Adesione non verificabile. Riprova.'};
   if(!membership?.length)return {field:'persona_id',error:'Serve un’adesione attiva o da perfezionare nella stagione.'};
   const {data:eligible,error:eligibleError}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).limit(1);
   if(eligibleError)return {error:'Tesseramento non verificabile. Riprova.'};
-  if(eligible?.length)return {error:'I requisiti associativi attuali risultano soddisfatti. Ricarica la scheda.'};
-  const {error}=await supabase.from('iscrizioni_corsi').insert({edizione_id:id,persona_id:person,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()});
+  // Anche con tessera valida possono mancare certificato, prerequisiti o altri requisiti.
+  const {error}=instructor?await supabase.rpc('iscrivi_con_riserva_istruttore',{p_edizione:id,p_persona:person,p_motivo:motivo}):await supabase.from('iscrizioni_corsi').insert({edizione_id:id,persona_id:person,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()});
   if(error)return {error:error.code==='23505'?'Iscrizione già presente.':error.code==='P3413'?'Adesione o corso non più validi.':'Riserva non registrata. Verifica requisiti e autorizzazioni.'};
   refresh(id);redirect(courseViewHref(id,'allievi','riserva_registrata'));
  }
@@ -170,7 +171,12 @@ export async function updateEnrollment(form:FormData){
  if(!edition||!row)return {error:'Iscrizione non disponibile.'};
  const expected=String(form.get('stato_atteso')??'');
  if(!ENROLLMENT_STATES.some(s=>s===expected)||row.stato!==expected)return {error:'Lo stato dell’iscrizione è cambiato. Ricarica la scheda prima di salvare.'};
- if(row.riserva_autorizzata_il&&stato!==row.stato&&!['ritirato','respinto'].includes(stato))return {error:'La riserva non è ancora abilitabile alla frequenza.'};
+ if(row.riserva_autorizzata_il&&stato!==row.stato&&!['ritirato','respinto'].includes(stato)){
+  if(row.stato==='in_attesa'&&stato==='iscritto'){
+   const {data:proof,error}=await supabase.from('gest_idoneita_riserva').select('esito').eq('id',iscrizione).maybeSingle();
+   if(error||proof?.esito?.stato!=='pronta')return {error:'I requisiti della riserva non sono ancora verificati.'};
+  }else if(!(row.stato==='iscritto'&&stato==='concluso'))return {error:'Transizione della riserva non consentita.'};
+ }
  if(['in_attesa','iscritto'].includes(stato)&&stato!==row.stato){
   if(!['programmato','attivo'].includes(edition.stato))return {error:'Lo stato attuale del corso o dell’iscrizione non consente questa modifica.'};
   const {data:member}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',row.persona_id).eq('stagione_id',edition.stagione_id).limit(1);
@@ -178,7 +184,7 @@ export async function updateEnrollment(form:FormData){
  }
  if(row.stato==='concluso'&&stato!=='concluso')return {error:'L’iscrizione conclusa non può essere riaperta.'};
  const {error}=await supabase.from('iscrizioni_corsi').update({stato}).eq('id',iscrizione).eq('edizione_id',id).eq('stato',expected).select('id').single();
- if(error)return {error:error.code==='P3520'?'La persona è assegnata come istruttore in questa edizione.':error.code==='P3521'?'Serve autorizzare la deroga istruttore prima di riattivare o approvare l’iscrizione.':error.code==='P3421'?'L’istruttore responsabile non può essere allievo.':error.code==='P3413'?'Requisiti associativi non soddisfatti.':'Stato non aggiornato: controlla vincoli e modifiche concorrenti.'};
+ if(error)return {error:error.code==='P3802'?'I requisiti della riserva o la verifica finale non sono soddisfatti.':error.code==='P3520'?'La persona è assegnata come istruttore in questa edizione.':error.code==='P3521'?'Serve autorizzare la deroga istruttore prima di riattivare o approvare l’iscrizione.':error.code==='P3421'?'L’istruttore responsabile non può essere allievo.':error.code==='P3413'?'Requisiti associativi non soddisfatti.':'Stato non aggiornato: controlla vincoli e modifiche concorrenti.'};
  refresh(id);redirect(detailHref(id,'iscritto'));
 }
 
@@ -265,4 +271,43 @@ export async function deleteEdition(form:FormData){
  if(error)redirect(detailHref(id,['23503','P3414'].includes(error.code)?'elimina_collegati':'elimina_errore'));
  refresh(id);revalidatePath('/gestionale/moduli/edizioni');revalidatePath('/gestionale/moduli/addebiti');
  redirect('/gestionale/corsi?msg=eliminato');
+}
+
+function refreshReservation(id:string){refresh(id);revalidatePath('/area-personale/corsi');revalidatePath('/istruttore');}
+export async function authorizeExistingReservation(form:FormData){
+ const {supabase}=await requireStaff();
+ let edizione_id='',iscrizione_id='';
+ try{edizione_id=uuidValue(form,'edizione_id');iscrizione_id=uuidValue(form,'iscrizione_id');}catch{return {error:'Iscrizione non valida.'};}
+ if(form.get('conferma')!=='on')return {error:'Conferma la riserva.'};
+ const {error}=await supabase.from('iscrizioni_corsi').update({riserva_autorizzata_il:new Date().toISOString()}).eq('id',iscrizione_id).eq('edizione_id',edizione_id).eq('stato','in_attesa').is('riserva_autorizzata_il',null).select('id').single();
+ if(error)return {error:'Richiesta non autorizzata o già modificata. Verifica adesione e incompatibilità.'};
+ refreshReservation(edizione_id);redirect(courseViewHref(edizione_id,'allievi','riserva_registrata'));
+}
+export async function saveCourseReservationRules(form:FormData){
+ const {supabase}=await requireAdmin();
+ let edizione_id='',ente_id='',eta_minima=0,certificato_richiesto=false,brevetti_ammessi:string[]=[],fonte='',expected='';
+ try{
+  edizione_id=uuidValue(form,'edizione_id');ente_id=uuidValue(form,'ente_id');const age=valueOf(form,'eta_minima',3);
+  if(!/^\d{1,3}$/.test(age)||Number(age)>100)throw Error();eta_minima=Number(age);
+  const medical=valueOf(form,'certificato_richiesto',3);if(!['si','no'].includes(medical))throw Error();certificato_richiesto=medical==='si';
+  brevetti_ammessi=[...new Set(valueOf(form,'brevetti_ammessi',3000).split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
+  if(brevetti_ammessi.length>20||brevetti_ammessi.some(x=>x.length>200))throw Error();
+  fonte=valueOf(form,'fonte',500);if(!fonte||form.get('conferma')!=='on')throw Error();
+  expected=valueOf(form,'verificata_attesa',64);if(expected&&!Number.isFinite(Date.parse(expected)))throw Error();
+ }catch{return {error:'Compila i requisiti e conferma che corrispondono alle regole applicabili.'};}
+ const row={edizione_id,ente_id,eta_minima,certificato_richiesto,brevetti_ammessi,fonte};
+ const {error}=expected?await supabase.from('regole_riserva_corso').update(row).eq('edizione_id',edizione_id).eq('verificata_il',expected).select('edizione_id').single():await supabase.from('regole_riserva_corso').insert(row);
+ if(error)return {error:'Regole non salvate. Verifica ente, permessi e modifiche concorrenti.'};
+ refreshReservation(edizione_id);redirect(courseViewHref(edizione_id,'configurazione','regole_riserva_salvate'));
+}
+export async function saveCourseReservationReview(form:FormData){
+ const {supabase}=await requireStaff();let edizione_id='',iscrizione_id='',expected='';
+ try{edizione_id=uuidValue(form,'edizione_id');iscrizione_id=uuidValue(form,'iscrizione_id');expected=valueOf(form,'verificata_attesa',64);if(expected&&!Number.isFinite(Date.parse(expected)))throw Error();}
+ catch{return {error:'Verifica non valida.'};}
+ const {data:i,error:readError}=await supabase.from('iscrizioni_corsi').select('id').eq('id',iscrizione_id).eq('edizione_id',edizione_id).not('riserva_autorizzata_il','is',null).in('stato',['in_attesa','iscritto']).maybeSingle();
+ if(readError||!i)return {error:'Riserva non disponibile.'};
+ const row={iscrizione_id,tutore_verificato:form.get('tutore_verificato')==='on',requisiti_specifici_verificati:form.get('requisiti_specifici_verificati')==='on'};
+ const {error}=expected?await supabase.from('verifiche_riserva_corso').update(row).eq('iscrizione_id',iscrizione_id).eq('verificata_il',expected).select('iscrizione_id').single():await supabase.from('verifiche_riserva_corso').insert(row);
+ if(error)return {error:'Verifica non salvata. Riapri la scheda e controlla i requisiti.'};
+ refreshReservation(edizione_id);redirect(courseViewHref(edizione_id,'allievi','verifica_riserva_salvata'));
 }
