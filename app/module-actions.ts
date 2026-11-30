@@ -177,8 +177,9 @@ export async function saveModuleRecord(form:FormData) {
   if(error||!existing||existing.iscrizione_id!==changes.iscrizione_id)return {error:"La quota non può essere riassegnata a un'altra iscrizione."};
  }
  if(key==='addebiti'&&!id){
-  const {data:eligible,error}=await supabase.from('iscrizioni_corsi').select('id,edizione:edizioni_corsi!inner(stato,stagione:stagioni!inner(attiva))').eq('id',String(changes.iscrizione_id)).eq('stato','iscritto').eq('edizione.stato','attivo').eq('edizione.stagione.attiva',true).maybeSingle();
-  if(error||!eligible)return {error:"Seleziona un allievo iscritto a un corso attivo della stagione attiva."};
+  const {data:eligible,error}=await supabase.from('iscrizioni_corsi').select('id,stato,riserva_autorizzata_il,edizione:edizioni_corsi!inner(stato,stagione:stagioni!inner(attiva))').eq('id',String(changes.iscrizione_id)).in('edizione.stato',['programmato','attivo']).eq('edizione.stagione.attiva',true).maybeSingle();
+  const edition=eligible?.edizione as unknown as {stato:string}|undefined;
+  if(error||!eligible||!(eligible.stato==='iscritto'&&edition?.stato==='attivo'||eligible.stato==='in_attesa'&&eligible.riserva_autorizzata_il&&['programmato','attivo'].includes(edition?.stato??'')))return {error:"Seleziona un’iscrizione confermata o una riserva autorizzata nella stagione attiva."};
  }
  if(key==='comunicazioni'&&!id) changes.autore_id=user.id;
  if(key==='corsie'&&id){
