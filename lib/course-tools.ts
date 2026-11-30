@@ -56,3 +56,14 @@ export function lessonInterval(form:FormData){
  if(fine<=inizio)throw new Error('Intervallo non valido');
  return {inizio,fine};
 }
+
+export type AttendanceSnapshot={id:string|null;presente:boolean|null;nota_didattica:string|null};
+export function attendanceSnapshot(row?:{id:string;presente:boolean|null;nota_didattica?:string|null}):AttendanceSnapshot{
+ return {id:row?.id??null,presente:row?.presente??null,nota_didattica:row?.nota_didattica??null};
+}
+export function parseAttendanceSnapshot(raw:FormDataEntryValue|null):AttendanceSnapshot|null{
+ if(typeof raw!=='string'||raw.length>15000)return null;
+ try{const x=JSON.parse(raw);if(!x||typeof x!=='object'||!(x.id===null||(typeof x.id==='string'&&UUID_RE.test(x.id)))||!(x.presente===null||typeof x.presente==='boolean')||!(x.nota_didattica===null||typeof x.nota_didattica==='string'))return null;
+ if(x.id===null&&(x.presente!==null||x.nota_didattica!==null))return null;
+ return {id:x.id,presente:x.presente,nota_didattica:x.nota_didattica};}catch{return null;}
+}

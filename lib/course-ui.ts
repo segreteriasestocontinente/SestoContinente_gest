@@ -24,6 +24,25 @@ export function enrollmentEligibility(input:{isDirector:boolean;alreadyEnrolled:
 export function canReserveCourseStudent(input:{isDirector?:boolean;assignedToEdition?:boolean;isInstructor?:boolean;alreadyEnrolled?:boolean;eligible:boolean;membership?:string|null;unavailable?:boolean},allowInstructor=false,otherRequirements=false){
  return !input.unavailable&&(!input.eligible||otherRequirements)&&canListCourseStudent(input,allowInstructor)&&['attiva','da_perfezionare'].includes(input.membership??'');
 }
+/** Availability of a personal request, not the stricter staff confirmation. */
+export function personalEnrollmentAvailability(input:{unavailable:boolean;isDirector:boolean;isInstructor:boolean;hasEligibleMembership:boolean;existingState?:string}):{allowed:boolean;message:string;destination?:'iscrizioni'|'tessere'}{
+ if(input.unavailable)return {allowed:false,message:'Requisiti non verificabili. Riprova.'};
+ if(input.existingState!==undefined){
+  const messages:Record<string,string>={in_attesa:'Richiesta già inviata: in attesa di approvazione.',iscritto:'Iscrizione già confermata.',concluso:'Iscrizione conclusa.',ritirato:'Iscrizione ritirata. Per riprenderla, contatta la segreteria.',respinto:'Richiesta respinta. Per una nuova valutazione, contatta la segreteria.'};
+  return {allowed:false,message:Object.hasOwn(messages,input.existingState)?messages[input.existingState]:'Iscrizione già registrata.',destination:'iscrizioni'};
+ }
+ if(input.isDirector)return {allowed:false,message:'Il direttore non può essere allievo dello stesso corso.'};
+ if(input.isInstructor)return {allowed:false,message:'Per partecipare come allievo, chiedi alla segreteria una deroga motivata.'};
+ if(!input.hasEligibleMembership)return {allowed:false,message:'Non risulta un’adesione utilizzabile per la stagione del corso. Contatta la segreteria per regolarizzarla.',destination:'tessere'};
+ return {allowed:true,message:''};
+}
+
+/** Closing an edition blocks rescheduling, but must not block cleanup of its unrecorded lessons. */
+export function lessonManagementAvailability(input:{failed:boolean;attendances:number|null;cancelled:boolean;editionState?:string|null}){
+ const safe=!input.failed&&input.attendances===0&&!input.cancelled;
+ const operational=input.editionState==='programmato'||input.editionState==='attivo';
+ return {canEdit:safe&&operational,canCancel:safe&&(operational||input.editionState==='annullato')};
+}
 export function emergencyPair(name:string,phone:string){return (!name&&!phone)||(name.trim().length>=2&&phone.trim().length>=5);}
 
 export async function readCourseChunks<T>(ids:string[],read:(ids:string[],from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown}>){
