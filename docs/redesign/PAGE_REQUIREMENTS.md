@@ -41,6 +41,7 @@ Inventario ricavato dall'albero Git ricorsivo non troncato: 229 blob, 48 page, 7
 | `app/gestionale/incassi/[id]/page.tsx` | `/gestionale/incassi/[id]` | staff (alcune admin-only) | Da analizzare nel dettaglio |
 | `app/gestionale/incassi/page.tsx` | `/gestionale/incassi` | staff (alcune admin-only) | Da analizzare nel dettaglio |
 | `app/gestionale/layout.tsx` | `/gestionale` | staff (alcune admin-only) | Da analizzare nel dettaglio |
+| `app/gestionale/moduli/tesseramenti/page.tsx` | `/gestionale/moduli/tesseramenti` | staff; impostazioni enti solo amministratore | Implementata, collaudo funzionale e visuale aperto |
 | `app/gestionale/moduli/[modulo]/page.tsx` | `/gestionale/moduli/[modulo]` | staff (alcune admin-only) | Da analizzare nel dettaglio |
 | `app/gestionale/moduli/iscrizioni/page.tsx` | `/gestionale/moduli/iscrizioni` | staff (alcune admin-only) | Da analizzare nel dettaglio |
 | `app/gestionale/page.tsx` | `/gestionale` | staff (alcune admin-only) | Da analizzare nel dettaglio |

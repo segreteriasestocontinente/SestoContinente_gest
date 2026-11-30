@@ -45,11 +45,12 @@ async function seed(){
   await db.query("insert into relazioni_tutori(minore_id,tutore_id,parentela) values($1,$2,'Genitore di prova')",[represented,accounts.guardian.person]);
   accounts.guardian.represented=represented;
   const season=await value("update stagioni set dal=current_date-30,al=current_date+100 where attiva returning id");
+  if(env.QA_TESS_COMPARISON==='true')await db.query("insert into enti_tesseramento_p321(nome,ambito_numero,numero_obbligatorio,numero_case_sensitive,regola_scadenza,attivo,predefinito) values('Ente di prova','globale',true,true,'manuale',true,true)");
   const quotas=[];
   for(const key of ['member','memberB','instructor','board','unassigned']){
    const person=accounts[key].person;
    const adhesion=await value("insert into adesioni(persona_id,stagione_id,stato) values($1,$2,'attiva') returning id",[person,season]);
-   await db.query("insert into tesseramenti(adesione_id,ente,stato,scade_il) values($1,'Ente di prova','attiva',current_date+90)",[adhesion]);
+   await db.query("insert into tesseramenti(adesione_id,ente,stato,scade_il,numero_tessera,emessa_il) values($1::uuid,'Ente di prova','attiva',current_date+90,$1::uuid::text,(now() AT TIME ZONE 'Europe/Rome')::date)",[adhesion]);
    quotas.push([person,await value('insert into quote_associative(persona_id,stagione_id,importo_dovuto) values($1,$2,10) returning id',[person,season])]);
   }
   await db.query('begin');

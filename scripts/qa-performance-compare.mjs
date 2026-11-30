@@ -91,6 +91,10 @@ try{
     const heading=page.getByRole('heading',{level:1}).first();
     await expect(heading).toBeVisible();
     if(route.rows)await expect(page.locator('table').first().locator('tbody tr')).toHaveCount(route.rows);
+    if(env.QA_TESS_COMPARISON==='true'&&route.path==='/gestionale/moduli/tesseramenti'){
+     if(version==='candidate')await expect(page.getByRole('table',{name:'Registro tesseramenti'})).toBeVisible();
+     else await expect(page.getByRole('table').first()).toBeVisible();
+    }
     const readyMs=performance.now()-t;
     const contentReadyMs=await page.evaluate(()=>Promise.race([window.__qaContentReady,new Promise((_,reject)=>setTimeout(()=>reject(Error('Visible route content not observed')),10000))]));
     await page.waitForLoadState('load');

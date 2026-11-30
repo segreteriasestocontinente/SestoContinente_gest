@@ -203,3 +203,9 @@ jobs:
       - name: Arresta il database locale
         if: always()
         run: supabase stop --no-backup || true
+
+  benchmark-off:
+    name: 3.2.1 benchmark OFF/OFF after functional gate
+    needs: member-qa
+    if: (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti'
+    uses: ./.github/workflows/rc-benchmark-off.yml
