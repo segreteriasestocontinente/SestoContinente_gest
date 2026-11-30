@@ -24,3 +24,23 @@
 .tess-register .sc-button{min-height:44px;white-space:normal}.tess-register .tess-editor-row td{padding:8px!important;white-space:normal}
 @media(max-width:1024px){.tess-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.tess-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.tess-metric{min-height:78px;padding:10px}.tess-controls label,.tess-controls .actions{width:100%}.tess-batch,.tess-date-fields{grid-template-columns:1fr}.tess-editor{padding:12px}.tess-editor-row td[data-label]::before{display:none!important}.tess-row-actions{width:100%}.tess-card-actions{width:100%}.tess-card-actions .sc-button{flex:1}.tess-actions .sc-button{width:100%}}
+
+/* Tablet: the five-column table squeezed the action and status words into
+   unreadable fragments on iPad portrait. Keep the semantic table roles,
+   but use compact two-column cards with a full-width action area. */
+.tess-register .tess-row-actions .sc-button,.tess-register .sc-status{word-break:normal;overflow-wrap:break-word}
+@media (min-width:601px) and (max-width:1024px){
+ .sc-marine-private .tess-register .sc-mobile-cards{border:0;background:transparent;overflow:visible}
+ .sc-marine-private .tess-register .sc-mobile-cards table,.sc-marine-private .tess-register .sc-mobile-cards tbody{display:block;width:100%;min-width:0}
+ .sc-marine-private .tess-register .sc-mobile-cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .sc-marine-private .tess-register .sc-mobile-cards tbody tr{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:0;border:1px solid var(--tess-border);border-radius:14px;margin-bottom:12px;background:white;overflow:visible}
+ .sc-marine-private .tess-register .sc-mobile-cards tbody td{display:block;min-width:0;grid-column:span 12;text-align:left!important;padding:10px 12px;white-space:normal}
+ .sc-marine-private .tess-register .sc-mobile-cards td[data-label]::before{display:block;content:attr(data-label);font-size:13px;font-weight:650;color:#526878;margin-bottom:5px}
+ .sc-marine-private .tess-register .sc-mobile-cards td[data-label="Seleziona"]{grid-column:span 3}
+ .sc-marine-private .tess-register .sc-mobile-cards td[data-label="Socio"]{grid-column:span 9}
+ .sc-marine-private .tess-register .sc-mobile-cards td[data-label="Adesione"],.sc-marine-private .tess-register .sc-mobile-cards td[data-label="Tessere e scadenze"]{grid-column:span 6}
+ .sc-marine-private .tess-register .sc-mobile-cards td[data-label="Azioni"]{grid-column:1/-1;border-bottom:0}
+ .sc-marine-private .tess-register .tess-row-actions{flex-direction:row;flex-wrap:wrap;align-items:center}
+ .sc-marine-private .tess-register .tess-row-actions .sc-button{min-width:104px}
+ .sc-marine-private .tess-register .tess-editor-row td::before{display:none}
+}

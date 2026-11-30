@@ -403,6 +403,22 @@ try{
    await vp.goto(origin+route);await vp.getByRole('heading',{name:heading,exact:true}).waitFor();
    const dimensions=await vp.evaluate(()=>({body:document.documentElement.scrollWidth,viewport:innerWidth}));
    check(dimensions.body<=dimensions.viewport+2,name+' '+account.role+' '+suffix+' senza overflow');
+   if(suffix==='tesseramenti'){
+    const row=vp.locator('[data-testid^="tess-row-"]').first();
+    await row.waitFor();
+    const words=await row.locator('.tess-row-actions button,.sc-status').evaluateAll(nodes=>nodes.flatMap(node=>{
+     const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);const broken=[];
+     while(walker.nextNode()){
+      const text=walker.currentNode;
+      for(const m of (text.textContent??'').matchAll(/\S+/g)){
+       const range=document.createRange();range.setStart(text,m.index);range.setEnd(text,m.index+m[0].length);
+       if(new Set(Array.from(range.getClientRects()).map(rect=>Math.round(rect.top))).size>1)broken.push(m[0]);
+      }
+     }
+     return broken;
+    }));
+    check(words.length===0,name+' '+account.role+' TESS pulsanti e stati senza parole spezzate: '+words.join(','));
+   }
    await vp.screenshot({path:output+'/'+name+'-'+account.role+'-'+suffix+'.png',fullPage:true});
   }
   await ctx.close();

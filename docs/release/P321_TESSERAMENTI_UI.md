@@ -5,3 +5,6 @@ Nessun workflow nuovo: esteso E2E esistente per flussi reali e screenshot deskto
 
 ## Follow-up e3c2290
 Static gate blocked on the two required page inventories only; both updated as implemented/not yet verified. Reuse existing OFF/OFF benchmark as a dependent job after integrated functional gate, comparing against b28a1b1 (pre-UI, same security/schema) on the same local dataset and latency. Original release benchmark baseline unchanged. No production changes. Screenshots remain pending.
+
+## Riscontro visuale 57683d2
+E2E: 147 verifiche, zero eccezioni JS, tutti e sei gli screenshot disponibili. Il controllo manuale iPad ha mostrato «Regi/stra», «Stori/co» e stati spezzati. Correzione CSS circoscritta al registro: schede a due colonne su tablet e azioni a larghezza piena; nuovo controllo sulle parole spezzate nei pulsanti/stati. Il gate funzionale precedente è verde, ma la chiusura richiede evidenze del nuovo SHA e benchmark OFF/OFF.
