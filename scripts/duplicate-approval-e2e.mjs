@@ -39,9 +39,8 @@ try{
    await p.goto(origin+'/gestionale/richieste/'+request);
    const button=p.getByRole('button',{name:'Collega anagrafica e approva',exact:true});await button.waitFor();
    check(await button.isDisabled(),name+' initial confirmation required');
-   await p.locator('input[name=verifiche_confermate]').check();check(await button.isDisabled(),name+' explicit linkage required');
-   await p.locator('input[name=collegamento_confermato]').check();check(await button.isDisabled(),name+' reason required');
-   await p.locator('textarea[name=motivo_interno]').fill('Identita verificata in collaudo.');
+   check(await p.locator('input[name=verifiche_confermate]').count()===0,name+' no second confirmation');
+   await p.locator('input[name=collegamento_confermato]').check();
    check(await button.isEnabled(),name+' enabled after confirmations');
    await p.screenshot({path:out+'/'+name+'-before.png',fullPage:true});
    phase='submit-approval';
