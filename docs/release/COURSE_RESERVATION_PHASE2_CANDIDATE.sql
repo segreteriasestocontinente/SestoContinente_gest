@@ -356,7 +356,7 @@ BEGIN
   WHERE i.riserva_autorizzata_il IS NOT NULL AND i.stato='in_attesa' AND e.stato IN ('programmato','attivo')
   AND cardinality(sesto_riserva_privata.blocchi(i.id,NULL,false))>0
  ), destinatari AS (
-  SELECT p.id,p.inizio,c.utente_id FROM pendenti p JOIN public.collegamenti_persone c ON c.persona_id=p.persona_id
+  SELECT p.id,p.inizio,c.utente_id FROM pendenti p JOIN public.collegamenti_persone c ON c.persona_id=p.persona_id WHERE p.inizio-oggi<=7 AND c.relazione IN ('titolare','tutore')
   UNION SELECT p.id,p.inizio,r.utente_id FROM pendenti p CROSS JOIN public.ruoli_utente r WHERE r.ruolo IN ('amministratore','segreteria')
  )
  INSERT INTO public.notifiche(utente_id,tipo,riferimento,titolo,messaggio)
