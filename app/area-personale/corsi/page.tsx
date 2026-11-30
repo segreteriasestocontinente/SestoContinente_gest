@@ -5,6 +5,7 @@ import EditForm from '@/components/EditForm';
 import {pageNumber,singleSearchParams} from '@/lib/module-ui';
 import {statusTone} from '@/lib/secretariat';
 import {readCourseChunks} from '@/lib/course-ui';
+import {reservationState} from '@/lib/course-reservation-ui';
 import Link from 'next/link';
 import {requireUser} from '@/lib/security';
 import {formatValue} from '@/lib/format';
@@ -20,6 +21,10 @@ export default async function MyCourses({searchParams}:{searchParams:Promise<{ms
  ]);
  const ids=links?.map(l=>l.persona_id)??[];
  const {data:enrollments,error:enrollmentError}=await readCourseChunks(ids,(group,da,a)=>supabase.from('iscrizioni_corsi').select('id,persona_id,edizione_id,stato,riserva_autorizzata_il').in('persona_id',group).order('id').range(da,a));
+ const reserveIds=(enrollments??[]).filter(i=>i.riserva_autorizzata_il).map(i=>i.id);
+ const reservationResult=reserveIds.length?await readCourseChunks(reserveIds,(group,da,a)=>supabase.from('gest_idoneita_riserva').select('id,esito').in('id',group).order('id').range(da,a)):{data:[],error:null};
+ const reservations=new Map((reservationResult.data??[]).map(r=>[r.id,reservationState(r.esito)]));
+ const reservationInfo=(i:{id:string;riserva_autorizzata_il:unknown})=>i.riserva_autorizzata_il?reservations.get(i.id)??reservationState(null):null;
  const myEnrollments=enrollments?.filter(i=>['iscritto','concluso'].includes(i.stato));
  const myCourseIds=[...new Set((myEnrollments??[]).map(x=>x.edizione_id))];
  const {data:didacticFiles,error:filesError}=await readCourseChunks(myCourseIds,(group,da,a)=>supabase.from('documenti').select('id,nome,edizione_id').in('edizione_id',group).eq('ambito','didattica').eq('visibilita','soci').order('id').range(da,a));
@@ -32,7 +37,7 @@ export default async function MyCourses({searchParams}:{searchParams:Promise<{ms
  const qualified=new Set((qualifica.data??[]).map(q=>q.persona_id));
  const fullName=(id:string)=>{const p=people?.find(x=>x.id===id);return `${p?.cognome??''} ${p?.nome??''}`;};
  const eligibleFor=(season:string,edition:string)=>linkError||editionError||peopleError||enrollmentError||eligibilityError||qualifica.error?[]:people?.filter(p=>!qualified.has(p.id)&&p.id!==editions?.find(e=>e.id===edition)?.direttore_id&&eligible?.some(x=>x.persona_id===p.id&&x.stagione_id===season)&&!enrollments?.some(i=>i.persona_id===p.id&&i.edizione_id===edition))??[];
- const upcoming=(lessons??[]).filter(l=>Date.parse(l.fine)>=Date.now()).sort((a,b)=>a.inizio.localeCompare(b.inizio));
+ const upcoming=(lessons??[]).filter(l=>Date.parse(l.fine)>=Date.now()&&myEnrollments?.some(i=>i.edizione_id===l.edizione_id&&(!i.riserva_autorizzata_il||reservationInfo(i)?.state==='idonea'))).sort((a,b)=>a.inizio.localeCompare(b.inizio));
  const presence=tab==='presenze'?await readCourseChunks(ids,(group,da,a)=>supabase.from('presenze').select('id,lezione_id,persona_id,presente').in('persona_id',group).order('id').range(da,a)):{data:[],error:null};
  const visiblePresence=(presence.data??[]).filter(p=>(lessons??[]).some(l=>l.id===p.lezione_id&&myEnrollments?.some(e=>e.persona_id===p.persona_id&&e.edizione_id===l.edizione_id)));
  const catalog=(editions??[]).filter(e=>['programmato','attivo'].includes(e.stato));
@@ -41,7 +46,7 @@ export default async function MyCourses({searchParams}:{searchParams:Promise<{ms
  {msg==='direttore'&&<p role="alert">L’istruttore responsabile non può essere allievo dello stesso corso.</p>}{msg==='duplicata'&&<p role="alert">Risulti già iscritto a questa edizione.</p>}{msg==='inviata'&&<div className="notice success">Richiesta d'iscrizione registrata.</div>}{msg==='errore'&&<div className="notice warning">Iscrizione non inviata: verifica adesione della stagione e che il corso non sia già richiesto.</div>}
  {(linkError||editionError||peopleError||enrollmentError||eligibilityError||qualifica.error||lessonError)&&<p className="notice error" role="alert">Alcuni dati dei corsi non sono disponibili. Riprova: le iscrizioni non verificabili sono temporaneamente disabilitate.</p>}
  {tab==='iscrizioni'&&<section className="sc-card"><h2>Iscrizioni attuali e storiche</h2><DataTable label="Le mie iscrizioni" mobileCards><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Persona</th><th role="columnheader" scope="col">Corso</th><th role="columnheader" scope="col">Stato</th></tr></thead><tbody role="rowgroup">
- {enrollments?.sort((a,b)=>fullName(a.persona_id).localeCompare(fullName(b.persona_id),'it')).slice((page-1)*size,page*size).map(i=><tr key={i.id} role="row"><td role="cell" data-label="Persona">{fullName(i.persona_id)}</td><td role="cell" data-label="Corso">{editions?.find(e=>e.id===i.edizione_id)?.nome??'Corso non disponibile'}</td><td role="cell" data-label="Stato"><StatusBadge tone={statusTone(i.stato)}>{i.stato==='in_attesa'?(i.riserva_autorizzata_il?'Con riserva – frequenza non abilitata':'In attesa di approvazione'):i.stato.replaceAll('_',' ')}</StatusBadge></td></tr>)}
+ {enrollments?.sort((a,b)=>fullName(a.persona_id).localeCompare(fullName(b.persona_id),'it')).slice((page-1)*size,page*size).map(i=>{const reserve=reservationInfo(i);return <tr key={i.id} role="row"><td role="cell" data-label="Persona">{fullName(i.persona_id)}</td><td role="cell" data-label="Corso">{editions?.find(e=>e.id===i.edizione_id)?.nome??'Corso non disponibile'}</td><td role="cell" data-label="Stato"><StatusBadge tone={reserve&&reserve.state!=='storica'?reserve.tone:statusTone(i.stato)}>{reserve&&reserve.state!=='storica'?reserve.label:i.stato==='in_attesa'?'In attesa di approvazione':i.stato.replaceAll('_',' ')}</StatusBadge>{reserve?.blocks.length?<ul className="tiny muted">{reserve.blocks.map((r,j)=><li key={j}>{r}</li>)}</ul>:null}</td></tr>;})}
  {!enrollmentError&&!linkError&&!enrollments?.length&&<tr><td colSpan={3}>Non risultano iscrizioni.</td></tr>}
  </tbody></DataTable><Pagination page={page} size={size} count={enrollmentError?null:enrollments?.length??0} href={href} label="iscrizioni"/></section>}
  {tab==='catalogo'&&<section className="sc-card"><h2>Richiedi iscrizione a un corso</h2>{qualified.size>0&&<Alert tone="warning">I profili con qualifica di istruttore richiedono una deroga motivata dalla segreteria per partecipare come allievi.</Alert>}<div className="sc-personal-grid">
