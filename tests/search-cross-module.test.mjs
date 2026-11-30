@@ -30,7 +30,7 @@ test('Medical register applies shared matching and retains date constraints',()=
 test('Global search includes equipment serial number without changing role restrictions',()=>{
  const src=read('app/global-search-actions.ts');
  assert.match(src,/select\('id,codice,categoria,marca,modello,matricola'\)/);
- assert.match(src,/searchOr\(\['codice','categoria','marca','modello','matricola'\],word\)/);
+ assert.match(src,/scan\('Attrezzature',\(da,a\)=>equipment\.range\(da,a\),\['codice','categoria','marca','modello','matricola'\]/);
  assert.match(src,/row\.matricola/);
  assert.match(src,/if\(staff\)\{/);
  assert.doesNotMatch(src,/service_role|createAdminClient/);

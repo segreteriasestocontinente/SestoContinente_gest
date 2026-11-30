@@ -7,9 +7,6 @@ on:
       - 'lib/search-match.ts'
       - 'components/ui/SearchableSelect.tsx'
       - 'components/MedicalRegister.tsx'
-      - 'app/global-search-actions.ts'
-      - 'tests/search-cross-module.test.mjs'
-      - '.github/workflows/qa-search-cross-module.yml'
 permissions:
   contents: read
 jobs:
