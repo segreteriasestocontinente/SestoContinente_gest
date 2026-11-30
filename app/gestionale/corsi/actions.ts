@@ -111,12 +111,14 @@ export async function replaceResponsible(form:FormData){
 
 export async function addEnrollment(form:FormData){
  const {supabase}=await requireStaff();let id='',person='',stato='';
- try{id=uuidValue(form,'edizione_id');person=uuidValue(form,'persona_id');stato=valueOf(form,'stato',20);if(stato!=='iscritto')throw Error();}
+ try{id=uuidValue(form,'edizione_id');person=uuidValue(form,'persona_id');stato=valueOf(form,'stato',20);if(stato!=='iscritto'&&stato!=='in_attesa')throw Error();}
  catch{return {error:'Seleziona un allievo valido.'};}
  const {data:edition}=await supabase.from('edizioni_corsi').select('stagione_id,stato,direttore_id').eq('id',id).maybeSingle();
  if(!edition||!['programmato','attivo'].includes(edition.stato))return {error:'Il corso non è operativo.'};
  if(edition.direttore_id===person)return {field:'persona_id',error:'L’istruttore responsabile non può essere allievo di questa edizione.'};
- // Solo soci con adesione e tessera valide possono essere iscritti.
+ const riserva=stato==='in_attesa';
+ if(riserva!==(form.get('riserva_tesseramento')==='on'))return {error:'Conferma esplicitamente l’iscrizione con riserva.'};
+ // L'iscrizione ordinaria conserva tutti i vincoli preesistenti.
  if(stato==='iscritto'){
   const {data:member}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).limit(1);
   if(!member?.length)return {field:'persona_id',error:'Servono adesione attiva e tessera valida nella stessa stagione.'};
@@ -128,6 +130,18 @@ export async function addEnrollment(form:FormData){
  if(qualifica.error||incarico.error)return {error:'Impossibile verificare qualifiche e incarichi. Ricarica la scheda.'};
  if(incarico.data?.length)return {field:'persona_id',error:'Un istruttore assegnato non può essere allievo nella stessa edizione.'};
  const instructor=Boolean(qualifica.data?.length);
+ if(riserva){
+  if(instructor)return {error:'La combinazione con la deroga istruttori non è ancora abilitata.'};
+  const {data:membership,error:membershipError}=await supabase.from('adesioni').select('id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).in('stato',['attiva','da_perfezionare']).limit(1);
+  if(membershipError)return {error:'Adesione non verificabile. Riprova.'};
+  if(!membership?.length)return {field:'persona_id',error:'Serve un’adesione attiva o da perfezionare nella stagione.'};
+  const {data:eligible,error:eligibleError}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).limit(1);
+  if(eligibleError)return {error:'Tesseramento non verificabile. Riprova.'};
+  if(eligible?.length)return {error:'I requisiti associativi attuali risultano soddisfatti. Ricarica la scheda.'};
+  const {error}=await supabase.from('iscrizioni_corsi').insert({edizione_id:id,persona_id:person,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()});
+  if(error)return {error:error.code==='23505'?'Iscrizione già presente.':error.code==='P3413'?'Adesione o corso non più validi.':'Riserva non registrata. Verifica requisiti e autorizzazioni.'};
+  refresh(id);redirect(courseViewHref(id,'allievi','riserva_registrata'));
+ }
  const motivo=String(form.get('deroga_motivo')??'').trim();
  if(instructor&&(form.get('deroga_istruttore')!=='on'||motivo.length<5||motivo.length>500))return {field:'deroga_motivo',error:'Per iscrivere un istruttore autorizza esplicitamente la deroga e indica la motivazione (5–500 caratteri).'};
  const {error}=instructor?await supabase.rpc('iscrivi_con_deroga',{p_edizione:id,p_persona:person,p_motivo:motivo,p_nome:'',p_telefono:''}):await supabase.rpc('iscrivi_con_contatto',{p_edizione:id,p_persona:person,p_nome:'',p_telefono:'',p_richiesta:false});
