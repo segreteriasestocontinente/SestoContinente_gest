@@ -303,7 +303,8 @@ DECLARE v_id uuid:=gen_random_uuid();
 BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
  IF p_motivo IS NULL OR length(btrim(p_motivo)) NOT BETWEEN 5 AND 500 OR NOT EXISTS(SELECT 1 FROM public.qualifiche_istruttori WHERE persona_id=p_persona) THEN RAISE EXCEPTION 'Deroga istruttore non valida' USING ERRCODE='P3521'; END IF;
- PERFORM public.blocco_tess_p321();
+ -- Stesso lock transazionale del registro P321, senza concedere EXECUTE al suo helper privato.
+ PERFORM pg_catalog.pg_advisory_xact_lock(321,3701);
  INSERT INTO public.deroghe_iscrizioni_corsi(iscrizione_id,motivo) VALUES(v_id,btrim(p_motivo));
  INSERT INTO public.iscrizioni_corsi(id,edizione_id,persona_id,stato,riserva_autorizzata_il)
  VALUES(v_id,p_edizione,p_persona,'in_attesa',clock_timestamp());
@@ -366,7 +367,8 @@ DECLARE v_id uuid:=coalesce(p_iscrizione,gen_random_uuid()); v_state text; v_ist
 BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
  IF p_requisiti_specifici IS DISTINCT FROM true OR p_tutore IS NULL THEN RAISE EXCEPTION 'Verificare espressamente i requisiti specifici' USING ERRCODE='P3852'; END IF;
- PERFORM public.blocco_tess_p321();
+ -- Stesso lock transazionale del registro P321, senza concedere EXECUTE al suo helper privato.
+ PERFORM pg_catalog.pg_advisory_xact_lock(321,3701);
  SELECT EXISTS(SELECT 1 FROM public.qualifiche_istruttori WHERE persona_id=p_persona) INTO v_istruttore;
  IF p_iscrizione IS NOT NULL THEN
   IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi WHERE id=v_id AND edizione_id=p_edizione AND persona_id=p_persona AND stato='in_attesa' AND riserva_autorizzata_il IS NULL FOR UPDATE) THEN RAISE EXCEPTION 'Richiesta non più disponibile' USING ERRCODE='P3852'; END IF;
