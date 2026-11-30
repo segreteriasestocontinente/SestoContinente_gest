@@ -28,3 +28,5 @@ Il file CONT003B_CONT006_CANDIDATE.sql implementa solo il nucleo: transizione DB
 Ciclo 5: smoke del primo candidato verde (46415325981). La notifica complessiva usa ora un identificativo distinto per transizione reale; ripetere lo stesso stato non genera effetti e una riapertura non ripristina le lezioni annullate. Questa scelta è da validare funzionalmente prima del rilascio; non introduce una nuova regola di riapertura.
 
 Ciclo 6: preservare le consegne effettive, senza simulare la restituzione. Il nuovo trigger blocca solo INSERT aperti per edizioni annullate; i filtri storici conservano le edizioni annullate. Lock preventivo su iscrizioni attive prima della validazione per impedire letture obsolete. Tutto in candidato di laboratorio, prove pendenti.
+
+Ciclo 7: RPC funzionali anteprima_annullamento_corso/annulla_corso_guidato, con confronto digest dentro la transazione. Conferma esplicita con solo checkbox. Il digest riguarda le informazioni operative visualizzate e i record di riferimento; non è una firma di sicurezza né un blocco di pagamenti o rettifiche storiche. Test SQL e browser ancora da completare.

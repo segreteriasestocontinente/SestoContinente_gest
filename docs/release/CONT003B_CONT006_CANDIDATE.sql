@@ -137,6 +137,57 @@ CREATE TRIGGER cont003_notify_edition AFTER UPDATE OF stato ON public.edizioni_c
 FOR EACH ROW EXECUTE FUNCTION sesto_continuity_private.cont003_notify_edition();
 REVOKE ALL ON FUNCTION sesto_continuity_private.cont003_notify_edition() FROM PUBLIC,anon,authenticated;
 
+-- Guided functional RPCs, not performance snapshots. Use existing staff RLS.
+CREATE FUNCTION public.anteprima_annullamento_corso(p_edizione uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_state text; v_snapshot jsonb; v_result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
+ SELECT stato INTO v_state FROM public.edizioni_corsi WHERE id=p_edizione;
+ IF NOT FOUND OR v_state='annullato' THEN RAISE EXCEPTION 'Edizione non disponibile' USING ERRCODE='P3804'; END IF;
+ WITH affected AS (
+  SELECT id,inizio,fine FROM public.lezioni WHERE edizione_id=p_edizione AND annullata_il IS NULL AND fine>statement_timestamp()
+ ), bookings AS (
+  SELECT b.id,b.corsia_id,b.inizio,b.fine FROM public.prenotazioni_corsie b JOIN affected l ON l.id=b.lezione_id WHERE b.stato='confermata'
+ ), conflicts AS (
+  SELECT DISTINCT p.lezione_id FROM public.presenze p JOIN affected l ON l.id=p.lezione_id
+ ), enrollments AS (
+  SELECT id,stato FROM public.iscrizioni_corsi WHERE edizione_id=p_edizione
+ ), charges AS (
+  SELECT a.id,a.importo_dovuto FROM public.addebiti_corsi a JOIN enrollments i ON i.id=a.iscrizione_id
+ ), loans AS (
+  SELECT id FROM public.assegnazioni_attrezzature WHERE edizione_id=p_edizione AND restituita_il IS NULL
+ )
+ SELECT jsonb_build_object('stato',v_state,'lezioni',(SELECT count(*) FROM affected),'corsie',(SELECT count(*) FROM bookings),
+  'conflitti',(SELECT count(*) FROM conflicts),'iscrizioni',(SELECT count(*) FROM enrollments),
+  'addebiti',(SELECT count(*) FROM charges),'prestiti',(SELECT count(*) FROM loans)),
+  jsonb_build_object('lezioni',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM affected a),
+  'corsie',(SELECT jsonb_agg(to_jsonb(b) ORDER BY b.id) FROM bookings b),
+  'conflitti',(SELECT jsonb_agg(lezione_id ORDER BY lezione_id) FROM conflicts),
+  'iscrizioni',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM enrollments i),
+  'addebiti',(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM charges c),
+  'prestiti',(SELECT jsonb_agg(id ORDER BY id) FROM loans))
+ INTO v_result,v_snapshot;
+ RETURN v_result||jsonb_build_object('token',pg_catalog.md5((v_result||v_snapshot)::text));
+END $$;
+-- Compare the preview inside the same transaction, after locking the edition and lessons.
+CREATE FUNCTION public.annulla_corso_guidato(p_edizione uuid,p_token text) RETURNS uuid
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_state text; v_preview jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
+ SELECT stato INTO v_state FROM public.edizioni_corsi WHERE id=p_edizione FOR UPDATE;
+ IF NOT FOUND OR v_state='annullato' THEN RAISE EXCEPTION 'Edizione non disponibile' USING ERRCODE='P3804'; END IF;
+ PERFORM id FROM public.lezioni WHERE edizione_id=p_edizione AND annullata_il IS NULL AND fine>statement_timestamp() ORDER BY id FOR UPDATE;
+ v_preview:=public.anteprima_annullamento_corso(p_edizione);
+ IF p_token IS NULL OR p_token IS DISTINCT FROM v_preview->>'token' THEN RAISE EXCEPTION 'Anteprima non aggiornata' USING ERRCODE='P3804'; END IF;
+ IF (v_preview->>'conflitti')::int>0 THEN RAISE EXCEPTION 'Lezione non terminata con presenze registrate' USING ERRCODE='P3802'; END IF;
+ UPDATE public.edizioni_corsi SET stato='annullato' WHERE id=p_edizione;
+ RETURN p_edizione;
+END $$;
+REVOKE ALL ON FUNCTION public.anteprima_annullamento_corso(uuid),public.annulla_corso_guidato(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.anteprima_annullamento_corso(uuid),public.annulla_corso_guidato(uuid,text) TO authenticated;
+
 -- CONT-006: preserve existing RPC signature, roles and output; only correct boolean.
 -- Select the same latest actual document as administrative medical roster.
 CREATE OR REPLACE FUNCTION public.allievi_del_mio_corso()

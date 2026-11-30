@@ -59,9 +59,21 @@ export async function updateEdition(form:FormData){
  }catch{return {error:'Controlla i dati inseriti per questa edizione.'};}
  const direttore_id=String(form.get('direttore_id')??'');
  if(!UUID_RE.test(direttore_id))return {field:'direttore_id',error:'Seleziona un direttore valido per l’edizione.'};
- const {error}=await supabase.from('edizioni_corsi').update({direttore_id,nome,costo_corso,stato,note}).eq('id',id).select('id').single();
+ const expected=String(form.get('stato_atteso')??'');
+ if(!COURSE_STATES.some(s=>s===expected))return {error:'Riapri la scheda prima di salvare.'};
+ if(stato==='annullato'&&expected!=='annullato')return {field:'stato',error:'Usa il pulsante Annulla corso per verificare le conseguenze.'};
+ const {error}=await supabase.from('edizioni_corsi').update({direttore_id,nome,costo_corso,stato,note}).eq('id',id).eq('stato',expected).select('id').single();
  if(error){if(error.code==='P3802')return {field:'stato',error:'Una lezione non terminata ha presenze registrate. Nessuna modifica effettuata: verifica prima il registro.'};if(error.code==='P3510')return {field:'direttore_id',error:'Il direttore deve coincidere con il responsabile già assegnato. Usa Allinea direttore e responsabile nella scheda istruttori.'};if(error.code==='P3419')return await courseDuplicate(supabase,'edizioni_corsi',{nome},error)??{field:'nome',error:'Questo corso esiste già'};if(error.code==='23505')return {field:'nome',error:'Questo corso esiste già'};return error.code==='P3421'?{field:'direttore_id',error:'La persona scelta è già allieva di questa edizione. Scegli un altro direttore.'}:{field:'nome',error:'Verifica i dati dell’edizione.'};}
  refresh(id);redirect(detailHref(id,'salvato'));
+}
+
+export async function cancelEditionGuided(form:FormData){
+ const {supabase}=await requireStaff();
+ const id=String(form.get('edizione_id')??''),token=String(form.get('token')??'');
+ if(!UUID_RE.test(id)||!/^[a-f0-9]{32}$/.test(token)||form.get('conferma')!=='on')return {error:'Conferma esplicitamente l’annullamento dopo aver verificato l’anteprima.'};
+ const {data,error}=await supabase.rpc('annulla_corso_guidato',{p_edizione:id,p_token:token});
+ if(error||data!==id)return {error:error?.code==='P3804'?'La situazione è cambiata. Ricarica la scheda e controlla la nuova anteprima.':error?.code==='P3802'?'Una lezione non terminata ha presenze registrate. Verifica il registro.': 'Annullamento non confermato. Ricarica la scheda prima di riprovare.'};
+ revalidatePath('/','layout');refresh(id);redirect(courseViewHref(id,'configurazione','annullato'));
 }
 
 export async function addInstructor(form:FormData){

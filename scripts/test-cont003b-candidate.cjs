@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {Client}=require('pg');
+const {createClient}=require('@supabase/supabase-js');
 const url=new URL(process.env.QA_DB_URL||'http://invalid');
 assert.equal(process.env.QA_ISOLATED_ENV,'true');
 assert.ok(['localhost','127.0.0.1'].includes(url.hostname)&&url.port==='54322'&&url.pathname==='/postgres');
@@ -146,6 +147,30 @@ async function val(c,q,a=[]){return Object.values((await c.query(q,a)).rows[0])[
  const bk2=await ordered(staff,()=>cancel(staff,bookingAfter),competitor,()=>book(competitor,bl2));
  assert.ok(bk2.error);assert.equal(await val(root,"select count(*)::int from public.prenotazioni_corsie where lezione_id=$1 and stato='confermata'",[bl2]),0);
  console.log('PASS both serial orders: new lane booking vs cancellation');
+ const modify=(c,l,offset)=>c.query("select public.modifica_lezione_e_corsie($1,'QA moved',now()+$2::int*interval '1 day',now()+$2::int*interval '1 day'+interval '1 hour',$3,array[$4]::uuid[],null,null,null)",[l,offset,pool,lane2]);
+ const moved=await edition(),ml=await lesson(moved,16,true);
+ const mv1=await ordered(staff,()=>modify(staff,ml,17),competitor,()=>cancel(competitor,moved));
+ assert.ifError(mv1.error);assert.equal(await val(root,'select annullata_il is not null from public.lezioni where id=$1',[ml]),true);
+ assert.equal(await val(root,"select count(*)::int from public.prenotazioni_corsie where lezione_id=$1 and stato='confermata'",[ml]),0);
+ const moveAfter=await edition(),ml2=await lesson(moveAfter,18,true);
+ const mv2=await ordered(staff,()=>cancel(staff,moveAfter),competitor,()=>modify(competitor,ml2,19));
+ assert.ok(mv2.error);assert.equal(await val(root,'select annullata_il is not null from public.lezioni where id=$1',[ml2]),true);
+ console.log('PASS both serial orders: rescheduling vs cancellation');
+ // Functional preview is read only; stale confirmation must not cause any effect.
+ const preview=(c,e)=>val(c,'select public.anteprima_annullamento_corso($1)',[e]);
+ const guided=(c,e,token)=>val(c,'select public.annulla_corso_guidato($1,$2)',[e,token]);
+ const guide=await edition(),gl=await lesson(guide,20,true),pr=await preview(staff,guide);
+ assert.equal(pr.lezioni,1);assert.equal(pr.corsie,1);assert.equal(pr.conflitti,0);
+ for(const c of [member,requester,instructor,otherClient]){
+  await assert.rejects(preview(c,guide),{code:'42501'});
+  await assert.rejects(guided(c,guide,pr.token),{code:'42501'});
+ }
+ await lesson(guide,21,true);
+ const preStale=await snapshot(guide);await assert.rejects(guided(staff,guide,pr.token),{code:'P3804'});assert.deepEqual(await snapshot(guide),preStale);
+ const freshPreview=await preview(staff,guide);assert.equal(freshPreview.lezioni,2);assert.equal(await guided(staff,guide,freshPreview.token),guide);
+ assert.equal(await state(guide),'annullato');await assert.rejects(guided(staff,guide,freshPreview.token),{code:'P3804'});
+ const conflictPreview=await preview(staff,blocked);assert.equal(conflictPreview.conflitti,1);await assert.rejects(guided(staff,blocked,conflictPreview.token),{code:'P3802'});
+ console.log('PASS guided preview, stale token, permission, conflict and duplicate confirmation');
  // A new cancellation after deliberate reopening is not a double-click.
  const reopen=await edition();await assign(reopen);await enroll(reopen);
  const oldLesson=await lesson(reopen,11);await cancel(staff,reopen);const oldSnapshot=await snapshot(reopen);
@@ -167,9 +192,13 @@ async function val(c,q,a=[]){return Object.values((await c.query(q,a)).rows[0])[
  assert.equal(await val(instructor,'select certificato_valido from public.allievi_del_mio_corso() where edizione_id=$1 and persona_id=$2',[e,student]),false);
  assert.equal(await val(otherClient,'select count(*)::int from public.allievi_del_mio_corso() where edizione_id=$1',[e]),0);
  assert.equal(await val(root,"select has_function_privilege('authenticated','sesto_continuity_private.cont003_notify_edition()','EXECUTE')"),false);
+ const storageUrl=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL||'http://invalid');
+ assert.ok(['localhost','127.0.0.1'].includes(storageUrl.hostname)&&storageUrl.port==='54321');
+ assert.ok(process.env.SUPABASE_SERVICE_ROLE_KEY);
+ const storage=createClient(storageUrl.href,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}}).storage.from('sesto-documenti');
  const medical=async(doc,created,expiry,esito)=>{
   const id=randomUUID();let docId=null;
-  if(doc){docId=randomUUID();await root.query("insert into public.documenti(id,nome,categoria,ambito,visibilita,utente_id,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da) values($1,'QA certificato','Certificato medico','personale','proprietario',$2,$3,$4,'application/pdf',32,$2)",[docId,studentId,student,studentId+'/certificati/'+docId+'.pdf']);}
+  if(doc){docId=randomUUID();const path=studentId+'/certificati/'+docId+'.pdf';const bytes=Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF');const uploaded=await storage.upload(path,bytes,{contentType:'application/pdf'});assert.ifError(uploaded.error);await root.query("insert into public.documenti(id,nome,categoria,ambito,visibilita,utente_id,persona_id,percorso_storage,mime,dimensione_bytes,caricato_da) values($1,'QA certificato','Certificato medico','personale','proprietario',$2,$3,$4,'application/pdf',$5,$2)",[docId,studentId,student,path,bytes.length]);}
   await root.query("insert into public.certificati_medici(id,persona_id,documento_id,rilasciato_il,scade_il,creato_il) values($1,$2,$3,current_date-90,current_date+$4::int,now()+$5::int*interval '1 second')",[id,student,docId,expiry,created]);
   if(esito)await root.query("update public.certificati_medici set esito_verifica=$2 where id=$1",[id,esito]);
   return id;

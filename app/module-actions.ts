@@ -64,6 +64,7 @@ export async function saveModuleRecord(form:FormData) {
   }
   changes[field.name]=raw;
  }
+ if(key==='edizioni'&&changes.stato==='annullato')return {field:'stato',error:'Usa il pulsante Annulla corso nella configurazione dell’edizione.',href:id?'/gestionale/corsi/'+id+'?tab=configurazione':undefined};
  if(key==='brevetti'){
   if(!id&&!['interno','esterno'].includes(String(changes.origine??'')))return {error:'Seleziona l’origine del brevetto.',field:'origine'};
   if(!id&&changes.origine==='interno'&&!changes.edizione_id)return {error:'Seleziona l’edizione interna frequentata.',field:'edizione_id'};

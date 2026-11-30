@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/continuita-catalogo-corsi.test.mjs tests/area-personale-iscrizioni-brevetti.test.mjs tests/v31-course-redesign.test.mjs tests/v48-course-instructor-override.test.mjs tests/v32-calendar-redesign.test.mjs tests/continuita-annullamento-lezioni.test.mjs tests/continuita-tesseramenti-corso.test.mjs tests/continuita-certificati-corso.test.mjs tests/medical-roster.test.mjs tests/continuita-incassi-corso.test.mjs tests/v34-finance-redesign.test.mjs tests/continuita-attrezzature-corso.test.mjs
+      - run: node --test tests/continuita-catalogo-corsi.test.mjs tests/area-personale-iscrizioni-brevetti.test.mjs tests/v31-course-redesign.test.mjs tests/v48-course-instructor-override.test.mjs tests/v32-calendar-redesign.test.mjs tests/continuita-annullamento-lezioni.test.mjs tests/continuita-tesseramenti-corso.test.mjs tests/continuita-certificati-corso.test.mjs tests/medical-roster.test.mjs tests/continuita-incassi-corso.test.mjs tests/v34-finance-redesign.test.mjs tests/continuita-attrezzature-corso.test.mjs tests/continuita-annulla-corso-guidato.test.mjs
       - run: npx eslint app/area-personale/corsi/page.tsx lib/course-ui.ts 'app/gestionale/calendario-visivo/[id]/page.tsx' 'app/gestionale/corsi/[id]/page.tsx' app/gestionale/calendario-visivo/page.tsx app/istruttore/page.tsx app/area-personale/page.tsx lib/tesseramenti-validita.ts lib/medical-roster.ts app/gestionale/incassi/page.tsx 'app/gestionale/incassi/posizione/[id]/page.tsx' app/gestionale/moduli/consegne/page.tsx app/module-actions.ts app/gestionale/corsi/actions.ts
       - run: npm run typecheck
       - uses: supabase/setup-cli@v1
