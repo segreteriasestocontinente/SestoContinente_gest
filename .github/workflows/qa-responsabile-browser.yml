@@ -1,0 +1,71 @@
+name: Browser autenticato responsabile - solo candidato
+on:
+  push:
+    branches: ['qa/responsabile-browser-7bc95ba']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      QA_ISOLATED_ENV: 'true'
+      SESTO_TEST_MODE: 'true'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verifica esatto candidato applicativo e SQL
+        run: |
+          git diff --exit-code 7bc95ba345b4c4b1793a34fabcdcc3545526c571 HEAD -- app components lib public package.json package-lock.json supabase docs/release/COURSE_RESPONSIBLE_CANDIDATE.sql
+          echo 'cd96a6b98c6f7c1545fc8bfd34a9ecd56d3f8618f2627fda71fef5cebdd576d1  docs/release/COURSE_RESPONSIBLE_CANDIDATE.sql' | sha256sum -c -
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Supabase locale effimero
+        run: |
+          set -euo pipefail
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          python3 scripts/qa-local-config.py
+          supabase start > "$RUNNER_TEMP/sesto-start.log" 2>&1 || { grep -Ei 'ERROR:|SQLSTATE|Applying migration' "$RUNNER_TEMP/sesto-start.log" | tail -20; exit 1; }
+          status=$(mktemp)
+          chmod 600 "$status"
+          trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-qa.XXXXXX")
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Applica solo candidato gia collaudato
+        run: |
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -1 -f docs/release/COURSE_RESPONSIBLE_CANDIDATE.sql
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Build e avvio locale
+        run: |
+          npm run build
+          npm run start -- --hostname 127.0.0.1 --port 3314 > /tmp/qa-responsabile-next.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3314/accedi >/dev/null && exit 0; sleep 1; done
+          exit 1
+      - name: Test mirato Chromium desktop e WebKit mobile
+        run: node scripts/qa-responsabile-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: responsabile-browser
+          path: artifacts/responsabile-browser/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Arresta il laboratorio
+        if: always()
+        run: supabase stop --no-backup || true
