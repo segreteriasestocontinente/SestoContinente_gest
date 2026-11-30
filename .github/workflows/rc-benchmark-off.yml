@@ -1,16 +1,16 @@
-name: RC benchmark OFF-OFF
+name: P322 release preflight benchmark OFF-OFF
 on:
   push:
-    branches: ['release/3.2-consolidated-rc']
+    branches: ['qa/preflight-3.2.2-d61db9f']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: p0-off-off-${{ github.ref }}
+  group: p322-preflight-off-off-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   compare:
-    if: github.ref == 'refs/heads/release/3.2-consolidated-rc'
+    if: github.ref == 'refs/heads/qa/preflight-3.2.2-d61db9f'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -24,11 +24,13 @@ jobs:
       SC_STRUCTURAL_RPC: 'false'
       SC_STRUCTURAL_RPC_RELEASE: 'false'
       QA_RPC_MODE: OFF/OFF
-      QA_BASELINE_SHA: '4576ef70d83d5f4452ac7bf8c99a62c318a34fa2'
+      QA_BASELINE_SHA: '81e08759242d53ce6e78bc96e3aa3f32223fd428'
+      QA_HEAD_SHA: 'd61db9f2b153ee9b70945a04e0a250e8be6f42a7'
       QA_DB_LATENCY_MS: '40'
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 'd61db9f2b153ee9b70945a04e0a250e8be6f42a7'
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -48,7 +50,20 @@ jobs:
           if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
           python3 scripts/qa-local-status.py --self-test
           python3 scripts/qa-local-config.py
-          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/rc-canonical"
+          test "$(git rev-parse HEAD)" = "$QA_HEAD_SHA"
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/rc-canonical" --with-acl
+          node - <<'JS'
+          const fs=require('fs'),crypto=require('crypto'),path=require('path');
+          const dir=process.env.RUNNER_TEMP+'/rc-canonical',manifest=dir+'.manifest.json';
+          const a=JSON.parse(fs.readFileSync(manifest));
+          for(const [source,target] of [['docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql','20261130100000_recupero_certificati_acl.sql'],['docs/release/P322_AUDIT_OPERATIVO.sql','20261130101000_audit_operativo_p322.sql']]){
+            const bytes=fs.readFileSync(source);
+            fs.writeFileSync(path.join(dir,target),bytes,{flag:'wx'});
+            a.push({source,target,sha256:crypto.createHash('sha256').update(bytes).digest('hex')});
+          }
+          if(a.length!==35)throw Error('Incorrect candidate registry');
+          fs.writeFileSync(manifest,JSON.stringify(a));
+          JS
           mv supabase/migrations "$RUNNER_TEMP/rc-historical"
           cp -a "$RUNNER_TEMP/rc-canonical" supabase/migrations
           supabase start > "$RUNNER_TEMP/sesto-supabase-start.log" 2>&1 || { echo "Avvio/migrazioni Supabase locale non riusciti"; grep -Ei "ERROR:|SQLSTATE|permission denied|Applying migration|syntax error" "$RUNNER_TEMP/sesto-supabase-start.log" | tail -25 || true; exit 1; }
@@ -64,11 +79,22 @@ jobs:
           set -euo pipefail
           supabase migration list --local | tee "$RUNNER_TEMP/sesto-p0-migrations.log"
           node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/rc-canonical.manifest.json"
-          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P0_MINIMO_PRIVILEGIO_QA.sql
           node scripts/verify-sql-privilege-boundary.cjs
           rm -r supabase/migrations
           mv "$RUNNER_TEMP/rc-historical" supabase/migrations
+          # Adapt ONLY disposable benchmark seed fixtures to the new integrity triggers.
+          node - <<'JS'
+          const fs=require('fs'),p='scripts/qa-local-supabase.mjs';
+          let s=fs.readFileSync(p,'utf8');
+          const update=(a,b)=>{if(!s.includes(a))throw Error('Seed fixture mismatch');s=s.replace(a,()=>b);};
+          update("insert into persone(id,nome,cognome) values($1,'Collaudo',$2)","insert into persone(id,nome,cognome,data_nascita) values($1,'Collaudo',$2,(current_date-interval '40 years')::date)");
+          update("insert into tesseramenti(adesione_id,ente,stato,scade_il) values($1,'Ente di prova','attiva',current_date+90)","insert into tesseramenti(adesione_id,ente,stato,scade_il,numero_tessera,emessa_il) values($1::uuid,'Ente di prova','attiva',current_date+90,($1::uuid)::text,current_date)");
+          fs.writeFileSync(p,s);
+          JS
           node scripts/qa-local-supabase.mjs seed
+          git restore scripts/qa-local-supabase.mjs
+          git diff --exit-code -- app lib components scripts
+          test "$(git rev-parse HEAD)" = "$QA_HEAD_SHA"
           npm run build
           export NODE_OPTIONS="${NODE_OPTIONS:-} --require=$GITHUB_WORKSPACE/scripts/qa-latency.cjs"
           npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/p0-candidate.log" 2>&1 &
@@ -78,7 +104,7 @@ jobs:
         run: |
           QA_BENCHMARK_ONLY=true node scripts/qa-local-supabase.mjs sessions
           node scripts/qa-local-supabase.mjs performance
-      - name: Baseline before PR 18, same runner and local database
+      - name: Baseline production 81e0875, same migrated local database
         run: |
           set -euo pipefail
           baseline="$RUNNER_TEMP/sesto-p0-baseline"
@@ -102,7 +128,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: p0-off-off-aggregate
+          name: p322-off-off-aggregate
           path: ${{ env.QA_WORK_DIR }}/performance-comparison.json
           if-no-files-found: warn
           retention-days: 7
