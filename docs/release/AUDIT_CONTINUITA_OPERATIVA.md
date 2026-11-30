@@ -1,0 +1,5 @@
+# Audit continuità operativa — baseline 23de49a
+- CONT-001 (ipotesi P2): iscrizioni ritirate/respinte non possono essere nuovamente richieste dal catalogo. Non modificare la regola senza chiarire autorizzazioni e recupero dello storico; la segreteria dispone di cambio stato.
+- CONT-002 (P2/P3, difetto nel sorgente): il catalogo usa lo stesso messaggio per qualsiasi blocco e non spiega il motivo per ogni profilo rappresentato. Riproduzione: un socio con una richiesta in attesa e un socio senza adesione utilizzabile vedono entrambi “Nessun profilo disponibile”. Correzione: motivazione specifica, nome della persona, collegamento contestuale; conserva identici criteri, RPC di richiesta e vincoli SQL. Nessun dato aggiuntivo letto. Test: matrice esaustiva delle condizioni e controllo UI; asserzione browser integrata nel runner esistente, da eseguire sul prossimo candidato isolato.
+- CONT-003 (ipotesi P1/P2): propagazione dell'annullamento di un corso alle attività future, da riprodurre in ambiente isolato.
+Gate: test mirati prima; E2E integrato e autorizzazione esplicita obbligatori prima di qualsiasi rilascio. Nessuna migrazione o modifica alla produzione.

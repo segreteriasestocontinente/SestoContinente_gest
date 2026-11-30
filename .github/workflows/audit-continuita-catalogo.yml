@@ -1,0 +1,29 @@
+name: Audit continuita catalogo - verifica mirata
+on:
+  push:
+    branches: ['audit/continuita-catalogo']
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      SESTO_TEST_MODE: 'true'
+      SESTO_LEGAL_MANAGED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: node --test tests/continuita-catalogo-corsi.test.mjs tests/area-personale-iscrizioni-brevetti.test.mjs tests/v31-course-redesign.test.mjs tests/v48-course-instructor-override.test.mjs
+      - run: npx eslint app/area-personale/corsi/page.tsx lib/course-ui.ts
+      - run: npm run typecheck
