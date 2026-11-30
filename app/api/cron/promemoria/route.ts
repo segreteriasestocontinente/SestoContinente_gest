@@ -21,7 +21,6 @@ export async function GET(request:Request){
  ]);
  if(err1||err2||err3)return NextResponse.json({ok:false,error:'Generazione notifiche non riuscita'},{status:500});
  const {data:reservations,error:reservationError}=await db.rpc('genera_promemoria_riserve');
- if(reservationError)return NextResponse.json({ok:false,error:'Rivalutazione delle riserve non riuscita'},{status:500});
  let sent=0;let failed=0;let skipped=0;let scanned=0;let scanLimited=false;
  // Abilitazione separata: attivare solo dopo la bonifica dei dati di collaudo.
  const resendKey=process.env.RESEND_API_KEY,from=process.env.EMAIL_FROM;
@@ -69,6 +68,6 @@ export async function GET(request:Request){
   }
   scanLimited=scanned>=maxScanned||attempted>=maxAttempts||Date.now()>deadline;
  }
- return NextResponse.json({ok:true,createPersonal:personal??0,createOrganizational:organizational??0,createCards:cards??0,createReservations:reservations??0,emailSent:sent,emailFailed:failed,
-  emailConfigured:Boolean(resendKey&&from),automaticEnabled,emailSkipped:skipped,emailScanned:scanned,emailScanLimited:scanLimited},{headers:{'Cache-Control':'no-store'}});
+ return NextResponse.json({ok:!reservationError,reservationError:Boolean(reservationError),createPersonal:personal??0,createOrganizational:organizational??0,createCards:cards??0,createReservations:reservations??0,emailSent:sent,emailFailed:failed,
+  emailConfigured:Boolean(resendKey&&from),automaticEnabled,emailSkipped:skipped,emailScanned:scanned,emailScanLimited:scanLimited},{status:reservationError?500:200,headers:{'Cache-Control':'no-store'}});
 }
