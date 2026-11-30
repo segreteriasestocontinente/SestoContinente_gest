@@ -21,7 +21,7 @@ import {tutteLePagine} from '@/lib/pagine';
 import Link from '@/components/ui/PrivateLink';
 import {notFound} from 'next/navigation';
 import {requireStaffForRender as requireStaff} from '@/lib/security';
-import {UUID_RE,courseName,formatRome,ENROLLMENT_STATES,COURSE_STATES} from '@/lib/course-tools';
+import {UUID_RE,courseName,formatRome,ENROLLMENT_STATES,COURSE_STATES,attendanceSnapshot} from '@/lib/course-tools';
 import {formatValue} from '@/lib/format';
 import LessonComposer from '@/components/LessonComposer';
 import {addEnrollment,authorizeInstructorEnrollment,addInstructor,createLesson,deleteEdition,recordClassAttendance,removeInstructor,replaceResponsible,setCourseProgram,updateEdition,updateEnrollment,cancelEditionGuided} from '../actions';
@@ -116,8 +116,9 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
  const requirementError=Boolean(eligibilityError||membershipResult.error||cardResult.error);
  const candidateRows=tab==='allievi'?people.map(person=>{const membership=membershipByPerson.get(person.id),emergency=emergencyByPerson.get(person.id);return {id:person.id,name:person.cognome+' '+person.nome,membership:membership?.stato??null,hasValidCard:Boolean(membership&&validCard.has(membership.id)),eligible:activeIds.has(person.id),alreadyEnrolled:currentIds.has(person.id),isDirector:person.id===ed.direttore_id,isInstructor:qualified.has(person.id),assignedToEdition:assignedIds.has(person.id),unavailable:requirementError||Boolean(enrollError||emergencyResult.error||qualError||teacherError),emergencyLoaded:activeIds.has(person.id)||currentIds.has(person.id),emergencyName:emergency?.nominativo,emergencyPhone:emergency?.telefono};}):[];
  const selected=p.lezione?lessons.find(l=>l.id===p.lezione):lessons[0];
- const attendanceResult=tab==='presenze'&&selected?await tutteLePagine((da,a)=>supabase.from('presenze').select('persona_id,presente').eq('lezione_id',selected.id).order('id').range(da,a)):{data:[],error:null};
+ const attendanceResult=tab==='presenze'&&selected?await tutteLePagine((da,a)=>supabase.from('presenze').select('id,persona_id,presente').eq('lezione_id',selected.id).order('id').range(da,a)):{data:[],error:null};
  const registered=new Map((attendanceResult.data??[]).map(a=>[a.persona_id,a.presente]));
+ const attendanceByPerson=new Map((attendanceResult.data??[]).map(a=>[a.persona_id,a]));
  const programNames=programResult.data;
  const matchingPrograms=(programVersions??[]).filter(v=>programNames?.some(q=>q.id===v.programma_id&&q.tipo===cat?.tipo));
  const program=versionDetail.data;
@@ -206,7 +207,7 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
      <form method="get" className="course-lesson-picker"><input type="hidden" name="tab" value="presenze"/><label>Seleziona lezione<select name="lezione" defaultValue={selected.id}>{lessons.map(l=><option key={l.id} value={l.id}>{formatRome(l.inizio)} · {l.titolo}</option>)}</select></label><button className="button ghost" formAction={`/gestionale/corsi/${id}`}>Apri registro</button></form>
      <EditForm key={selected.id+'-'+page} action={recordClassAttendance} className="stack"><input type="hidden" name="edizione_id" value={id}/><input type="hidden" name="lezione_id" value={selected.id}/><input type="hidden" name="pagina" value={page}/>
       <div className="panel table-panel"><table><thead><tr><th>Allievo</th><th>Presenza</th></tr></thead><tbody>
-       {paged(activeLearners).map(e=><tr key={e.id}><td>{displayPerson(e.persona_id,personById)}</td><td><select name={`pres_${e.persona_id}`} defaultValue={registered.get(e.persona_id)===true?'si':registered.get(e.persona_id)===false?'no':''} aria-label={`Presenza ${displayPerson(e.persona_id,personById)}`}>
+       {paged(activeLearners).map(e=><tr key={e.id}><td>{displayPerson(e.persona_id,personById)}</td><td><input type="hidden" name={`attesa_${e.persona_id}`} value={JSON.stringify(attendanceSnapshot(attendanceByPerson.get(e.persona_id)))}/><select name={`pres_${e.persona_id}`} defaultValue={registered.get(e.persona_id)===true?'si':registered.get(e.persona_id)===false?'no':''} aria-label={`Presenza ${displayPerson(e.persona_id,personById)}`}>
         <option value="" disabled={typeof registered.get(e.persona_id)==='boolean'}>Da registrare</option><option value="si">Presente</option><option value="no">Assente</option></select></td></tr>)}
        {!activeLearners.length&&<tr><td colSpan={2} className="empty-cell">Nessun allievo confermato.</td></tr>}
       </tbody></table></div><button className="button" disabled={Boolean(attendanceResult.error||enrollError)}>Salva presenze</button>

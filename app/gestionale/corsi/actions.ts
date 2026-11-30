@@ -6,7 +6,7 @@ import {courseDuplicate,findCourseDuplicate,removeCourseEdition} from '@/lib/cou
 import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireStaff} from '@/lib/security';
-import {asRomeISO,lessonInterval,COURSE_STATES,ENROLLMENT_STATES,UUID_RE,dateValue,detailHref,textValue,uuidValue} from '@/lib/course-tools';
+import {asRomeISO,lessonInterval,COURSE_STATES,ENROLLMENT_STATES,UUID_RE,dateValue,detailHref,textValue,uuidValue,parseAttendanceSnapshot} from '@/lib/course-tools';
 
 const fail='/gestionale/corsi/nuovo?msg=errore';
 function refresh(id?:string){revalidatePath('/gestionale/corsi');revalidatePath('/gestionale');if(id)revalidatePath(`/gestionale/corsi/${id}`);}
@@ -204,14 +204,18 @@ export async function recordClassAttendance(form:FormData){
  if(!lesson)return {error:'Registro non disponibile o troppi allievi. Ricarica prima di modificare.'};
  const {data:learners,error:listError}=await tutteLePagine((da,a)=>supabase.from('iscrizioni_corsi').select('persona_id').eq('edizione_id',id).in('stato',['iscritto','concluso']).order('id').range(da,a));
  if(listError||!learners)return {error:'Elenco allievi non disponibile. Riprova.'};
- const rows:{lezione_id:string;persona_id:string;presente:boolean}[]=[];
+ const rows:{persona_id:string;attesa:NonNullable<ReturnType<typeof parseAttendanceSnapshot>>;presente:boolean;modifica_nota:boolean}[]=[];
  for(const p of learners){
   const value=String(form.get(`pres_${p.persona_id}`)??'');
-  if(value==='si'||value==='no')rows.push({lezione_id:lesson_id,persona_id:p.persona_id,presente:value==='si'});
+  if(value!=='si'&&value!=='no')continue;
+  const attesa=parseAttendanceSnapshot(form.get(`attesa_${p.persona_id}`));
+  if(!attesa)return {error:'Registro non aggiornato. Ricarica prima di salvare.'};
+  if(attesa.presente!==(value==='si'))rows.push({persona_id:p.persona_id,attesa,presente:value==='si',modifica_nota:false});
  }
- if(!rows.length)return {error:'Seleziona almeno una presenza o assenza prima di salvare.'};
+ if(!rows.length)return {error:'Nessuna presenza modificata.'};
  if(rows.length>500)return {error:'Salva al massimo 500 presenze per operazione.'};
- if(rows.length){const {error}=await supabase.from('presenze').upsert(rows,{onConflict:'lezione_id,persona_id'});if(error)return {error:'Presenze non salvate. Verifica gli allievi e riprova.'};}
+ const {error}=await supabase.rpc('salva_presenze_confrontate',{p_lezione:lesson_id,p_righe:rows});
+ if(error)return {error:['P3810','40001','40P01'].includes(error.code??'')?'Il registro è cambiato durante il salvataggio. Nessuna modifica applicata: ricarica e verifica le presenze.':'Presenze non salvate. Verifica gli allievi e riprova.'};
  refresh(id);redirect(courseViewHref(id,'presenze','presenze_salvate',lesson_id)+'&p='+Math.max(1,Math.min(100000,Number.parseInt(String(form.get('pagina')??'1'),10)||1)));
 }
 

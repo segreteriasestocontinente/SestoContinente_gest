@@ -7,7 +7,7 @@ import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireStaff} from '@/lib/security';
 import {modules,isModuleKey,type Field,type Module} from '@/lib/modules';
-import {formatRome} from '@/lib/course-tools';
+import {formatRome,parseAttendanceSnapshot} from '@/lib/course-tools';
 import {italianLocalToISO} from '@/lib/format';
 import {identityFromForm,validaSalvataggioAnagrafica} from '@/lib/verifica-anagrafica';
 
@@ -227,6 +227,15 @@ export async function saveModuleRecord(form:FormData) {
   }
   if(key==='contabilita')update=update.is('pagamento_id',null);
   if(key==='iscrizioni')update=update.eq('stato',text(form,'stato_atteso'));
+  if(key==='presenze'){
+   const raw=form.get('presenza_attesa'),expected=parseAttendanceSnapshot(raw);
+   if(!expected||expected.id!==id)return {error:'Riapri la presenza prima di modificarla.'};
+   const identity=JSON.parse(String(raw));
+   if(!uuid.test(String(identity.lezione_id))||!uuid.test(String(identity.persona_id)))return {error:'Riapri la presenza prima di modificarla.'};
+   update=update.eq('lezione_id',identity.lezione_id).eq('persona_id',identity.persona_id);
+   update=expected.presente===null?update.is('presente',null):update.eq('presente',expected.presente);
+   update=expected.nota_didattica===null?update.is('nota_didattica',null):update.eq('nota_didattica',expected.nota_didattica);
+  }
   if(key==='attrezzature'&&equipmentBefore){update=update.eq('stato',equipmentBefore.stato);for(const field of ['ultima_revisione','prossima_revisione'] as const){const value=equipmentBefore[field];update=value?update.eq(field,value):update.is(field,null);}}
   if(key==='certificati'){
    const expected=text(form,'documento_atteso');
@@ -248,6 +257,7 @@ export async function saveModuleRecord(form:FormData) {
   if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Delibera non valida'))return {field:'verbale_cda_id',error:'La delibera facoltativa selezionata non è approvata per l’ammissione soci.'};
   if(key==='adesioni'&&error.code==='23505')return {field:'stagione_id',error:'Esiste già un’adesione per questa persona e stagione.'};
   if(key==='revisioni'&&error.code==='P3504')return {field:'data_intervento',error:'La correzione cambierebbe una scadenza di origine incerta. Verifica le date nello storico.'};
+  if(key==='presenze'&&['PGRST116','23505','40001','40P01'].includes(error.code??''))return {error:'La presenza è cambiata o risulta già registrata. Riapri la scheda prima di riprovare.'};
   if(key==='iscrizioni'&&error.code==='PGRST116')return {error:'Iscrizione modificata da un altro operatore. Riapri la scheda.'};
   if(key==='revisioni'&&error.code==='PGRST116')return {error:'La revisione è cambiata. Riapri la scheda prima di riprovare.'};
   if(key==='edizioni'||key==='corsi'){const dup=await courseDuplicate(supabase,module.table,changes,error);if(dup)return dup;}

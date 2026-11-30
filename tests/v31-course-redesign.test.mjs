@@ -75,10 +75,13 @@ test('Creazione lezione: orario italiano, tipo coerente, RPC atomica e messaggio
 });
 test('Presenze: salva solo i valori espliciti degli allievi ammessi, ritorna alla stessa lezione',async()=>{
  let written;
- const db={from:table=>table==='lezioni'?chain({id:lesson}):table==='iscrizioni_corsi'?chain([{persona_id:person},{persona_id:season}]):{upsert:async(rows,opts)=>{written={rows,opts};return {error:null};}}};
- const a=actions(db),f=form({edizione_id:ed,lezione_id:lesson,pagina:'2',['pres_'+person]:'si',['pres_'+season]:'',['pres_'+ed]:'no'});
+ const db={from:table=>table==='lezioni'?chain({id:lesson}):chain([{persona_id:person},{persona_id:season}]),rpc:async(name,args)=>{written={name,args};return {error:null};}};
+ const snapshot={id:null,presente:null,nota_didattica:null};
+ const a=actions(db),f=form({edizione_id:ed,lezione_id:lesson,pagina:'2',['pres_'+person]:'si',['attesa_'+person]:JSON.stringify(snapshot),['pres_'+season]:'',['pres_'+ed]:'no'});
  await assert.rejects(a.recordClassAttendance(f),/tab=presenze.*lezione=.*&p=2/);
- assert.deepEqual(written,{rows:[{lezione_id:lesson,persona_id:person,presente:true}],opts:{onConflict:'lezione_id,persona_id'}});
+ assert.deepEqual(written,{name:'salva_presenze_confrontate',args:{p_lezione:lesson,p_righe:[{persona_id:person,attesa:snapshot,presente:true,modifica_nota:false}]}});
+ f.set('attesa_'+person,JSON.stringify({...snapshot,id:person,presente:true}));
+ assert.match((await a.recordClassAttendance(f)).error,/Nessuna presenza modificata/);
 });
 test('Vincoli SQL già presenti e versioni protette; stampe complete o errore',()=>{
  const sql=read('supabase/migrations/20261125223000_patch_0019.sql');

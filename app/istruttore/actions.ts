@@ -2,6 +2,7 @@
 import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireUser} from '@/lib/security';
+import {parseAttendanceSnapshot} from '@/lib/course-tools';
 const uuid=/^[0-9a-f-]{36}$/i;
 export async function recordAttendance(form:FormData){
  const {supabase,user}=await requireUser();
@@ -18,7 +19,11 @@ export async function recordAttendance(form:FormData){
  if(lessonError||!lesson||lesson.annullata_il)return {error:'Lezione annullata o non accessibile.'};
  const [assigned,enrolled]=await Promise.all([supabase.rpc('insegna_edizione',{p_edizione:lesson.edizione_id}),supabase.from('iscrizioni_corsi').select('id').eq('edizione_id',lesson.edizione_id).eq('persona_id',persona_id).in('stato',['iscritto','concluso']).maybeSingle()]);
  if(assigned.error||assigned.data!==true||enrolled.error||!enrolled.data)return {error:'Allievo non autorizzato per questa lezione.'};
- const {error}=await supabase.from('presenze').upsert({lezione_id,persona_id,presente,nota_didattica},{onConflict:'lezione_id,persona_id'});
- if(error)return {error:'Presenza non salvata. Verifica assegnazione e iscrizione.'};
+ const attesa=parseAttendanceSnapshot(form.get('attesa_presenza'));
+ if(!attesa)return {error:'Registro non aggiornato. Ricarica prima di salvare.'};
+ const modifica_nota=nota_didattica!==(attesa.nota_didattica??'');
+ if(attesa.presente===presente&&!modifica_nota)return {error:'Nessuna modifica alla presenza.'};
+ const {error}=await supabase.rpc('salva_presenze_confrontate',{p_lezione:lezione_id,p_righe:[{persona_id,attesa,presente,modifica_nota,nota_didattica}]});
+ if(error)return {error:['P3810','40001','40P01'].includes(error.code??'')?'Il registro è cambiato durante il salvataggio. Nessuna modifica applicata: ricarica e verifica le presenze.':'Presenza non salvata. Verifica assegnazione e iscrizione.'};
  revalidatePath('/istruttore');redirect('/istruttore?'+new URLSearchParams({tab:'presenze',edizione:lesson.edizione_id,lezione:lezione_id,p:String(Math.max(1,Math.min(100000,Number.parseInt(String(form.get('pagina')??'1'),10)||1))),msg:'ok'}));
 }
