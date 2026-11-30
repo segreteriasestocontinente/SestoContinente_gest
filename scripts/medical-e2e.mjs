@@ -127,5 +127,27 @@ const fake=await cb.rpc('riserva_documento_verificato_p0',{p_attore:b.id,p_dati:
 check(fake.error?.code==='42501','PostgREST non può invocare procedura riservata al server');
 await memberPage.screenshot({path:output+'/archive-duplicate.png',fullPage:true});
 const secretaryContext=await browser.newContext(),secretaryPage=await secretaryContext.newPage();await login(secretaryPage,secretary);await openList(secretaryPage);check(true,'Segreteria autorizzata alla pagina');
+// Admin-only read-only register: use synthetic incomplete reservation, a historical
+// document without a hash and an already linked certificate as negative controls.
+const incomplete=randomUUID(),historicalDoc=randomUUID();
+const incompletePath=a.id+'/certificati/'+randomUUID()+'.pdf';
+await ok(db.from('documenti').insert({id:incomplete,nome:'QA incomplete',categoria:'Certificato medico',ambito:'personale',visibilita:'proprietario',utente_id:a.id,persona_id:owner.id,percorso_storage:incompletePath,mime:'application/pdf',dimensione_bytes:bytes.length,caricato_da:a.id,impronta_invii_p0:'f'.repeat(64),caricato_il:new Date(Date.now()-7200000).toISOString()}));
+await ok(db.from('documenti').insert({id:historicalDoc,nome:'QA old unlinked',categoria:'Certificato medico',ambito:'personale',visibilita:'proprietario',utente_id:a.id,persona_id:owner.id,percorso_storage:a.id+'/certificati/'+historicalDoc+'.pdf',mime:'application/pdf',dimensione_bytes:bytes.length,caricato_da:a.id}));
+const before=await ok(db.from('documenti').select('id,caricato_il').eq('id',incomplete).single());
+await page.goto(origin+'/documenti');
+await page.getByRole('link',{name:'Caricamenti da verificare',exact:true}).click();
+await page.getByRole('heading',{name:'Caricamenti da verificare',exact:true}).waitFor();
+await page.getByRole('row').filter({hasText:incomplete}).waitFor();
+check((await page.getByRole('row').filter({hasText:incomplete}).innerText()).includes('Da verificare'),'Registro admin mostra prenotazione incompleta');
+check(await page.getByText(historicalDoc,{exact:true}).count()===0&&await page.getByText(validCert.doc,{exact:true}).count()===0,'Registro esclude storico senza hash e certificato collegato');
+check(!(await page.locator('body').innerText()).includes(incompletePath),'Registro non espone percorso Storage');
+check(!await page.getByRole('button',{name:/elimina|rimuovi/i}).count(),'Registro senza cancellazione');
+assert.deepEqual(await ok(db.from('documenti').select('id,caricato_il').eq('id',incomplete).single()),before);
+check(true,'Registro non modifica prenotazione');
+await page.screenshot({path:output+'/recovery-register.png',fullPage:true});
+for(const p of [memberPage,secretaryPage]){
+ await p.goto(origin+'/documenti/recupero');
+ check(new URL(p.url()).pathname!=='/documenti/recupero'&&await p.getByText(incomplete,{exact:true}).count()===0,'Accesso diretto al registro negato al non amministratore');
+}
 check(errorLogs.length===0,'Nessuna eccezione JavaScript desktop');
 await browser.close();await writeFile(output+'/report.json',JSON.stringify({passed:report.length,checks:report},null,2));
