@@ -241,24 +241,25 @@ CREATE TRIGGER zz_verifica_brevetto_riserva BEFORE INSERT OR UPDATE ON public.br
 -- Esito dinamico, senza divulgare il contenuto sanitario. Nessun aggiornamento dello storico.
 CREATE FUNCTION sesto_riserva_privata.esito(p_id uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' AS $fn$
-DECLARE i public.iscrizioni_corsi%ROWTYPE; b text[]; stato text; dettagli boolean;
+DECLARE i public.iscrizioni_corsi%ROWTYPE; b text[]; stato text; dettagli boolean; nome text; cognome text;
 BEGIN
  SELECT * INTO i FROM public.iscrizioni_corsi WHERE id=p_id;
  IF NOT FOUND OR i.riserva_autorizzata_il IS NULL THEN RETURN NULL; END IF;
  IF coalesce(auth.role(),'')<>'service_role' AND (auth.uid() IS NULL OR NOT coalesce(public.account_corrente_abilitato(),false) OR
  NOT (coalesce(public.is_staff(),false) OR coalesce(public.owns_person(i.persona_id),false) OR coalesce(public.insegna_edizione(i.edizione_id),false))) THEN RETURN NULL; END IF;
  dettagli:=coalesce(auth.role(),'')='service_role' OR coalesce(public.is_staff(),false) OR coalesce(public.owns_person(i.persona_id),false);
- IF i.stato IN ('ritirato','respinto','concluso') THEN RETURN jsonb_build_object('stato','storica'); END IF;
+ SELECT p.nome,p.cognome INTO nome,cognome FROM public.persone p WHERE p.id=i.persona_id;
+ IF i.stato IN ('ritirato','respinto','concluso') THEN RETURN jsonb_build_object('stato','storica','nome',nome,'cognome',cognome); END IF;
  b:=sesto_riserva_privata.blocchi(i.id,NULL,false);
  stato:=CASE WHEN i.stato='iscritto' AND i.riserva_abilitata_il IS NOT NULL THEN CASE WHEN cardinality(b)=0 THEN 'idonea' ELSE 'sospesa' END WHEN cardinality(b)=0 THEN 'pronta' ELSE 'con_riserva' END;
- RETURN jsonb_build_object('stato',stato,'blocchi',CASE WHEN dettagli THEN to_jsonb(b) ELSE '[]'::jsonb END);
+ RETURN jsonb_build_object('stato',stato,'nome',nome,'cognome',cognome,'blocchi',CASE WHEN dettagli THEN to_jsonb(b) ELSE '[]'::jsonb END);
 END;
 $fn$;
 REVOKE ALL ON FUNCTION sesto_riserva_privata.esito(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT USAGE ON SCHEMA sesto_riserva_privata TO service_role;
 GRANT EXECUTE ON FUNCTION sesto_riserva_privata.esito(uuid) TO authenticated,service_role;
 CREATE VIEW public.gest_idoneita_riserva WITH(security_invoker=true) AS
- SELECT i.id,i.edizione_id,i.persona_id,sesto_riserva_privata.esito(i.id) AS esito
+ SELECT i.id,i.edizione_id,i.persona_id,i.stato,i.riserva_abilitata_il,sesto_riserva_privata.esito(i.id) AS esito
  FROM public.iscrizioni_corsi i WHERE i.riserva_autorizzata_il IS NOT NULL;
 REVOKE ALL ON public.gest_idoneita_riserva FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.gest_idoneita_riserva TO authenticated,service_role;
