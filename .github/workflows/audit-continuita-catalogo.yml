@@ -24,6 +24,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/continuita-catalogo-corsi.test.mjs tests/area-personale-iscrizioni-brevetti.test.mjs tests/v31-course-redesign.test.mjs tests/v48-course-instructor-override.test.mjs tests/v32-calendar-redesign.test.mjs tests/continuita-annullamento-lezioni.test.mjs
-      - run: npx eslint app/area-personale/corsi/page.tsx lib/course-ui.ts 'app/gestionale/calendario-visivo/[id]/page.tsx' 'app/gestionale/corsi/[id]/page.tsx' app/gestionale/calendario-visivo/page.tsx app/istruttore/page.tsx
+      - run: node --test tests/continuita-catalogo-corsi.test.mjs tests/area-personale-iscrizioni-brevetti.test.mjs tests/v31-course-redesign.test.mjs tests/v48-course-instructor-override.test.mjs tests/v32-calendar-redesign.test.mjs tests/continuita-annullamento-lezioni.test.mjs tests/continuita-tesseramenti-corso.test.mjs
+      - run: npx eslint app/area-personale/corsi/page.tsx lib/course-ui.ts 'app/gestionale/calendario-visivo/[id]/page.tsx' 'app/gestionale/corsi/[id]/page.tsx' app/gestionale/calendario-visivo/page.tsx app/istruttore/page.tsx app/area-personale/page.tsx lib/tesseramenti-validita.ts
       - run: npm run typecheck

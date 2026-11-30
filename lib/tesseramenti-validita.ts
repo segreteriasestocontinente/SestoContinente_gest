@@ -9,6 +9,10 @@ export function statoTessera(t:TesseraValidita,oggi:string):string{
  const limite=new Date(oggi+'T12:00:00Z');limite.setUTCDate(limite.getUTCDate()+30);
  return t.scade_il<=limite.toISOString().slice(0,10)?'in_scadenza':'valida';
 }
+/** Shares the register's effective validity semantics; expiring cards are still valid. */
+export function tesseraValida(t:TesseraValidita,oggi:string):boolean{
+ const stato=statoTessera(t,oggi);return stato==='valida'||stato==='in_scadenza';
+}
 const labels:Record<string,string>={valida:'Valida',in_scadenza:'In scadenza',scaduta:'Scaduta',sospesa:'Sospesa',da_emettere:'Da emettere',non_ancora_valida:'Non ancora valida',non_verificabile:'Non verificabile'};
 export const tesseraLabel=(s:string)=>labels[s]??'Non verificabile';
 export const tesseraTone=(s:string):'success'|'warning'|'danger'|'neutral'=>s==='valida'?'success':s==='scaduta'||s==='sospesa'?'danger':s==='in_scadenza'||s==='da_emettere'||s==='non_ancora_valida'?'warning':'neutral';
