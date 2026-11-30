@@ -39,6 +39,13 @@ const catalog=(await ok(db.from('corsi').insert({nome:'QA Apnea '+run,tipo:'APNE
 const editionName='QA Corso '+run;
 const edition=(await ok(db.from('edizioni_corsi').insert({corso_id:catalog,stagione_id:season,nome:editionName,inizio:date(0),fine:date(30),direttore_id:director.id,massimo_partecipanti:1,costo_corso:0}).select('id').single())).id;
 const studentClient=await session(member),otherClient=await session(other);
+// Only when the candidate schema is present: seed an explicitly configured synthetic issuer.
+// No production issuer is assumed. Earlier RC test workflows retain their original fixture.
+const adminClient=await session(admin);
+const issuerProbe=await adminClient.from('enti_tesseramento_p321').select('id').limit(1);
+if(!issuerProbe.error){
+ await ok(adminClient.from('enti_tesseramento_p321').insert({nome:'QA',ambito_numero:'non_univoco',numero_obbligatorio:false,numero_case_sensitive:true,regola_scadenza:'manuale'}));
+}else if(!['PGRST205','42P01'].includes(issuerProbe.error.code))throw Error('Issuer fixture: '+issuerProbe.error.message);
 // PostgREST reale, non solo SQL diretto: un socio separato prova la stessa payload del form.
 const apiProbe=await otherClient.from('rettifiche_anagrafiche').insert({persona_id:unrelated.id,richiedente_id:other.id,nome:'Collaudo API',cognome:unrelated.label,data_nascita:null,luogo_nascita:null,provincia_nascita:null,stato_nascita:null,sesso_cf:null,codice_fiscale:null},{defaultToNull:false}).select('id').single();
 if(apiProbe.error)throw Error('Rettifica PostgREST: '+apiProbe.error.code+' '+apiProbe.error.message);

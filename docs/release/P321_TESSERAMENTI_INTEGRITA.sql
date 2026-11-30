@@ -152,11 +152,11 @@ CREATE TABLE public.tesseramenti_richieste_p321 (
 ALTER TABLE public.tesseramenti_richieste_p321 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.tesseramenti_richieste_p321 FROM PUBLIC,anon,authenticated;
 -- Serializes low-volume association writes with eligibility checks. No structural read RPC.
-CREATE FUNCTION public.blocco_tess_p321() RETURNS void LANGUAGE sql VOLATILE SET search_path TO '' AS $
+CREATE FUNCTION public.blocco_tess_p321() RETURNS void LANGUAGE sql VOLATILE SET search_path TO '' AS $$
  SELECT pg_catalog.pg_advisory_xact_lock(321,3701);
-$;
+$$;
 REVOKE ALL ON FUNCTION public.blocco_tess_p321() FROM PUBLIC,anon,authenticated;
-CREATE FUNCTION public.proteggi_ente_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+CREATE FUNCTION public.proteggi_ente_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 BEGIN
  PERFORM public.blocco_tess_p321();
  NEW.nome:=btrim(regexp_replace(NEW.nome,'[[:space:]]+',' ','g'));
@@ -167,11 +167,11 @@ BEGIN
   RAISE EXCEPTION 'Identità e numerazione ente già utilizzate' USING ERRCODE='P3702';
  END IF;
  RETURN NEW;
-END $;
+END $$;
 CREATE TRIGGER proteggi_ente_tess_p321 BEFORE INSERT OR UPDATE ON public.enti_tesseramento_p321 FOR EACH ROW EXECUTE FUNCTION public.proteggi_ente_tess_p321();
 REVOKE ALL ON FUNCTION public.proteggi_ente_tess_p321() FROM PUBLIC,anon,authenticated;
 CREATE OR REPLACE FUNCTION public.proteggi_tesseramento_p321() RETURNS trigger
- LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE e public.enti_tesseramento_p321%ROWTYPE; a public.adesioni%ROWTYPE; n text;
 BEGIN
  PERFORM public.blocco_tess_p321();
@@ -207,11 +207,11 @@ BEGIN
   END IF;
  END IF;
  RETURN NEW;
-END $;
+END $$;
 DROP TRIGGER proteggi_tesseramento_p321 ON public.tesseramenti;
 CREATE TRIGGER proteggi_tesseramento_p321 BEFORE INSERT OR UPDATE OR DELETE ON public.tesseramenti FOR EACH ROW EXECUTE FUNCTION public.proteggi_tesseramento_p321();
 -- Prevent moving the member/season through the parent adhesion.
-CREATE FUNCTION public.proteggi_adesione_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+CREATE FUNCTION public.proteggi_adesione_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 BEGIN
  PERFORM public.blocco_tess_p321();
  IF (NEW.persona_id,NEW.stagione_id) IS DISTINCT FROM (OLD.persona_id,OLD.stagione_id)
@@ -220,14 +220,14 @@ BEGIN
   RAISE EXCEPTION 'Adesione collegata a tesseramenti: identità immutabile' USING ERRCODE='P3702';
  END IF;
  RETURN NEW;
-END $;
+END $$;
 CREATE TRIGGER proteggi_adesione_tess_p321 BEFORE UPDATE OF persona_id,stagione_id,stato ON public.adesioni FOR EACH ROW EXECUTE FUNCTION public.proteggi_adesione_tess_p321();
 REVOKE ALL ON FUNCTION public.proteggi_adesione_tess_p321() FROM PUBLIC,anon,authenticated;
-CREATE FUNCTION public.serializza_iscrizione_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+CREATE FUNCTION public.serializza_iscrizione_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 BEGIN
  IF NEW.stato='iscritto' THEN PERFORM public.blocco_tess_p321(); END IF;
  RETURN NEW;
-END $;
+END $$;
 -- Alphabetically before existing eligibility validation trigger.
 CREATE TRIGGER aaa_serializza_iscrizione_tess_p321 BEFORE INSERT OR UPDATE OF persona_id,edizione_id,stato ON public.iscrizioni_corsi FOR EACH ROW EXECUTE FUNCTION public.serializza_iscrizione_tess_p321();
 REVOKE ALL ON FUNCTION public.serializza_iscrizione_tess_p321() FROM PUBLIC,anon,authenticated;
@@ -244,7 +244,7 @@ REVOKE INSERT ON public.tesseramenti FROM PUBLIC,anon,authenticated;
 REVOKE INSERT(id,adesione_id,ente,numero_tessera,emessa_il,scade_il,stato,note,revisione,ente_id) ON public.tesseramenti FROM PUBLIC,anon,authenticated;
 REVOKE UPDATE(ente_id) ON public.tesseramenti FROM PUBLIC,anon,authenticated;
 CREATE FUNCTION public.registra_tesseramenti_p321(p_ente uuid,p_righe jsonb) RETURNS uuid[]
- LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE e public.enti_tesseramento_p321%ROWTYPE; a public.adesioni%ROWTYPE; x record; prior public.tesseramenti_richieste_p321%ROWTYPE;
  v uuid; fingerprint text; results uuid[]:=ARRAY[]::uuid[];
 BEGIN
@@ -271,12 +271,12 @@ BEGIN
   results:=array_append(results,v);
  END LOOP;
  RETURN results;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.registra_tesseramenti_p321(uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.registra_tesseramenti_p321(uuid,jsonb) TO authenticated;
 -- Renewal in place plus immutable previous period, never replace current validity with a future period.
 CREATE FUNCTION public.rinnova_tesseramento_p321(p_id uuid,p_revisione bigint,p_adesione uuid,p_ente text,p_numero text,p_emessa date,p_scade date,p_note text)
- RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+ RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE t public.tesseramenti%ROWTYPE; v uuid;
 BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
@@ -287,18 +287,18 @@ BEGIN
  v:=public.aggiorna_tesseramento_p321(p_id,p_revisione,p_adesione,p_ente,p_numero,p_emessa,p_scade,'attiva',p_note);
  UPDATE public.tesseramenti_revisioni SET tipo='rinnovo' WHERE tessera_id=p_id AND revisione=p_revisione;
  RETURN v;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.rinnova_tesseramento_p321(uuid,bigint,uuid,text,text,date,date,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.rinnova_tesseramento_p321(uuid,bigint,uuid,text,text,date,date,text) TO authenticated;
 -- Existing delete paths remain accountable; history cascades when its adhesion is lawfully erased.
 CREATE OR REPLACE FUNCTION public.storico_tesseramento_p321() RETURNS trigger
- LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 BEGIN
  INSERT INTO public.tesseramenti_revisioni(tessera_id,adesione_id,revisione,operazione,dati,attore_id,tipo)
  VALUES(OLD.id,OLD.adesione_id,OLD.revisione,TG_OP,to_jsonb(OLD),auth.uid(),CASE WHEN TG_OP='DELETE' THEN 'eliminazione' ELSE 'rettifica' END);
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
-END $;
+END $$;
 
 
 -- Include new tables in the pre-existing account-erasure plan, not just cascade:
@@ -328,5 +328,24 @@ BEGIN
  d:=replace(d,a,'UPDATE public.tesseramenti_revisioni SET attore_id=NULL WHERE attore_id=p_utente; DELETE FROM public.tesseramenti_richieste_p321 WHERE attore_id=p_utente; '||a);
  EXECUTE d;
 END $privacy$;
+
+
+-- Acquire the shared advisory lock before PostgreSQL locks target rows.
+-- Existing row triggers retain defense in depth; avoid inverted row/advisory locks.
+CREATE FUNCTION public.serializza_scrittura_tess_p321() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+BEGIN
+ PERFORM public.blocco_tess_p321();
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION public.serializza_scrittura_tess_p321() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER aaa_tess_statement_lock BEFORE INSERT OR UPDATE OR DELETE ON public.tesseramenti
+ FOR EACH STATEMENT EXECUTE FUNCTION public.serializza_scrittura_tess_p321();
+CREATE TRIGGER aaa_tess_statement_lock BEFORE INSERT OR UPDATE OR DELETE ON public.adesioni
+ FOR EACH STATEMENT EXECUTE FUNCTION public.serializza_scrittura_tess_p321();
+CREATE TRIGGER aaa_tess_statement_lock BEFORE INSERT OR UPDATE OR DELETE ON public.enti_tesseramento_p321
+ FOR EACH STATEMENT EXECUTE FUNCTION public.serializza_scrittura_tess_p321();
+CREATE TRIGGER aaa_tess_statement_lock BEFORE INSERT OR UPDATE OR DELETE ON public.iscrizioni_corsi
+ FOR EACH STATEMENT EXECUTE FUNCTION public.serializza_scrittura_tess_p321();
 
 COMMIT;

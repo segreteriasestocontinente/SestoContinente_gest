@@ -73,6 +73,7 @@ const bid=same[0].data[0];
 await denied(register(admin.api,[{...row,richiesta_id:randomUUID(),adesione_id:c.id,numero:'qa-b'}]));
 const third={...row,richiesta_id:randomUUID(),adesione_id:c.id,numero:'QA-C',emessa:romeToday,scade:plus(10),stato:'sospesa'};
 const [cid]=await ok(register(sec.api,[third]));
+await ok(db.from('impostazioni_promemoria').upsert({tipo:'tesseramento',attivo:true,giorni_anticipo:[30,15,7]},{onConflict:'tipo'}));
 const getNotices=async card=>ok(db.from('notifiche').select('riferimento').eq('tipo','tesseramento').like('riferimento',card+':%'));
 await ok(db.rpc('genera_promemoria_tessere'));assert.equal((await getNotices(bid)).length,1);assert.equal((await getNotices(cid)).length,0);
 await ok(db.rpc('genera_promemoria_tessere'));assert.equal((await getNotices(bid)).length,1);

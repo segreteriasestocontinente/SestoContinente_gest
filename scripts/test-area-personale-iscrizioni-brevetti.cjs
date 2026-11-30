@@ -56,6 +56,48 @@ async function main(){
   assert.equal(await scalar(ss,"select count(*)::int from public.iscrizioni_corsi where edizione_id=$1 and stato='iscritto'",[edition]),3);
   assert.equal(await scalar(root,"select massimo_partecipanti from public.edizioni_corsi where id=$1",[edition]),1);
   console.log('OK richieste, conferma con tessera, nessun limite, no duplicati/direttore');
+
+  // Gate only when the TESS candidate is installed; same existing isolated runner.
+  if(await scalar(root,"select to_regprocedure('public.aggiorna_tesseramento_p321(uuid,bigint,uuid,text,text,date,date,text,text)') is not null")){
+   const competitor=await session(users[4]);
+   await competitor.query("set statement_timeout='10s'");
+   const edition2=await scalar(ss,"insert into public.edizioni_corsi(corso_id,stagione_id,nome,inizio,fine,direttore_id,massimo_partecipanti) values($1,$2,$3,current_date,current_date+30,$4,1) returning id",[catalog,season,'QA race '+randomUUID(),dir]);
+   const req2=await scalar(sa,'select public.richiedi_iscrizione_corso($1,$2)',[edition2,a]);
+   const card=(await root.query("select id,ente,numero_tessera,emessa_il,scade_il,revisione from public.tesseramenti where adesione_id=$1",[adhesionA])).rows[0];
+   const change=async(client,revision,state)=>scalar(client,'select public.aggiorna_tesseramento_p321($1,$2,$3,$4,$5,$6,$7,$8,$9)',[card.id,revision,adhesionA,card.ente,card.numero_tessera,card.emessa_il,card.scade_il,state,null]);
+   const confirm=client=>client.query("update public.iscrizioni_corsi set stato='iscritto' where id=$1",[req2]);
+   const blocked=async client=>{
+    for(let i=0;i<100;i++){
+     if(await scalar(root,"select exists(select 1 from pg_locks where pid=$1 and locktype='advisory' and not granted)",[client.processID]))return;
+     await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    throw Error('Concurrent transaction did not wait for TESS lock');
+   };
+   await ss.query('begin');
+   let result;
+   try{
+    await change(ss,Number(card.revisione),'sospesa');
+    result=confirm(competitor).then(()=>null,e=>e);
+    await blocked(competitor);
+    await ss.query('commit');
+   }catch(e){await ss.query('rollback');if(result)await result;throw e;}
+   assert.equal((await result)?.code,'P3413','suspension committed before confirmation');
+   assert.equal(await scalar(root,'select stato from public.iscrizioni_corsi where id=$1',[req2]),'in_attesa');
+   await change(ss,Number(card.revisione)+1,'attiva');
+   await ss.query('begin');
+   try{
+    await confirm(ss);
+    result=change(competitor,Number(card.revisione)+2,'sospesa').then(()=>null,e=>e);
+    await blocked(competitor);
+    await ss.query('commit');
+   }catch(e){await ss.query('rollback');await result;throw e;}
+   assert.equal(await result,null);
+   assert.equal(await scalar(root,'select stato from public.iscrizioni_corsi where id=$1',[req2]),'iscritto','already confirmed enrollment is preserved');
+   assert.equal(await scalar(root,'select stato from public.tesseramenti where id=$1',[card.id]),'sospesa');
+   await change(ss,Number(card.revisione)+3,'attiva');
+   console.log('PASS TESS-007 both serial orders of enrollment confirmation and card suspension');
+  }
+
   await sa.query("insert into public.contatti_emergenza(persona_id,nominativo,telefono) values($1,'Contatto QA','+39 1234567')",[a]);
   await sa.query("update public.contatti_emergenza set telefono='12345678' where persona_id=$1",[a]);
   assert.equal(await scalar(ss,'select telefono from public.contatti_emergenza where persona_id=$1',[a]),'12345678');

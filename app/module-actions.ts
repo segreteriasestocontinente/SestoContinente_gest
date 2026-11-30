@@ -233,6 +233,7 @@ export async function saveModuleRecord(form:FormData) {
  else query=supabase.from(module.table).insert(changes).select('id').single();
  const {error}=await query;
  if(error) {
+  if(key==='tesseramenti'&&['40P01','40001'].includes(error.code??''))return {error:'Operazioni simultanee: nessuna modifica confermata. Riapri la tessera e riprova.'};
   if(key==='tesseramenti'&&error.code==='P3701')return {error:'La tessera è stata modificata da un altro operatore. Riaprila prima di riprovare.'};
   if(key==='tesseramenti'&&error.code==='P3702')return {error:'Non puoi riassegnare una tessera a un altro socio o ente.'};
   if(key==='tesseramenti'&&error.code==='23505')return {error:'Tesseramento o numero già registrato secondo le regole dell’ente.'};
