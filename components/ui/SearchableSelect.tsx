@@ -9,7 +9,7 @@ export default function SearchableSelect({name,id,options,value='',required=fals
  useEffect(()=>setSelected(value),[value]);
  const terms=useMemo(()=>localSearchTerms(query),[query]);
  const matches=useMemo(()=>options.filter(option=>matchesLocalSearch(option.label,terms)),[options,terms]);
- const visible=useMemo(()=>options.filter(option=>option.value===selected||matches.includes(option)),[options,matches,selected]);
+ const visible=useMemo(()=>{const ids=new Set(matches.map(option=>option.value));return options.filter(option=>option.value===selected||ids.has(option.value));},[options,matches,selected]);
  return <div ref={root} className="sc-reference-select">
  {options.length>12&&<><label htmlFor={searchId} className="sc-field-hint">Cerca tra le opzioni: {label}</label><input id={searchId} type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Filtra l’elenco" data-dirty-ignore/><span className="sc-field-hint" aria-live="polite">{matches.length} risultati{selected&&!matches.some(o=>o.value===selected)&&' · selezione attuale mantenuta'}</span></>}
  <select aria-label={label} aria-describedby={describedBy} id={id} name={name} required={required} value={selected} data-dirty-initial={value} onChange={e=>setSelected(e.target.value)}>
