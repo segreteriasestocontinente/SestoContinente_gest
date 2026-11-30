@@ -124,7 +124,7 @@ BEGIN
  IF OLD.stato='annullato' OR NEW.stato<>'annullato' THEN RETURN NEW; END IF;
  IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
  INSERT INTO public.notifiche(utente_id,tipo,riferimento,titolo,messaggio)
- SELECT u.utente_id,'calendario',v_reference,'Corso annullato','Il corso è stato annullato. Controlla il calendario e contatta la segreteria per eventuali quote o rimborsi.'
+ SELECT u.utente_id,'calendario',v_reference,'Corso annullato',pg_catalog.format('Il corso «%s» è stato annullato. Controlla il calendario e contatta la segreteria per eventuali quote o rimborsi.',NEW.nome)
  FROM (
   SELECT cp.utente_id FROM public.iscrizioni_corsi i JOIN public.collegamenti_persone cp ON cp.persona_id=i.persona_id WHERE i.edizione_id=NEW.id AND i.stato IN ('in_attesa','iscritto')
   UNION SELECT cp.utente_id FROM public.assegnazioni_istruttori a JOIN public.collegamenti_persone cp ON cp.persona_id=a.persona_id WHERE a.edizione_id=NEW.id

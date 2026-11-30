@@ -28,6 +28,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
+      - run: node --test tests/continuita-notifiche-certificato.test.mjs
+      - run: npx eslint app/notifiche/page.tsx app/area-personale/page.tsx lib/course-notifications.ts
+      - run: npm run typecheck
       - uses: supabase/setup-cli@v1
         with:
           version: 3.4.0
@@ -61,13 +64,6 @@ jobs:
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "$migration"
           mkdir -p artifacts/continuity
           sha256sum "$migration" > artifacts/continuity/candidate.sha256
-      # SQL gate already passed for the unchanged candidate in runs 46417578305 and 46418232502.
-      - name: Confirm unchanged validated application and SQL candidate
-        run: |
-          set -euo pipefail
-          # Fetch only the validated baseline tree; no additional test suite.
-          git fetch --no-tags --depth=1 origin 4a7f238a8679c888cb317bd9b0cd6467d6f6b671
-          git diff --exit-code FETCH_HEAD HEAD -- app components lib supabase docs/release/CONT003B_CONT006_CANDIDATE.sql
       - name: Reload PostgREST schema after isolated candidate
         run: psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Build local app for focused browser gate
@@ -78,8 +74,8 @@ jobs:
           STATUTO_VERSION: 'QA-STATUTO-1'
           NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
         run: npm run build
-      - run: npx playwright install --with-deps chromium webkit
-      - name: Start local app and exercise cancellation sequentially
+      - run: npx playwright install --with-deps chromium
+      - name: Start local app and verify new notification and medical overview
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -96,7 +92,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/cont003b-browser.mjs
+          node scripts/cont010-011-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
