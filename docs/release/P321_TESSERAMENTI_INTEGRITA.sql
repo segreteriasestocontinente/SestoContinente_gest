@@ -147,7 +147,7 @@ ALTER TABLE public.tesseramenti_revisioni ADD CONSTRAINT tess_revisioni_attore_f
 CREATE TABLE public.tesseramenti_richieste_p321 (
  id uuid PRIMARY KEY, adesione_id uuid NOT NULL REFERENCES public.adesioni(id) ON DELETE CASCADE,
  attore_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
- tessera_id uuid NOT NULL, impronta text NOT NULL CHECK(impronta ~ '^[0-9a-f]{64})
+ tessera_id uuid NOT NULL, impronta text NOT NULL CHECK(char_length(impronta)=64 AND impronta !~ '[^0-9a-f]')
 );
 ALTER TABLE public.tesseramenti_richieste_p321 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.tesseramenti_richieste_p321 FROM PUBLIC,anon,authenticated;

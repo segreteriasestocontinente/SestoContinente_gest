@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti' }}
 jobs:
   member-qa:
     name: 3.2.1 recovery ACL and full E2E gate
@@ -132,7 +135,7 @@ jobs:
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Apply Tesseramenti security candidate locally only
-        if: github.ref_name == 'fix/3.2.1-tesseramenti'
+        if: (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti'
         run: |
           set -euo pipefail
           case "$QA_DB_URL" in *127.0.0.1*|*localhost*) ;; *) exit 1 ;; esac
@@ -160,7 +163,7 @@ jobs:
       - name: PostgreSQL e RLS
         run: MEMBER_QA_DATABASE_URL="$QA_DB_URL" node scripts/test-area-personale-iscrizioni-brevetti.cjs
       - name: Build Next.js con endpoint locale
-        if: ${{ !cancelled() && steps.local.outcome == 'success' }}
+        if: ${{ success() && steps.local.outcome == 'success' }}
         id: build
         run: npm run build
       - name: Avvia app locale

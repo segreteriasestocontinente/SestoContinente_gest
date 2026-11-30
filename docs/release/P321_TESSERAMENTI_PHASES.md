@@ -8,3 +8,5 @@ Account-erasure plan includes snapshot and request counts/hashes, and anonymizes
 
 ## 050d481 follow-up
 Fixed invalid dollar-quoting of eight SQL functions (migration syntax). Added statement-level lock ordering and deterministic two-session test for suspension vs enrollment in both serial orders. Existing browser fixture now configures only a synthetic issuer locally. No additional CI workflow. Parallel branch 0769dcb includes overlapping AUD-014/015 and a failed SQL migration; do not merge blindly. Issuer-based mandatory number policy and actual issue-date rule need one reconciled contract before integrated release; no silent change of eligibility rules. No production changes.
+
+The definitive 050d481 log identified an additional truncated fingerprint CHECK. Replaced with length + hexadecimal character validation, inspected paired dollar delimiters. Existing isolated workflow now fails fast before build when migration or security checks fail; same branch obsolete dedicated runs can be superseded, and PR triggers include the TESS gate. No new workflow created.
