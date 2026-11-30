@@ -270,6 +270,7 @@ export async function saveModuleRecord(form:FormData) {
    return {error:`Corsia${params.get('corsia')?' '+params.get('corsia'):''} già prenotata${params.get('inizio')&&params.get('fine')?' dalle '+formatRome(params.get('inizio')!)+' alle '+formatRome(params.get('fine')!):' nell’intervallo richiesto'}. Scegli un’altra corsia o modifica l’orario.`,field:'corsia_id'};
   }
   if(key==='prenotazioni'&&error.code==='23505')return {error:"Questa corsia è già associata alla lezione."};
+  if(key==='iscrizioni'&&['P3801','P3802'].includes(error.code??''))return {error:'Iscrizione con riserva: la frequenza non è ancora abilitabile. Apri la scheda del corso.'};
   if(key==='iscrizioni'&&error.code==='P3413')return {error:"Il socio non soddisfa i requisiti di iscrizione."};
   if(key==='addebiti'&&error.code==='P3412')return {error:id?'La quota non può essere riassegnata.':'Seleziona un’iscrizione attiva.'};
   if(key==='anagrafiche'&&error.code==='P3512')return {field:'codice_fiscale',error:'Identità incompleta potenzialmente già presente. Verifica le anagrafiche esistenti prima di registrare una nuova persona.',href:'/gestionale/moduli/anagrafiche'};
