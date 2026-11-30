@@ -115,7 +115,7 @@ BEGIN
  riferimento:=coalesce(p_data,greatest(inizio,oggi));
  IF e.stato NOT IN ('programmato','attivo') AND NOT (p_finale AND e.stato='concluso') THEN b:=array_append(b,'corso_non_operativo'); END IF;
  IF e.direttore_id=i.persona_id OR EXISTS(SELECT 1 FROM public.assegnazioni_istruttori a WHERE a.edizione_id=e.id AND a.persona_id=i.persona_id)
- OR (EXISTS(SELECT 1 FROM public.qualifiche_istruttori q WHERE q.persona_id=i.persona_id) AND NOT EXISTS(SELECT 1 FROM public.deroghe_iscrizioni_corsi d WHERE d.iscrizione_id=i.id)) THEN b:=array_append(b,'incompatibilita_istruttore'); END IF;
+ OR (EXISTS(SELECT 1 FROM public.qualifiche_istruttori q WHERE q.persona_id=i.persona_id) AND NOT EXISTS(SELECT 1 FROM public.deroghe_iscrizioni_corsi der WHERE der.iscrizione_id=i.id)) THEN b:=array_append(b,'incompatibilita_istruttore'); END IF;
  IF NOT EXISTS(SELECT 1 FROM public.adesioni a WHERE a.persona_id=i.persona_id AND a.stagione_id=e.stagione_id AND a.stato='attiva') THEN b:=array_append(b,'adesione'); END IF;
  SELECT * INTO r FROM public.regole_riserva_corso WHERE edizione_id=e.id;
  IF NOT FOUND THEN RETURN array_append(b,'regole_non_configurate'); END IF;
