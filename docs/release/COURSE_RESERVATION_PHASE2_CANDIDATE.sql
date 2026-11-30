@@ -13,6 +13,7 @@ $preflight$;
 CREATE SCHEMA sesto_riserva_privata;
 REVOKE ALL ON SCHEMA sesto_riserva_privata FROM PUBLIC,anon,authenticated,service_role;
 ALTER TABLE public.iscrizioni_corsi ADD COLUMN riserva_abilitata_il timestamptz;
+CREATE INDEX iscrizioni_riserva_pendenti ON public.iscrizioni_corsi(persona_id,id) WHERE stato='in_attesa' AND riserva_autorizzata_il IS NOT NULL AND riserva_abilitata_il IS NULL;
 -- Regole esplicite per edizione; nessuna età minima/equipollenza precompilata.
 CREATE TABLE public.regole_riserva_corso (
  edizione_id uuid PRIMARY KEY REFERENCES public.edizioni_corsi(id),
@@ -87,7 +88,8 @@ BEGIN
  ELSE
   IF NOT sesto_riserva_privata.responsabile(NEW.iscrizione_id) THEN RAISE EXCEPTION 'Verifica riservata al responsabile' USING ERRCODE='42501'; END IF;
   IF TG_OP='UPDATE' AND NEW.iscrizione_id<>OLD.iscrizione_id THEN RAISE EXCEPTION 'Iscrizione immutabile' USING ERRCODE='P3803'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND i.riserva_autorizzata_il IS NOT NULL AND i.stato IN ('in_attesa','iscritto','concluso')) THEN RAISE EXCEPTION 'Riserva non disponibile' USING ERRCODE='P3803'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND i.riserva_autorizzata_il IS NOT NULL AND i.stato IN ('in_attesa','iscritto')) THEN RAISE EXCEPTION 'Riserva non disponibile' USING ERRCODE='P3803'; END IF;
+  IF NEW.esito_finale AND NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i JOIN public.edizioni_corsi e ON e.id=i.edizione_id WHERE i.id=NEW.iscrizione_id AND i.stato='iscritto' AND e.fine<=(now() AT TIME ZONE 'Europe/Rome')::date AND NOT EXISTS(SELECT 1 FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL AND l.fine>now())) THEN RAISE EXCEPTION 'Verifica finale anticipata rispetto al termine delle attività' USING ERRCODE='P3803'; END IF;
   NEW.approvata_il:=clock_timestamp();NEW.approvata_da:=auth.uid();
  END IF;
  RETURN NEW;
@@ -199,11 +201,28 @@ REVOKE ALL ON FUNCTION public.proteggi_iscrizione_riserva() FROM PUBLIC,anon,aut
 DO $locks$
 DECLARE t text;
 BEGIN
- FOREACH t IN ARRAY ARRAY['regole_riserva_corso','verifiche_riserva_corso','approvazioni_didattiche_riserva','certificati_medici','brevetti_allievi','persone','relazioni_tutori','edizioni_corsi','lezioni','richieste','provenienza_accettazioni_storiche','presenze','enti_tesseramento_p321','assegnazioni_istruttori','collegamenti_persone','qualifiche_istruttori','deroghe_iscrizioni_corsi'] LOOP
+ FOREACH t IN ARRAY ARRAY['regole_riserva_corso','verifiche_riserva_corso','approvazioni_didattiche_riserva','certificati_medici','brevetti_allievi','persone','relazioni_tutori','edizioni_corsi','lezioni','richieste','provenienza_accettazioni_storiche','presenze','enti_tesseramento_p321','assegnazioni_istruttori','collegamenti_persone','qualifiche_istruttori','deroghe_iscrizioni_corsi','addebiti_corsi'] LOOP
   EXECUTE format('CREATE TRIGGER aaa_riserva_statement_lock BEFORE INSERT OR UPDATE OR DELETE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION public.serializza_scrittura_tess_p321()',t);
  END LOOP;
 END;
 $locks$;
+-- Incasso anticipato: ammissibile nella stagione attiva su riserva autorizzata,
+-- non su una richiesta semplice. Una quota esistente rimane legata alla stessa iscrizione.
+CREATE OR REPLACE FUNCTION public.verifica_iscrizione_quota_attiva() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $fn$
+BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF NEW.iscrizione_id IS DISTINCT FROM OLD.iscrizione_id THEN RAISE EXCEPTION 'Impossibile riassegnare una quota esistente' USING ERRCODE='P3412'; END IF;
+  RETURN NEW;
+ END IF;
+ IF NOT EXISTS(
+  SELECT 1 FROM public.iscrizioni_corsi i JOIN public.edizioni_corsi e ON e.id=i.edizione_id JOIN public.stagioni s ON s.id=e.stagione_id
+  WHERE i.id=NEW.iscrizione_id AND s.attiva IS TRUE AND
+  ((i.stato='iscritto' AND e.stato='attivo') OR (i.stato='in_attesa' AND i.riserva_autorizzata_il IS NOT NULL AND e.stato IN ('programmato','attivo')))
+ ) THEN RAISE EXCEPTION 'Iscrizione o riserva non addebitabile nella stagione attiva' USING ERRCODE='P3412'; END IF;
+ RETURN NEW;
+END;
+$fn$;
 -- Le presenze già registrate non vengono riscritte; un nuovo presente non può precedere l'attivazione.
 CREATE FUNCTION sesto_riserva_privata.verifica_presenza_riserva() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
