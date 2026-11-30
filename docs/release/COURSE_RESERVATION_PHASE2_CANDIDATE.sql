@@ -13,6 +13,8 @@ $preflight$;
 CREATE SCHEMA sesto_riserva_privata;
 REVOKE ALL ON SCHEMA sesto_riserva_privata FROM PUBLIC,anon,authenticated,service_role;
 ALTER TABLE public.iscrizioni_corsi ADD COLUMN riserva_abilitata_il timestamptz;
+ALTER TABLE public.iscrizioni_corsi ADD COLUMN modalita_ordinaria_verificata boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN public.iscrizioni_corsi.modalita_ordinaria_verificata IS 'Conferma ordinaria atomica con il medesimo motore di idoneità della riserva; nessuna modifica alle iscrizioni storiche.';
 CREATE INDEX iscrizioni_riserva_pendenti ON public.iscrizioni_corsi(persona_id,id) WHERE stato='in_attesa' AND riserva_autorizzata_il IS NOT NULL AND riserva_abilitata_il IS NULL;
 -- Regole esplicite per edizione; nessuna età minima/equipollenza precompilata.
 CREATE TABLE public.regole_riserva_corso (
@@ -161,14 +163,23 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE staff boolean:=auth.uid() IS NOT NULL AND coalesce(public.is_staff(),false) AND coalesce(public.account_corrente_abilitato(),false);
 BEGIN
  IF TG_OP='INSERT' THEN
-  IF NEW.riserva_abilitata_il IS NOT NULL THEN RAISE EXCEPTION 'Attivazione non impostabile' USING ERRCODE='P3851'; END IF;
-  IF NEW.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
+  IF NEW.riserva_abilitata_il IS NOT NULL OR NEW.modalita_ordinaria_verificata THEN RAISE EXCEPTION 'Attivazione non impostabile' USING ERRCODE='P3851'; END IF;
+  IF NEW.riserva_autorizzata_il IS NULL THEN
+   IF NEW.stato='iscritto' THEN RAISE EXCEPTION 'Confermare mediante il percorso di idoneità verificata' USING ERRCODE='P3852'; END IF;
+   RETURN NEW;
+  END IF;
   IF NOT staff THEN RAISE EXCEPTION 'Riserva non autorizzata' USING ERRCODE='42501'; END IF;
   IF NEW.stato<>'in_attesa' THEN RAISE EXCEPTION 'Riserva non operativa' USING ERRCODE='P3852'; END IF;
   NEW.riserva_autorizzata_il:=clock_timestamp();NEW.iscritta_il:=NEW.riserva_autorizzata_il;
   RETURN NEW;
  END IF;
  IF NEW.riserva_abilitata_il IS DISTINCT FROM OLD.riserva_abilitata_il THEN RAISE EXCEPTION 'Attivazione non modificabile' USING ERRCODE='P3851'; END IF;
+ IF NEW.modalita_ordinaria_verificata IS DISTINCT FROM OLD.modalita_ordinaria_verificata THEN
+  IF NOT staff OR OLD.modalita_ordinaria_verificata OR NOT NEW.modalita_ordinaria_verificata
+  OR OLD.stato<>'iscritto' OR NEW.stato<>'iscritto' OR OLD.riserva_autorizzata_il IS NULL OR OLD.riserva_abilitata_il IS NULL
+  OR OLD.riserva_autorizzata_il<transaction_timestamp() OR OLD.riserva_abilitata_il<transaction_timestamp()
+  THEN RAISE EXCEPTION 'Modalità di conferma non modificabile' USING ERRCODE='P3851'; END IF;
+ END IF;
  IF NEW.riserva_autorizzata_il IS DISTINCT FROM OLD.riserva_autorizzata_il THEN
   IF NOT staff OR OLD.riserva_autorizzata_il IS NOT NULL OR NEW.riserva_autorizzata_il IS NULL OR OLD.stato<>'in_attesa' OR NEW.stato<>'in_attesa' THEN RAISE EXCEPTION 'Autorizzazione immutabile' USING ERRCODE='P3851'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.edizioni_corsi e JOIN public.adesioni a ON a.stagione_id=e.stagione_id
@@ -179,7 +190,10 @@ BEGIN
   THEN RAISE EXCEPTION 'Richiesta non autorizzabile' USING ERRCODE='P3852'; END IF;
   NEW.riserva_autorizzata_il:=clock_timestamp(); -- conserva la data della richiesta originaria
  END IF;
- IF NEW.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
+ IF NEW.riserva_autorizzata_il IS NULL THEN
+  IF NEW.stato='iscritto' AND OLD.stato IS DISTINCT FROM NEW.stato THEN RAISE EXCEPTION 'Confermare mediante il percorso di idoneità verificata' USING ERRCODE='P3852'; END IF;
+  RETURN NEW;
+ END IF;
  IF NEW.iscritta_il IS DISTINCT FROM OLD.iscritta_il OR (NEW.persona_id,NEW.edizione_id) IS DISTINCT FROM (OLD.persona_id,OLD.edizione_id) THEN RAISE EXCEPTION 'Identità e data immutabili' USING ERRCODE='P3851'; END IF;
  IF NEW.stato=OLD.stato THEN RETURN NEW; END IF;
  IF NEW.stato IN ('ritirato','respinto') THEN RETURN NEW; END IF;
@@ -271,7 +285,7 @@ BEGIN
  IF i.stato IN ('ritirato','respinto','concluso') THEN RETURN jsonb_build_object('stato','storica','nome',nome,'cognome',cognome); END IF;
  b:=sesto_riserva_privata.blocchi(i.id,NULL,false);
  stato:=CASE WHEN i.stato='iscritto' AND i.riserva_abilitata_il IS NOT NULL THEN CASE WHEN cardinality(b)=0 THEN 'idonea' ELSE 'sospesa' END WHEN cardinality(b)=0 THEN 'pronta' ELSE 'con_riserva' END;
- RETURN jsonb_build_object('stato',stato,'nome',nome,'cognome',cognome,'blocchi',CASE WHEN dettagli THEN to_jsonb(b) ELSE '[]'::jsonb END);
+ RETURN jsonb_build_object('stato',stato,'modalita',CASE WHEN i.modalita_ordinaria_verificata THEN 'ordinaria' ELSE 'riserva' END,'nome',nome,'cognome',cognome,'blocchi',CASE WHEN dettagli THEN to_jsonb(b) ELSE '[]'::jsonb END);
 END;
 $fn$;
 REVOKE ALL ON FUNCTION sesto_riserva_privata.esito(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -341,6 +355,42 @@ BEGIN
  END LOOP;
 END;
 $promozioni$;
+-- Conferma ordinaria: stesso motore, ma tutto nella medesima transazione.
+-- Se anche un solo requisito manca, l'inserimento ordinario viene annullato; la
+-- segreteria può scegliere esplicitamente la riserva. La richiesta già esistente resta intatta.
+CREATE FUNCTION public.iscrivi_ordinaria_verificata(
+ p_edizione uuid,p_persona uuid,p_iscrizione uuid DEFAULT NULL,p_motivo text DEFAULT NULL,
+ p_requisiti_specifici boolean DEFAULT false,p_tutore boolean DEFAULT false,p_note text DEFAULT NULL
+) RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $fn$
+DECLARE v_id uuid:=coalesce(p_iscrizione,gen_random_uuid()); v_state text; v_istruttore boolean;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
+ IF p_requisiti_specifici IS DISTINCT FROM true OR p_tutore IS NULL THEN RAISE EXCEPTION 'Verificare espressamente i requisiti specifici' USING ERRCODE='P3852'; END IF;
+ PERFORM public.blocco_tess_p321();
+ SELECT EXISTS(SELECT 1 FROM public.qualifiche_istruttori WHERE persona_id=p_persona) INTO v_istruttore;
+ IF p_iscrizione IS NOT NULL THEN
+  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi WHERE id=v_id AND edizione_id=p_edizione AND persona_id=p_persona AND stato='in_attesa' AND riserva_autorizzata_il IS NULL FOR UPDATE) THEN RAISE EXCEPTION 'Richiesta non più disponibile' USING ERRCODE='P3852'; END IF;
+ END IF;
+ IF v_istruttore AND NOT EXISTS(SELECT 1 FROM public.deroghe_iscrizioni_corsi WHERE iscrizione_id=v_id) THEN
+  IF p_motivo IS NULL OR length(btrim(p_motivo)) NOT BETWEEN 5 AND 500 THEN RAISE EXCEPTION 'Serve la deroga istruttore' USING ERRCODE='P3521'; END IF;
+  INSERT INTO public.deroghe_iscrizioni_corsi(iscrizione_id,motivo) VALUES(v_id,btrim(p_motivo));
+ END IF;
+ IF p_iscrizione IS NULL THEN
+  INSERT INTO public.iscrizioni_corsi(id,edizione_id,persona_id,stato,riserva_autorizzata_il,note)
+  VALUES(v_id,p_edizione,p_persona,'in_attesa',clock_timestamp(),p_note);
+ ELSE
+  UPDATE public.iscrizioni_corsi SET riserva_autorizzata_il=clock_timestamp(),note=coalesce(p_note,note) WHERE id=v_id;
+ END IF;
+ INSERT INTO public.verifiche_riserva_corso(iscrizione_id,tutore_verificato,requisiti_specifici_verificati)
+ VALUES(v_id,p_tutore,true);
+ SELECT stato::text INTO v_state FROM public.iscrizioni_corsi WHERE id=v_id;
+ IF v_state IS DISTINCT FROM 'iscritto' THEN RAISE EXCEPTION 'Requisiti mancanti: scegli una riserva o regolarizza prima della conferma' USING ERRCODE='P3852'; END IF;
+ UPDATE public.iscrizioni_corsi SET modalita_ordinaria_verificata=true WHERE id=v_id;
+ RETURN v_id;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.iscrivi_ordinaria_verificata(uuid,uuid,uuid,text,boolean,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.iscrivi_ordinaria_verificata(uuid,uuid,uuid,text,boolean,boolean,text) TO authenticated;
 -- Routine business (non RPC prestazionale): invocabile solo dal cron di produzione già protetto.
 CREATE FUNCTION public.genera_promemoria_riserve() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
