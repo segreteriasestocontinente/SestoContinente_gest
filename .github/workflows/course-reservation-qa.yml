@@ -1,0 +1,32 @@
+name: QA iscrizioni con riserva - fase 1 OFF/OFF
+on:
+  push:
+    branches: ['feature/iscrizioni-con-riserva']
+    paths:
+      - 'app/**'
+      - 'components/CourseStudentPicker.tsx'
+      - 'lib/course-ui.ts'
+      - 'tests/v31-course-redesign.test.mjs'
+      - '.github/workflows/course-reservation-qa.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-no-real-credentials
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: node --test --test-name-pattern='Riserva Fase 1' tests/v31-course-redesign.test.mjs
+      - run: npm run typecheck
