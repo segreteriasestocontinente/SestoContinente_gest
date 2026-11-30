@@ -83,6 +83,8 @@ test('Presenze: salva solo i valori espliciti degli allievi ammessi, ritorna all
  f.set('attesa_'+person,JSON.stringify(snapshot));
  await assert.rejects(a.recordClassAttendance(f),/tab=presenze.*lezione=.*&p=2/);
  assert.deepEqual(written,{name:'salva_presenze_confrontate',args:{p_lezione:lesson,p_righe:[{persona_id:person,attesa:snapshot,presente:true,modifica_nota:false}]}});
+ f.set('attesa_'+person,JSON.stringify({...snapshot,id:person,presente:true}));
+ assert.match((await a.recordClassAttendance(f)).error,/Nessuna presenza modificata/);
 });
 test('Vincoli SQL già presenti e versioni protette; stampe complete o errore',()=>{
  const sql=read('supabase/migrations/20261125223000_patch_0019.sql');

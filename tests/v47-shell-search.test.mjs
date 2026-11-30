@@ -8,7 +8,7 @@ function load(path,imports={}){
  const js=ts.transpileModule(read(path),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const exports={};new Function('exports','require',js)(exports,n=>{if(n in imports)return imports[n];throw Error(n);});return exports;
 }
-const nav=load('lib/navigation.ts'),search=load('lib/global-search.ts');
+const nav=load('lib/navigation.ts'),search=load('lib/global-search.ts'),matcher=load('lib/search-match.ts');
 test('saluto usa solo il titolare univoco, mai email o persona rappresentata',()=>{
  assert.equal(nav.accountFirstName([{nome:' Anna Maria '}]),'Anna Maria');assert.equal(nav.accountFirstName([{nome:'a@b.it'}]),undefined);assert.equal(nav.accountFirstName([{nome:'Anna'},{nome:'Luca'}]),undefined);
  assert.equal(nav.greeting(nav.guestAccess),'Ciao');assert.equal(nav.greeting({...nav.guestAccess,enabled:true,firstName:'Roberta'}),'Ciao, Roberta');
@@ -42,7 +42,7 @@ test('nomi in maiuscolo normalizzati soltanto nella presentazione e iniziali del
  assert.equal(nav.initials({...nav.guestAccess,enabled:true,firstName:'Roberta',lastInitial:'m'}),'RM');
 });
 const uid='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002',edition='00000000-0000-4000-8000-000000000003';
-function harness({roles=[],enabled=true,signed=true,roleError=false,failTable}={}){
+function harness({roles=[],enabled=true,signed=true,roleError=false,failTable,overrides={}}={}){
  const calls=[];
  const rows={
   ruoli_utente:roles.map(ruolo=>({ruolo})),
@@ -55,11 +55,12 @@ function harness({roles=[],enabled=true,signed=true,roleError=false,failTable}={
   collegamenti_persone:[{persona_id:uid,utente_id:uid}],
   assegnazioni_istruttori:[{edizione_id:edition,persona_id:uid}]
  };
+ Object.assign(rows,overrides);
  const client={auth:{getUser:async()=>({data:{user:signed?{id:uid}:null},error:null})},rpc:async name=>{calls.push(['rpc',name]);return {data:enabled,error:null};},from(table){
-  calls.push(['from',table]);let data=[...(rows[table]??[])];
-  const api={select(...args){calls.push([table,'select',...args]);return api;},eq(key,value){calls.push([table,'eq',key,value]);if(key!=='utente_id'||table==='collegamenti_persone')data=data.filter(r=>r[key]===value);return api;},in(key,values){calls.push([table,'in',key,values]);data=data.filter(r=>values.includes(r[key]));return api;},ilike(){return api;},or(){return api;},order(){return api;},limit(n){calls.push([table,'limit',n]);data=data.slice(0,n);return api;},then(resolve,reject){return Promise.resolve({data,error:table===failTable||table==='ruoli_utente'&&roleError?{code:'error'}:null}).then(resolve,reject);}};return api;
+  calls.push(['from',table]);let data=[...(rows[table]??[])],range=null;
+  const api={select(...args){calls.push([table,'select',...args]);return api;},eq(key,value){calls.push([table,'eq',key,value]);if(key!=='utente_id'||table==='collegamenti_persone')data=data.filter(r=>r[key]===value);return api;},in(key,values){calls.push([table,'in',key,values]);data=data.filter(r=>values.includes(r[key]));return api;},ilike(){return api;},or(){return api;},order(){return api;},range(a,b){range=[a,b];return api;},limit(n){calls.push([table,'limit',n]);data=data.slice(0,n);return api;},then(resolve,reject){return Promise.resolve({data:range?data.slice(range[0],range[1]+1):data,error:table===failTable||table==='ruoli_utente'&&roleError?{code:'error'}:null}).then(resolve,reject);}};return api;
  }};
- const {globalSearch}=load('app/global-search-actions.ts',{'@/lib/supabase/server':{createClient:async()=>client},'@/lib/global-search':search});
+ const {globalSearch}=load('app/global-search-actions.ts',{'@/lib/supabase/server':{createClient:async()=>client},'@/lib/global-search':search,'@/lib/search-match':matcher});
  return {globalSearch,calls};
 }
 test('azione reale: anonimo, disabilitato e errore ruoli non interrogano entità',async()=>{
@@ -82,4 +83,15 @@ test('azione reale: staff, socio e istruttore hanno scope distinti',async()=>{
 test('azione reale: errori di una categoria sono dichiarati, non presentati come assenza certa',async()=>{
  const m=harness({roles:['segreteria'],failTable:'attrezzature'});const r=await m.globalSearch('Anna');
  assert.equal(r.partial,true);assert.ok(r.results.some(x=>x.category==='Corsi'));assert.ok(!r.results.some(x=>x.category==='Attrezzature'));
+});
+
+test('new global search: accents, duplicate enrollments before cap, and actual serial',async()=>{
+ const students=[...Array.from({length:250},(_,i)=>({id:String(i),persona_id:uid,sort_nome:'Éva',sort_cognome:'D’Angelo',stato:'iscritto'})),{id:'extra',persona_id:other,sort_nome:'Éva',sort_cognome:'D’Angelo',stato:'concluso'}];
+ const m=harness({roles:['segreteria'],overrides:{gest_elenco_iscrizioni_corsi:students,persone:[{id:uid,nome:'Éva',cognome:'D’Angelo'}],attrezzature:[{id:uid,codice:'X',matricola:'SR-123'}]}});
+ const r=await m.globalSearch("eva d'angelo");assert.equal(r.results.filter(x=>x.category==='Allievi').length,2);assert.equal(r.results.filter(x=>x.category==='Soci e persone').length,1);assert.equal(r.partial,false);
+ const serial=await m.globalSearch('sr-123');assert.ok(serial.results.some(x=>x.category==='Attrezzature'&&x.href==='/gestionale/attrezzature/'+uid));
+});
+test('new global search: bounded scan advertises incompleteness without disclosing unrelated records',async()=>{
+ const m=harness({roles:['segreteria'],overrides:{persone:Array.from({length:2501},(_,i)=>({id:uid,nome:'Non corrisponde',cognome:String(i)}))}});
+ const r=await m.globalSearch('inesistente');assert.equal(r.partial,true);assert.equal(r.results.length,0);
 });

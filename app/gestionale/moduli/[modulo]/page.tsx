@@ -11,6 +11,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect';
 import {StatusBadge,PageHeader,ButtonLink,Alert} from '@/components/ui/Primitives';
 import {moduleUi,cleanSearch,pageNumber,listHref as moduleListHref,entityLabel,singleSearchParams} from '@/lib/module-ui';
 import {tutteLePagine} from '@/lib/pagine';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {validLevel} from '@/lib/course-ui';
 import {dateFilter,searchTerms,memberTabForModule,secretariatLinks,maskedFiscalCode,displayName} from '@/lib/secretariat';
 import {romeDay,shiftDay,dayBounds} from '@/lib/calendar-tools';
@@ -153,16 +154,33 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
  const medical=modulo==='certificati';
  const missingQuery=medical&&!editId&&!dal&&!al&&(!stato||stato==='mancante')?supabase.from('allievi_senza_certificato').select('id,nome,cognome',{count:'exact'}):null;
  if(missingQuery&&personId)missingQuery.eq('id',personId);
- const medicalSearch=searchTerms(q)[0]??'';
- const missingFiltered=missingQuery&&medicalSearch?missingQuery.or(`cognome.ilike.%${medicalSearch}%,nome.ilike.%${medicalSearch}%`):missingQuery;
- if(missingFiltered)for(const term of searchTerms(q).slice(1))missingFiltered.or('cognome.ilike.%'+term+'%,nome.ilike.%'+term+'%');
+ const medicalTerms=editId?[]:localSearchTerms(searchTerms(q).join(' '));
  const missingPage=pageNumber((singleSearchParams(await searchParams)).pm);
- const missingPagePromise=missingFiltered?Promise.resolve(missingFiltered.order('cognome').order('nome').order('id').range((missingPage-1)*perPage,missingPage*perPage-1)):Promise.resolve(null);
- const missingCountQuery=medical&&!dal&&!al?supabase.from('allievi_senza_certificato').select('id',{head:true,count:'exact'}):null;
+ const missingCountQuery=medical&&!dal&&!al?supabase.from('allievi_senza_certificato').select('id,nome,cognome',{count:'exact',head:!medicalTerms.length}):null;
  if(missingCountQuery&&personId)missingCountQuery.eq('id',personId);
- if(missingCountQuery)for(const term of searchTerms(q))missingCountQuery.or('cognome.ilike.%'+term+'%,nome.ilike.%'+term+'%');
- const [senzaFile,missingTotal]=await Promise.all([missingPagePromise,missingCountQuery??Promise.resolve(null)]);
- const filtri=medical?await Promise.all(Object.entries(statiCertificato).map(async ([k,label])=>{let filterQuery=supabase.from('stato_certificati').select('id',{head:true,count:'exact'}).eq('stato_certificato',k==='in_scadenza'?'valido':k);if(k==='in_scadenza')filterQuery=filterQuery.gte('scade_il',today).lte('scade_il',shiftDay(today,30));if(k==='valido')filterQuery=filterQuery.gt('scade_il',shiftDay(today,30));if(personId)filterQuery=filterQuery.eq('persona_id',personId);if(dal)filterQuery=filterQuery.gte('scade_il',dal);if(al)filterQuery=filterQuery.lte('scade_il',al);for(const term of searchTerms(q))filterQuery=filterQuery.or('sort_cognome.ilike.%'+term+'%,sort_nome.ilike.%'+term+'%');const {count,error}=await filterQuery;return {k,label,n:error||(k==='mancante'&&missingTotal?.error)?'—':(count??0)+(k==='mancante'?(missingTotal?.count??0):0)};})):[];
+ const readMissing=async()=>{
+  if(!missingCountQuery)return {senzaFile:null,missingTotal:null};
+  if(!medicalTerms.length){
+   const [senzaFile,missingTotal]=await Promise.all([missingQuery?missingQuery.order('cognome').order('nome').order('id').range((missingPage-1)*perPage,missingPage*perPage-1):Promise.resolve(null),missingCountQuery]);
+   return {senzaFile,missingTotal};
+  }
+  const ordered=missingCountQuery.order('cognome').order('nome').order('id');
+  const archive=await tutteLePagine((da,a)=>ordered.range(da,a));
+  const matching=(archive.data??[]).filter(p=>matchesLocalSearch([p.cognome,p.nome].filter(Boolean).join(' '),medicalTerms));
+  const count=archive.error?null:matching.length;
+  return {senzaFile:missingQuery?{data:archive.error?null:matching.slice((missingPage-1)*perPage,missingPage*perPage),count,error:archive.error}:null,missingTotal:{count,error:archive.error}};
+ };
+ const {senzaFile,missingTotal}=await readMissing();
+ const filtri=medical?await Promise.all(Object.entries(statiCertificato).map(async ([k,label])=>{
+  let filterQuery=supabase.from('stato_certificati').select('id,sort_cognome,sort_nome',{head:!medicalTerms.length,count:'exact'}).eq('stato_certificato',k==='in_scadenza'?'valido':k);
+  if(k==='in_scadenza')filterQuery=filterQuery.gte('scade_il',today).lte('scade_il',shiftDay(today,30));
+  if(k==='valido')filterQuery=filterQuery.gt('scade_il',shiftDay(today,30));
+  if(personId)filterQuery=filterQuery.eq('persona_id',personId);
+  if(dal)filterQuery=filterQuery.gte('scade_il',dal);
+  if(al)filterQuery=filterQuery.lte('scade_il',al);
+  const readCount=async()=>{if(!medicalTerms.length)return filterQuery;filterQuery=filterQuery.order('id');const archive=await tutteLePagine((da,a)=>filterQuery.range(da,a));return {count:archive.error?null:(archive.data??[]).filter(r=>matchesLocalSearch([r.sort_cognome,r.sort_nome].filter(Boolean).join(' '),medicalTerms)).length,error:archive.error};};
+  const {count,error}=await readCount();return {k,label,n:error||(k==='mancante'&&missingTotal?.error)?'—':(count??0)+(k==='mancante'?(missingTotal?.count??0):0)};
+ })):[];
  let query=supabase.from(medical?'stato_certificati':personSorted?`gest_elenco_${module.table}`:module.table).select(modulo==='prenotazioni'?'*,corsie!inner(piscina_id)':'*',{count:'exact'});
  if(!editId&&scopedPool)query=query.eq(modulo==='prenotazioni'?'corsie.piscina_id':'piscina_id',scopedPool);
  if(!editId&&scopedLane)query=query.eq('corsia_id',scopedLane);
@@ -186,14 +204,21 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
  if(!editId&&selectedFilter&&filterValue)query=query.eq(selectedFilter.name,filterValue);
  const safeSearch=editId?'':cleanSearch(q);
  const textFields=personSorted||medical?['sort_cognome','sort_nome']:ui.fields;
- if(safeSearch&&textFields.length){const terms=personSorted||medical||modulo==='anagrafiche'?searchTerms(q):[safeSearch];for(const term of terms)query=query.or(textFields.map(field=>field+'.ilike.%'+term+'%').join(','));}
+ const terms=localSearchTerms(personSorted||medical||modulo==='anagrafiche'?(editId?'':searchTerms(q).join(' ')):safeSearch);
  if(editId)query=query.eq('id',editId);
  const primary=personSorted||medical?'sort_cognome':module.table==='persone'?'cognome':module.fields.find(f=>['nome','titolo','codice','tipo'].includes(f.name))?.name??module.order??'id';
  const sortable=module.fields.filter(field=>module.columns.includes(field.name)&&field.type!=='reference'&&field.type!=='textarea'&&field.type!=='days');
  const selectedSort=sortable.find(field=>field.name===ordine)?.name;
  query=query.order(selectedSort??primary,{ascending:dir!=='desc',nullsFirst:false});
  if((personSorted||medical||module.table==='persone')&&!selectedSort)query=query.order(personSorted||medical?'sort_nome':'nome',{ascending:dir!=='desc'});
- const result=await query.order('id',{ascending:true}).range((page-1)*perPage,page*perPage-1);
+ query=query.order('id',{ascending:true});
+ const readRows=async()=>{
+  if(!terms.length||!textFields.length)return query.range((page-1)*perPage,page*perPage-1);
+  const archive=await tutteLePagine((da,a)=>query.range(da,a));
+  const matching=((archive.data??[]) as unknown as Row[]).filter(row=>matchesLocalSearch(textFields.map(key=>String(row[key]??'')).join(' '),terms));
+  return {data:archive.error?null:matching.slice((page-1)*perPage,page*perPage),count:archive.error?null:matching.length,error:archive.error};
+ };
+ const result=await readRows();
  const {error,count}=result;const data=result.data as unknown as Row[]|null;
  const refs=[...new Set([...module.fields.map(f=>f.ref?.table).filter((v):v is string=>Boolean(v)),...(modulo==='prenotazioni'?['piscine']:[])])];
  const references:Record<string,Row[]>={};

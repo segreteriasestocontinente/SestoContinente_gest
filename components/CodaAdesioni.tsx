@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {statoTessera,oggiTessere,tesseraLabel,tesseraTone} from '@/lib/tesseramenti-validita';
 import {DataTable,Pagination} from '@/components/ui/DataTable';
 import {Alert,StatusBadge} from '@/components/ui/Primitives';
@@ -6,7 +7,7 @@ import {tutteLePagine} from '@/lib/pagine';
 import type {createClient} from '@/lib/supabase/server';
 type Tipo='adesioni'|'tesseramenti';
 export default async function CodaAdesioni({supabase,tipo,q='',persona='',pagina=1,completa=false}:{supabase:Awaited<ReturnType<typeof createClient>>;tipo:Tipo;q?:string;persona?:string;pagina?:number;completa?:boolean}){
- const normal=(s:string)=>s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLocaleLowerCase('it');
+ const terms=localSearchTerms(q);
  const result=await tutteLePagine((da,a)=>{
   let query=supabase.from('adesioni').select('id,persona_id,stato,persone!inner(nome,cognome),stagioni!inner(nome,attiva),tesseramenti(id,stato,emessa_il,scade_il,numero_tessera,numero_obbligatorio_snapshot)').order('id').range(da,a);
   if(tipo==='adesioni')query=query.eq('stato','da_perfezionare');
@@ -17,7 +18,7 @@ export default async function CodaAdesioni({supabase,tipo,q='',persona='',pagina
  type R={id:string;persona_id:string;stato:string;persone:{nome:string;cognome:string};stagioni:{nome:string;attiva:boolean};tesseramenti:{id:string;stato:string;emessa_il:string|null;scade_il:string;numero_tessera:string|null;numero_obbligatorio_snapshot:boolean}[]};
  const oggi=oggiTessere();
  const gestibili=(row:R)=>row.tesseramenti.filter(t=>statoTessera(t,oggi)!=='valida');
- const rows=((result.data??[]) as unknown as R[]).filter(row=>(tipo==='adesioni'||row.tesseramenti.length===0||gestibili(row).length>0)&&normal(q).split(/\s+/).every(t=>normal(row.persone.cognome+' '+row.persone.nome).includes(t))).sort((a,b)=>(a.persone.cognome+' '+a.persone.nome).localeCompare(b.persone.cognome+' '+b.persone.nome,'it'));
+ const rows=((result.data??[]) as unknown as R[]).filter(row=>(tipo==='adesioni'||row.tesseramenti.length===0||gestibili(row).length>0)&&matchesLocalSearch(row.persone.cognome+' '+row.persone.nome,terms)).sort((a,b)=>(a.persone.cognome+' '+a.persone.nome).localeCompare(b.persone.cognome+' '+b.persone.nome,'it'));
  const size=completa?30:8,heading=tipo==='adesioni'?'Adesioni da perfezionare':'Tesseramenti da registrare';
  const href=(p:number)=>'/gestionale/adesioni-da-gestire?'+new URLSearchParams({tipo,q,p:String(p),...(persona?{persona}:{})}).toString();
  return <section className="sc-card"><h2>{heading}{!result.error?' ('+rows.length+')':''}</h2><p>{tipo==='adesioni'?'Include le adesioni inserite manualmente e quelle provenienti da domande online. Non sono nuove domande da approvare due volte.':'Soci della stagione attiva senza tessere o con tessere da verificare, completare o rinnovare.'}</p>

@@ -61,13 +61,23 @@ export async function updateEdition(form:FormData){
  const direttore_id=String(form.get('direttore_id')??'');
  const expected=String(form.get('direttore_atteso')??''),expectedState=String(form.get('stato_atteso')??'');
  if(!form.has('direttore_atteso')||(expected&&!UUID_RE.test(expected))||!COURSE_STATES.some(s=>s===expectedState))return {error:'Ricarica la scheda prima di salvare.'};
+ if(stato==='annullato'&&expectedState!=='annullato')return {field:'stato',error:'Usa il pulsante Annulla corso per verificare le conseguenze.'};
  const operative=['programmato','attivo'].includes(expectedState);
  if(operative&&!UUID_RE.test(direttore_id))return {field:'direttore_id',error:'Seleziona un istruttore responsabile valido.'};
  if(!operative&&direttore_id!==expected)return {field:'direttore_id',error:'L’incarico di un corso concluso o annullato non è modificabile.'};
  const update=supabase.from('edizioni_corsi').update({...(operative?{direttore_id}:{}),nome,costo_corso,stato,note}).eq('id',id).eq('stato',expectedState);
  const {error}=await (expected?update.eq('direttore_id',expected):update.is('direttore_id',null)).select('id').single();
- if(error){if(error.code==='PGRST116'||error.code==='P3511')return {error:'Il corso è stato modificato oppure non è più operativo. Ricarica la scheda.'};if(error.code==='P3510'||error.code==='P3512')return {field:'direttore_id',error:'Verifica la qualifica e gli incarichi dell’istruttore responsabile. Nessuna modifica è stata salvata.'};if(error.code==='P3419')return await courseDuplicate(supabase,'edizioni_corsi',{nome},error)??{field:'nome',error:'Questo corso esiste già'};if(error.code==='23505')return {field:'nome',error:'Questo corso esiste già'};return error.code==='P3421'?{field:'direttore_id',error:'La persona scelta è già allieva di questa edizione. Scegli un altro istruttore responsabile.'}:{field:'nome',error:'Verifica i dati dell’edizione.'};}
+ if(error){if(error.code==='P3802')return {field:'stato',error:'Una lezione non terminata ha presenze registrate. Nessuna modifica effettuata: verifica prima il registro.'};if(error.code==='PGRST116'||error.code==='P3511')return {error:'Il corso è stato modificato oppure non è più operativo. Ricarica la scheda.'};if(error.code==='P3510'||error.code==='P3512')return {field:'direttore_id',error:'Verifica la qualifica e gli incarichi dell’istruttore responsabile. Nessuna modifica è stata salvata.'};if(error.code==='P3419')return await courseDuplicate(supabase,'edizioni_corsi',{nome},error)??{field:'nome',error:'Questo corso esiste già'};if(error.code==='23505')return {field:'nome',error:'Questo corso esiste già'};return error.code==='P3421'?{field:'direttore_id',error:'La persona scelta è già allieva di questa edizione. Scegli un altro istruttore responsabile.'}:{field:'nome',error:'Verifica i dati dell’edizione.'};}
  refresh(id);redirect(detailHref(id,'salvato'));
+}
+
+export async function cancelEditionGuided(form:FormData){
+ const {supabase}=await requireStaff();
+ const id=String(form.get('edizione_id')??''),token=String(form.get('token')??'');
+ if(!UUID_RE.test(id)||!/^[a-f0-9]{32}$/.test(token)||form.get('conferma')!=='on')return {error:'Conferma esplicitamente l’annullamento dopo aver verificato l’anteprima.'};
+ const {data,error}=await supabase.rpc('annulla_corso_guidato',{p_edizione:id,p_token:token});
+ if(error||data!==id)return {error:error?.code==='P3804'?'La situazione è cambiata. Ricarica la scheda e controlla la nuova anteprima.':error?.code==='P3802'?'Una lezione non terminata ha presenze registrate. Verifica il registro.': 'Annullamento non confermato. Ricarica la scheda prima di riprovare.'};
+ revalidatePath('/','layout');refresh(id);redirect(courseViewHref(id,'configurazione','annullato'));
 }
 
 export async function addInstructor(form:FormData){

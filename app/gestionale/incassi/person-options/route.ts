@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {createClient} from '@/lib/supabase/server';
 import {structuralQaEnabled,structuralRpc,readPersonOptions,markStructuralRpcUsed} from '@/lib/structural-qa';
 import {tutteLePagine} from '@/lib/pagine';
@@ -20,7 +21,7 @@ export async function GET(request:Request){
  // Read-only fallback: preserve every matching record and the selected value.
  const {data,error:loadError}=await tutteLePagine((da,a)=>supabase.from('persone').select('id,nome,cognome').order('cognome').order('nome').order('id').range(da,a));
  if(loadError||!data)return NextResponse.json({error:'Elenco soci non disponibile'},{status:503,headers});
- const normalize=(s:string)=>s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLocaleLowerCase('it');
- const all=data.map(p=>({value:p.id,label:p.cognome+' '+p.nome})),term=normalize(query.trim()),filtered=all.filter(o=>normalize(o.label).includes(term));
+ const terms=localSearchTerms(query);
+ const all=data.map(p=>({value:p.id,label:p.cognome+' '+p.nome})),filtered=all.filter(o=>matchesLocalSearch(o.label,terms));
  return NextResponse.json({count:filtered.length,options:filtered.slice((page-1)*50,page*50),selected:all.find(o=>o.value===selected)??null},{headers});
 }

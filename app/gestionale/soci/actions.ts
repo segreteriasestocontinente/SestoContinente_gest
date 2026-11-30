@@ -4,6 +4,7 @@ import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireStaff} from '@/lib/security';
 import {identityFromForm,validaSalvataggioAnagrafica} from '@/lib/verifica-anagrafica';
+import {memberEditDigest,memberEditFields} from '@/lib/member-edit-snapshot';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const read=(form:FormData,key:string)=>String(form.get(key)??'').trim();
@@ -23,8 +24,12 @@ export async function updateMemberProfile(form:FormData){
  const {supabase}=await requireStaff();
  const id=read(form,'id');
  if(!uuid.test(id))redirect('/gestionale/soci');
- const {data:previous,error:previousError}=await supabase.from('persone').select('nome,cognome,data_nascita,luogo_nascita,provincia_nascita,stato_nascita,sesso_cf,codice_fiscale,codice_catastale_nascita,cf_omocodia_verificata,cf_override_motivo').eq('id',id).single();
+ const expected=read(form,'snapshot_anagrafica');
+ if(!/^[a-f0-9]{64}$/.test(expected))return {error:'Riapri l’anagrafica prima di modificare.'};
+ const {data:previous,error:previousError}=await supabase.from('persone').select('nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,cap,comune,email,telefono,provincia_nascita,stato_nascita,provincia_residenza,stato_residenza,sesso_cf,codice_catastale_nascita,cf_omocodia_verificata,cf_override_motivo').eq('id',id).single();
  if(previousError||!previous)return {error:'Anagrafica non disponibile. Ricarica prima di modificare.'};
+ const conflict='L’anagrafica è stata modificata da un altro operatore. Ricarica la scheda e controlla i dati prima di salvare.';
+ if(memberEditDigest(id,previous)!==expected)return {error:conflict};
  await compilaProvincia(form,'nascita');await compilaProvincia(form,'residenza');
  const check=await validaSalvataggioAnagrafica(identityFromForm(form),previous,read(form,'cf_omocodia_verificata')==='on',read(form,'cf_override_motivo'));
  if(check.error)return {error:'Verifica codice fiscale e dati anagrafici.',field:'codice_fiscale'};
@@ -49,8 +54,15 @@ export async function updateMemberProfile(form:FormData){
    cf_omocodia_verificata:check.omocodia,cf_override_motivo:check.reason,
    telefono:optional(read(form,'telefono'),30)};
  }catch(err){return {error:err instanceof Error?err.message:'Controlla i dati inseriti.'};}
- const {error}=await supabase.from('persone').update(changes).eq('id',id).select('id').single();
+ // The UPDATE itself compares every original field: a write between validation and save also conflicts.
+ let query=supabase.from('persone').update(changes).eq('id',id);
+ for(const key of memberEditFields){
+  const value=previous[key];
+  query=value===null?query.is(key,null):query.eq(key,value);
+ }
+ const {data:updated,error}=await query.select('id').maybeSingle();
  if(error)return {error:error.code==='23505'?'Codice fiscale già presente.':'Aggiornamento non riuscito.',field:'codice_fiscale'};
+ if(!updated)return {error:conflict};
  revalidatePath('/gestionale/soci');
  revalidatePath(`/gestionale/soci/${id}`);
  redirect(memberUrl(id,'salvato'));

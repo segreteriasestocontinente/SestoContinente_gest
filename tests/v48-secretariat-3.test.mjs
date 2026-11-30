@@ -18,7 +18,7 @@ test('F3: ordine dashboard e azioni operative reali, 5+4 KPI e Nereia',()=>{
  assert.match(s,/admin\.data&&/);
 });
 test('F3: elenco soci conserva paginazione, filtri CF e scope stagione, conteggi esatti',()=>{
- const s=read('app/gestionale/soci/page.tsx');assert.match(s,/codice_fiscale\.ilike/);assert.match(s,/base\(true\)\.eq\('stato',s\)/);assert.match(s,/maskedFiscalCode\(row.codice_fiscale\)/);assert.match(s,/chosen==='tutte'&&<td/);assert.match(s,/requireStaff\(\)/);
+ const s=read('app/gestionale/soci/page.tsx');assert.match(s,/matchesLocalSearch\(\[row\.nome,row\.cognome,row\.codice_fiscale\?\?''\]\.join\(' '\),terms\)/);assert.match(s,/data:subset\.slice\(/);assert.match(s,/count:error\?null:subset\.length/);assert.match(s,/base\(true\)\.eq\('stato',s\)/);assert.match(s,/maskedFiscalCode\(row.codice_fiscale\)/);assert.match(s,/chosen==='tutte'&&<td/);assert.match(s,/requireStaff\(\)/);
 });
 test('F3: tab socio complete, letture selettive e riepiloghi non inventati',()=>{
  const s=read('app/gestionale/soci/[id]/page.tsx');assert.match(s,/sc-member-more/);assert.match(s,/isSecondaryMemberTab/);assert.match(s,/exactCount\(cardResult\)/);assert.match(s,/exactCount\(patentResult\)/);assert.match(s,/tab==='famiglia'\)\?supabase\.from\('relazioni_tutori'\)/);assert.match(s,/tab==='pagamenti'\)\?supabase\.from\('pagamenti'\)/);assert.match(s,/prefetch=\{false\}/);

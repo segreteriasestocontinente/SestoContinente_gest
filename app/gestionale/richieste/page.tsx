@@ -2,6 +2,8 @@ import CodaAdesioni from '@/components/CodaAdesioni';
 import {DataTable,FilterBar,SearchBar,Pagination} from '@/components/ui/DataTable';
 import {PageHeader,StatusBadge,Alert} from '@/components/ui/Primitives';
 import {pageNumber,listHref,singleSearchParams} from '@/lib/module-ui';
+import {tutteLePagine} from '@/lib/pagine';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {dateFilter,uuidReference,searchTerms,requestStates,pendingRequestStates,statusTone,exactCount} from '@/lib/secretariat';
 import {asRomeISO} from '@/lib/course-tools';
 import {shiftDay} from '@/lib/calendar-tools';
@@ -15,22 +17,36 @@ export default async function Requests({searchParams}:{searchParams:Promise<{fil
  const ordine=['recenti','meno_recenti','nome_desc'].includes(params.ordine??'')?params.ordine:'nome';
  const {supabase}=await requireStaff();
  const fields='id,nome,cognome,stato,utente_id,inviata_il,data_nascita,versione_statuto,versione_privacy';
+ const reference=uuidReference(q),terms=reference?[]:localSearchTerms(searchTerms(q).join(' '));
  function base(head=false){
   let query=supabase.from('richieste').select(fields,{count:'exact',head});
-  const reference=uuidReference(q);
   if(reference)query=query.gte('id',reference.from).lte('id',reference.to);
-  else for(const term of searchTerms(q))query=query.or('nome.ilike.%'+term+'%,cognome.ilike.%'+term+'%');
   if(dal)query=query.gte('inviata_il',asRomeISO(dal+'T00:00'));
   if(al)query=query.lt('inviata_il',asRomeISO(shiftDay(al,1)+'T00:00'));
   return query;
  }
- let query=base();
- if(filtro==='da_gestire')query=query.in('stato',[...pendingRequestStates]);
- else if(filtro)query=query.eq('stato',filtro);
- if(ordine==='recenti'||ordine==='meno_recenti')query=query.order('inviata_il',{ascending:ordine==='meno_recenti',nullsFirst:false});
- else if(ordine==='nome_desc')query=query.order('cognome',{ascending:false}).order('nome',{ascending:false});
- else query=query.order('cognome').order('nome');
- const [{data,error,count},...totals]=await Promise.all([query.order('id').range((page-1)*size,page*size-1),base(true),base(true).in('stato',[...pendingRequestStates]),...requestStates.map(s=>base(true).eq('stato',s))]);
+ const readRequests=async()=>{
+  let query=base();
+  if(!terms.length){
+   if(filtro==='da_gestire')query=query.in('stato',[...pendingRequestStates]);
+   else if(filtro)query=query.eq('stato',filtro);
+  }
+  if(ordine==='recenti'||ordine==='meno_recenti')query=query.order('inviata_il',{ascending:ordine==='meno_recenti',nullsFirst:false});
+  else if(ordine==='nome_desc')query=query.order('cognome',{ascending:false}).order('nome',{ascending:false});
+  else query=query.order('cognome').order('nome');
+  query=query.order('id');
+  if(!terms.length){
+   const [result,...totals]=await Promise.all([query.range((page-1)*size,page*size-1),base(true),base(true).in('stato',[...pendingRequestStates]),...requestStates.map(s=>base(true).eq('stato',s))]);
+   return {...result,totals};
+  }
+  const archive=await tutteLePagine((da,a)=>query.range(da,a));
+  const matching=(archive.data??[]).filter(row=>matchesLocalSearch([row.nome,row.cognome].filter(Boolean).join(' '),terms));
+  const pending=(row:{stato:string})=>pendingRequestStates.some(s=>s===row.stato);
+  const visible=matching.filter(row=>!filtro||(filtro==='da_gestire'?pending(row):row.stato===filtro));
+  const count=(rows:typeof matching)=>({count:archive.error?null:rows.length,error:archive.error});
+  return {data:archive.error?null:visible.slice((page-1)*size,page*size),error:archive.error,count:archive.error?null:visible.length,totals:[count(matching),count(matching.filter(pending)),...requestStates.map(s=>count(matching.filter(row=>row.stato===s)))]};
+ };
+ const {data,error,count,totals}=await readRequests();
  const messages:Record<string,string>={eliminato:'Domanda rimossa.',elimina_collegati:'Domanda protetta o con dati collegati.',elimina_conferma:'Conferma la rimozione.'};
  const filters=[{key:'',label:'Tutte'},{key:'da_gestire',label:'Da gestire'},...requestStates.map(s=>({key:s,label:statoLabel[s]}))];
  const href=(p:number,f=filtro)=>listHref({q,filtro:f,dal,al,ordine,p:String(p)});

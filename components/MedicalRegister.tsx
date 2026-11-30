@@ -5,7 +5,8 @@ import {SecretariatNav} from '@/components/ui/Secretariat';
 import {medicalRoster,medicalDates,MEDICAL_FILTERS,type MedicalRow} from '@/lib/medical-roster';
 import {statoSingolo} from '@/lib/certificati';
 import {formatValue} from '@/lib/format';
-import {dateFilter,searchTerms} from '@/lib/secretariat';
+import {dateFilter} from '@/lib/secretariat';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {pageNumber} from '@/lib/module-ui';
 import {EsitoCertificato,SollecitoCertificato} from '@/components/CertificateRowActions';
 const base='/gestionale/moduli/certificati';
@@ -17,7 +18,8 @@ export default async function MedicalRegister({supabase,params}:{supabase:Supaba
  const active=MEDICAL_FILTERS.find(k=>k===params.stato)??'',page=pageNumber(params.p),size=30;
  let roster:MedicalRow[]=[];let error=false;try{roster=await medicalRoster(supabase);}catch{error=true;}
  const match=(row:MedicalRow,k:string)=>k==='in_scadenza'?Boolean(row.documento_id&&typeof row.scade_il==='string'&&row.scade_il>=today&&row.scade_il<=limit):row.stato_certificato===k;
- const scoped=roster.filter(r=>searchTerms(q).every(t=>(r.sort_cognome+' '+r.sort_nome).toLocaleLowerCase('it').includes(t.toLocaleLowerCase('it')))&&(!dal||Boolean(r.documento_id&&String(r.scade_il)>=dal))&&(!al||Boolean(r.documento_id&&String(r.scade_il)<=al)));
+ const terms=localSearchTerms(q);
+ const scoped=roster.filter(r=>matchesLocalSearch(r.sort_cognome+' '+r.sort_nome,terms)&&(!dal||Boolean(r.documento_id&&String(r.scade_il)>=dal))&&(!al||Boolean(r.documento_id&&String(r.scade_il)<=al)));
  const filtered=scoped.filter(r=>!active||match(r,active));
  const dir=params.dir==='desc'?-1:1;
  if(params.ordine==='scade_il')filtered.sort((a,b)=>{if(!a.documento_id||!b.documento_id)return Number(Boolean(b.documento_id))-Number(Boolean(a.documento_id));return dir*String(a.scade_il).localeCompare(String(b.scade_il))||a.persona_id.localeCompare(b.persona_id);});

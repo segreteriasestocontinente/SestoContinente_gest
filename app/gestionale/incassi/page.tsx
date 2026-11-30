@@ -16,7 +16,7 @@ import {structuralRpc,readFinanceTotals,markStructuralRpcUsed,readPersonOptions,
 
 type Balance={id:string;persona_id:string;stagione_id:string;edizione_id?:string|null;importo_dovuto:string|number;versato:string|number;residuo:string|number;stato:string;scadenza:string|null};
 type Person={id:string;nome:string;cognome:string};
-type Course={id:string;nome:string};
+type Course={id:string;nome:string;stato:string};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const euros=(amount:string|number)=>Number(amount).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
 const fmtDate=(date:string|null)=>date?date.split('-').reverse().join('/'):'—';
@@ -88,7 +88,7 @@ export default async function Incassi({searchParams}:{searchParams:Promise<{tab?
  const loadPeople=(ids:string[])=>ids.length?supabase.from('persone').select('id,nome,cognome').in('id',ids):Promise.resolve({data:[],error:null});
  const [combined,{data:courses}]=await Promise.all([
   loadPeople(allIds),
-  courseIds.length?supabase.from('edizioni_corsi').select('id,nome').in('id',courseIds):Promise.resolve({data:[]}),
+  courseIds.length?supabase.from('edizioni_corsi').select('id,nome,stato').in('id',courseIds):Promise.resolve({data:[]}),
  ]);
  // Preserve independent error handling of the two historical lookups.
  const [peopleResult,historyResult]=combined.error?await Promise.all([loadPeople(peopleIds),loadPeople(historyIds)]):[combined,combined];
@@ -96,6 +96,7 @@ export default async function Incassi({searchParams}:{searchParams:Promise<{tab?
  if(personOptions)markStructuralRpcUsed('person-options');
  const names=new Map(((peopleResult.data??[]) as Person[]).map(x=>[x.id,`${x.cognome} ${x.nome}`]));
  const courseNames=new Map(((courses??[]) as Course[]).map(x=>[x.id,x.nome]));
+ const courseStates=new Map(((courses??[]) as Course[]).map(x=>[x.id,x.stato]));
  const historyNames=new Map(((historyResult.data??[]) as Person[]).map(x=>[x.id,`${x.cognome} ${x.nome}`]));
  const filter={tab,stagione:selectedSeason,stato:status,persona:personFilter,dal,al,debito:debt};
  const maxPage=Math.max(1,Math.ceil(count/perPage));
@@ -124,10 +125,10 @@ export default async function Incassi({searchParams}:{searchParams:Promise<{tab?
    <DataTable label="Saldi delle quote" mobileCards><thead><tr><th>Socio</th><th>Scadenza / causale</th><th>Dovuto</th><th>Versato</th><th>Residuo</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>
     {balances.map(b=><tr key={b.id}>
      <td data-label="Socio"><Link href={`/gestionale/soci/${b.persona_id}`}>{names.get(b.persona_id)??'Nominativo non disponibile'}</Link></td>
-     <td data-label="Scadenza / causale">{fmtDate(b.scadenza)}{tab==='corso'&&<p>{courseNames.get(b.edizione_id??'')??'Corso non disponibile'}</p>}</td>
+     <td data-label="Scadenza / causale">{fmtDate(b.scadenza)}{tab==='corso'&&<><p>{courseNames.get(b.edizione_id??'')??'Corso non disponibile'}</p>{courseStates.get(b.edizione_id??'')==='annullato'?<StatusBadge tone="danger">Corso annullato</StatusBadge>:!courseStates.has(b.edizione_id??'')?<StatusBadge tone="warning">Stato corso non verificabile</StatusBadge>:null}</>}</td>
      <td data-label="Dovuto" className="sc-money">{euros(b.importo_dovuto)}</td><td data-label="Versato" className="sc-money">{euros(b.versato)}</td><td data-label="Residuo" className="sc-money"><strong>{euros(b.residuo)}</strong></td><td data-label="Stato"><StatusBadge tone={b.stato==='pagata'?'success':b.stato==='parziale'?'warning':b.stato==='non_pagata'?'danger':'neutral'}>{b.stato.replaceAll('_',' ')}</StatusBadge></td>
      <td data-label="Azioni"><div className="sc-row-actions">{Number(b.residuo)>0?
-      <Drawer title={'Registra versamento · '+(names.get(b.persona_id)??'Socio')} trigger="Registra versamento" primary><p>Causale: {tab==='quota'?'Quota associativa':courseNames.get(b.edizione_id??'')??'Quota corso'}</p><p>Dovuto: <strong>{euros(b.importo_dovuto)}</strong> · Versato: {euros(b.versato)} · Residuo: <strong>{euros(b.residuo)}</strong></p><EditForm action={recordGuidedPayment} className="payment-form">
+      <Drawer title={'Registra versamento · '+(names.get(b.persona_id)??'Socio')} trigger="Registra versamento" primary><p>Causale: {tab==='quota'?'Quota associativa':courseNames.get(b.edizione_id??'')??'Quota corso'}</p>{tab==='corso'&&courseStates.get(b.edizione_id??'')==='annullato'&&<Alert tone="warning">Corso annullato. Verifica la posizione con la segreteria; registra soltanto un versamento realmente ricevuto. Nessuna quota o rimborso viene modificato automaticamente.</Alert>}{tab==='corso'&&!courseStates.has(b.edizione_id??'')&&<Alert tone="warning">Stato del corso non verificabile. Verifica la posizione prima di procedere.</Alert>}<p>Dovuto: <strong>{euros(b.importo_dovuto)}</strong> · Versato: {euros(b.versato)} · Residuo: <strong>{euros(b.residuo)}</strong></p><EditForm action={recordGuidedPayment} className="payment-form">
        <input type="hidden" name="tab" value={tab}/><input type="hidden" name="debito_id" value={b.id}/>
        <input type="hidden" name="persona_id" value={b.persona_id}/><input type="hidden" name="richiesta_id" value={randomUUID()}/>
        <input type="hidden" name="stagione" value={selectedSeason}/><input type="hidden" name="filtro_persona" value={personFilter}/>

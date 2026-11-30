@@ -1,4 +1,6 @@
 import {formatValue} from '@/lib/format';
+import {tutteLePagine} from '@/lib/pagine';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {singleSearchParams} from '@/lib/module-ui';
 import Link from 'next/link';
 import {requireStaffForRender as requireStaff} from '@/lib/security';
@@ -29,7 +31,8 @@ export default async function SociPage({searchParams}:{searchParams:Promise<{q?:
  const ordine=params.ordine==='desc'?'desc':'asc';
  const stato=statuses.find(s=>s===params.stato)??'';
  const desiredPage=Math.min(10000,Math.max(1,Number.parseInt(params.p??'1',10)||1));
- const snapshot=readMembersPage(await structuralRpc(supabase,'sc_perf_soci_page',{p_season:params.stagione??'',p_terms:searchTerms(q),p_status:stato,p_order:ordine,p_page:desiredPage}));
+ const terms=localSearchTerms(searchTerms(q).join(' '));
+ const snapshot=terms.length?null:readMembersPage(await structuralRpc(supabase,'sc_perf_soci_page',{p_season:params.stagione??'',p_terms:searchTerms(q),p_status:stato,p_order:ordine,p_page:desiredPage}));
  const readLegacy=async()=>{
  const {data:stagioni,error:seasonError}=await supabase.from('stagioni').select('id,nome,attiva').order('dal',{ascending:false});
  const chosen=(stagioni??[]).some(s=>s.id===params.stagione)?params.stagione??'':
@@ -37,8 +40,17 @@ export default async function SociPage({searchParams}:{searchParams:Promise<{q?:
  function base(head=false){
   let query=supabase.from('schede_soci').select('adesione_id,persona_id,stagione_id,stagione,stato,nome,cognome,codice_fiscale,email,telefono',{count:'exact',head});
   if(chosen!=='tutte')query=query.eq('stagione_id',chosen);
-  for(const term of searchTerms(q))query=query.or(`nome.ilike.%${term}%,cognome.ilike.%${term}%,codice_fiscale.ilike.%${term}%`);
   return query;
+ }
+ // Search only authorized rows in the selected season, before slicing and counting.
+ // ILIKE alone does not fold accents or the different apostrophe characters.
+ if(terms.length){
+  const archive=await tutteLePagine((da,a)=>base().order('cognome',{ascending:ordine==='asc'}).order('nome',{ascending:ordine==='asc'}).order('adesione_id').range(da,a));
+  const error=archive.error;
+  const matching=((archive.data??[]) as SocioRow[]).filter(row=>matchesLocalSearch([row.nome,row.cognome,row.codice_fiscale??''].join(' '),terms));
+  const subset=stato?matching.filter(row=>row.stato===stato):matching;
+  const counts=(state?:string)=>({count:error?null:state?matching.filter(row=>row.stato===state).length:matching.length,error});
+  return {stagioni,seasonError,chosen,data:subset.slice((desiredPage-1)*perPage,desiredPage*perPage),error,count:error?null:subset.length,total:counts(),byStatus:statuses.map(counts)};
  }
  let query=base();if(stato)query=query.eq('stato',stato);
  const readCounts=async()=>{

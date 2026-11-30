@@ -64,6 +64,7 @@ export async function saveModuleRecord(form:FormData) {
   }
   changes[field.name]=raw;
  }
+ if(key==='edizioni'&&changes.stato==='annullato')return {field:'stato',error:'Usa il pulsante Annulla corso nella configurazione dell’edizione.',href:id?'/gestionale/corsi/'+id+'?tab=configurazione':undefined};
  if(key==='brevetti'){
   if(!id&&!['interno','esterno'].includes(String(changes.origine??'')))return {error:'Seleziona l’origine del brevetto.',field:'origine'};
   if(!id&&changes.origine==='interno'&&!changes.edizione_id)return {error:'Seleziona l’edizione interna frequentata.',field:'edizione_id'};
@@ -113,6 +114,7 @@ export async function saveModuleRecord(form:FormData) {
   if(id)return {error:'Usa il pulsante Registra restituzione. I dati storici del prestito non sono riscrivibili da questo modulo.'};
   if(!changes.persona_id&&!changes.edizione_id)return {error:'Seleziona almeno una persona o un corso.'};
   if(changes.restituita_il||!validPaymentDate(String(changes.assegnata_il))||String(changes.assegnata_il)>todayRome())return {error:'Controlla la data della consegna. Registra la restituzione separatamente.'};
+  if(changes.edizione_id){const {data:edition,error:editionError}=await supabase.from('edizioni_corsi').select('stato').eq('id',String(changes.edizione_id)).maybeSingle();if(editionError||!edition)return {field:'edizione_id',error:'Corso non verificabile.'};if(edition.stato==='annullato')return {field:'edizione_id',error:'Non puoi registrare una nuova consegna per un corso annullato. Registra le restituzioni effettive nello storico.'};}
   const {data:item,error}=await supabase.from('attrezzature').select('stato').eq('id',String(changes.attrezzatura_id)).maybeSingle();
   if(error||!item||item.stato!=='disponibile')return {field:'attrezzatura_id',error:'Attrezzatura non disponibile per la consegna.'};
  }
@@ -239,6 +241,15 @@ export async function saveModuleRecord(form:FormData) {
    update=expected.presente===null?update.is('presente',null):update.eq('presente',expected.presente);
    update=expected.nota_didattica===null?update.is('nota_didattica',null):update.eq('nota_didattica',expected.nota_didattica);
   }
+  if(key==='presenze'){
+   const raw=form.get('presenza_attesa'),expected=parseAttendanceSnapshot(raw);
+   if(!expected||expected.id!==id)return {error:'Riapri la presenza prima di modificarla.'};
+   const identity=JSON.parse(String(raw));
+   if(!uuid.test(String(identity.lezione_id))||!uuid.test(String(identity.persona_id)))return {error:'Riapri la presenza prima di modificarla.'};
+   update=update.eq('lezione_id',identity.lezione_id).eq('persona_id',identity.persona_id);
+   update=expected.presente===null?update.is('presente',null):update.eq('presente',expected.presente);
+   update=expected.nota_didattica===null?update.is('nota_didattica',null):update.eq('nota_didattica',expected.nota_didattica);
+  }
   if(key==='attrezzature'&&equipmentBefore){update=update.eq('stato',equipmentBefore.stato);for(const field of ['ultima_revisione','prossima_revisione'] as const){const value=equipmentBefore[field];update=value?update.eq(field,value):update.is(field,null);}}
   if(key==='certificati'){
    const expected=text(form,'documento_atteso');
@@ -272,6 +283,8 @@ export async function saveModuleRecord(form:FormData) {
   if(error.code==='P3521')return {field:'persona_id',error:'Per iscrivere un istruttore occorre una deroga. Per iscrizioni già esistenti, apri la scheda del corso.'};
   if(error.code==='P3421')return {error:'L’istruttore responsabile non può essere allievo della stessa edizione.',field:key==='edizioni'?'direttore_id':'persona_id'};
   if(error.code==='P3422')return {error:'Controlla l’origine del brevetto e, per i brevetti interni, l’edizione frequentata con istruttore responsabile assegnato.',field:'edizione_id'};
+  if(error.code==='P3803')return {field:'edizione_id',error:'Il corso è stato annullato. Nessuna consegna registrata.'};
+  if(error.code==='P3802')return {error:'Una lezione non terminata ha presenze registrate. Nessuna modifica effettuata: verifica prima il registro.'};
   if(key==='attrezzature')return {error:'Salvataggio non riuscito: verifica codice univoco e possibili modifiche concorrenti.'};
   if(key==='certificati')return {error:'Verifica documento, stato e date del certificato.',field:'esito_verifica'};
   // 23P01: violazione del vincolo PostgreSQL EXCLUDE sull'occupazione corsie.

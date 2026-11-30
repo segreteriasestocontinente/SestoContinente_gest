@@ -3,9 +3,11 @@ import {Icon} from '@/components/ui/Icon';
 import {requireEventManager} from '@/lib/event-access';
 import {formatDate} from '@/lib/security';
 import {type SocioEvento,messaggiEventi,euroEvento,todayRome} from '@/lib/area-soci';
-import {eventPeriod,eventState,eventHref,occupancy} from '@/lib/event-ui';
+import {eventPeriod,eventState,eventHref,occupancy,excludesCancelledEvents} from '@/lib/event-ui';
 import {cleanSearch,pageNumber,listHref,singleSearchParams} from '@/lib/module-ui';
 import {dateFilter} from '@/lib/secretariat';
+import {tutteLePagine} from '@/lib/pagine';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {PageHeader,ButtonLink,StatusBadge,Alert,EmptyState} from '@/components/ui/Primitives';
 import {SearchBar,Pagination} from '@/components/ui/DataTable';
 import {Drawer} from '@/components/ui/Drawer';
@@ -15,12 +17,20 @@ export default async function ManageEvents({searchParams}:{searchParams:Promise<
  const s=singleSearchParams(await searchParams),today=todayRome(),periodo=eventPeriod(s.periodo),stato=eventState(s.stato),from=dateFilter(s.dal)||today,page=pageNumber(s.p),size=20,q=cleanSearch(s.q??'');
  let query=supabase.from('eventi_soci').select(s.richieste==='1'?'*,eventi_soci_iscrizioni!inner(id)':'*',{count:'exact'});
  if(!staff)query=query.eq('responsabile_id',user.id);
- if(periodo==='prossimi')query=query.gte('al',from).neq('stato','annullato');
+ if(periodo==='prossimi')query=query.gte('al',from);
+ if(excludesCancelledEvents(periodo,stato))query=query.neq('stato','annullato');
  if(periodo==='passati')query=query.lt('al',today);
  if(stato)query=query.eq('stato',stato);
- if(q)query=query.or('titolo.ilike.%'+q+'%,destinazione.ilike.%'+q+'%');
  if(s.richieste==='1')query=query.eq('eventi_soci_iscrizioni.stato','in_attesa');
- const {data,error,count}=await query.order('dal',{ascending:periodo==='prossimi'}).order('titolo').order('id').range((page-1)*size,page*size-1);
+ query=query.order('dal',{ascending:periodo==='prossimi'}).order('titolo').order('id');
+ const terms=localSearchTerms(q);
+ const readEvents=async()=>{
+  if(!terms.length)return query.range((page-1)*size,page*size-1);
+  const archive=await tutteLePagine((da,a)=>query.range(da,a));
+  const matching=((archive.data??[]) as unknown as SocioEvento[]).filter(e=>matchesLocalSearch([e.titolo,e.destinazione].filter(Boolean).join(' '),terms));
+  return {data:archive.error?null:matching.slice((page-1)*size,page*size),error:archive.error,count:archive.error?null:matching.length};
+ };
+ const {data,error,count}=await readEvents();
  const events=(data??[]) as unknown as SocioEvento[];
  const details=await Promise.all(events.map(async e=>{const [p,slots]=await Promise.all([supabase.from('eventi_soci_iscrizioni').select('id',{count:'exact',head:true}).eq('evento_id',e.id).eq('stato','in_attesa'),supabase.rpc('area_soci_posti',{p_evento:e.id})]);return {event:e,pending:p.error?null:p.count,occupancy:slots.error?null:occupancy(e.posti,slots.data)};}));
  return <>

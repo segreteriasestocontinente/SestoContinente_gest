@@ -22,7 +22,11 @@ export async function saveEvent(form:FormData){
  const {supabase}=await requireUser();const id=text(form,'id'),titolo=text(form,'titolo'),destinazione=text(form,'destinazione'),descrizione=text(form,'descrizione'),dal=text(form,'dal'),al=text(form,'al'),stato=text(form,'stato')||'aperto';
  const cost=text(form,'costo'),capacity=text(form,'posti'),costo=Number(cost),posti=Number(capacity);
  if((id&&!validId(id))||!titolo||titolo.length>160||!destinazione||destinazione.length>200||!descrizione||descrizione.length>5000||!dateValid(dal)||!dateValid(al)||al<dal||!cost||!Number.isFinite(costo)||costo<0||costo>9999999999.99||!/^\d+(?:\.\d{1,2})?$/.test(cost)||!capacity||!Number.isInteger(posti)||posti<1||posti>1000||!['aperto','chiuso','annullato'].includes(stato)||(stato==='annullato'&&form.get('conferma')!=='on'))return {error:'Controlla titolo, date, importo, capienza e conferma.'};
- const {data:created,error}=await supabase.rpc('area_soci_salva_evento',{p_id:id||null,p_titolo:titolo,p_destinazione:destinazione,p_descrizione:descrizione,p_dal:dal,p_al:al,p_costo:costo,p_posti:posti,p_stato:stato});if(error)return {error:msg(error)==='posti'?'Capienza inferiore ai posti già riservati.':msg(error)==='stato'?'Evento non modificabile o data non valida.':'Salvataggio non riuscito: verifica autorizzazioni e dati.'};
+ const payload={p_id:id||null,p_titolo:titolo,p_destinazione:destinazione,p_descrizione:descrizione,p_dal:dal,p_al:al,p_costo:costo,p_posti:posti,p_stato:stato};
+ let expected:unknown=null;
+ if(id){try{const raw=String(form.get('snapshot_evento')??'');if(!raw||raw.length>32000)throw Error();expected=JSON.parse(raw);if(!expected||typeof expected!=='object'||Array.isArray(expected))throw Error();}catch{return {error:'Riapri la scheda evento per verificare i dati aggiornati.'};}}
+ const {data:created,error}=id?await supabase.rpc('area_soci_salva_evento_cas',{...payload,p_atteso:expected}):await supabase.rpc('area_soci_salva_evento',payload);
+ if(error)return {error:error.code==='P3810'?'L’evento è stato modificato da un altro operatore. Ricarica la scheda e controlla i dati prima di salvare.':msg(error)==='posti'?'Capienza inferiore ai posti già riservati.':msg(error)==='stato'?'Evento non modificabile o data non valida.':'Salvataggio non riuscito: verifica autorizzazioni e dati.'};
  revalidatePath('/area-soci');revalidatePath('/gestione-eventi');redirect(eventReturn(form,id||String(created??''),'ok'));
 }
 export async function decideEvent(form:FormData){

@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),ts=require('typescript');
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const js=ts.transpileModule(read('lib/medical-roster.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const api={};new Function('exports',js)(api);
+test('CONT-006: latest actual document wins even against newer empty metadata or older valid certificate',()=>{
+ const old={id:'a',persona_id:'p',documento_id:'file-a',creato_il:'2026-10-01',stato_certificato:'valido'};
+ const current={...old,id:'b',documento_id:'file-b',creato_il:'2026-11-01',stato_certificato:'in_attesa'};
+ const empty={...old,id:'c',documento_id:null,creato_il:'2026-11-30',stato_certificato:'mancante'};
+ assert.equal(api.latestMedicalDocuments([empty,old,current]).get('p'),current);
+ assert.equal(api.latestMedicalDocuments([empty]).get('p'),empty);
+ assert.match(read('app/gestionale/corsi/[id]/page.tsx'),/latestMedicalDocuments\(certificateList\)/);
+ assert.match(read('app/istruttore/page.tsx'),/Certificato valido alla data odierna/);
+ const sql=read('docs/release/CONT003B_CONT006_CANDIDATE.sql');
+ assert.match(sql,/ORDER BY \(c.documento_id IS NOT NULL\) DESC,c.creato_il DESC,c.id DESC LIMIT 1/);
+ assert.match(sql,/public.is_instructor\(\) AND public.insegna_edizione\(i.edizione_id\)/);
+});
