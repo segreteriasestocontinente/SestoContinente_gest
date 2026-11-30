@@ -123,7 +123,7 @@ BEGIN
  IF NOT FOUND THEN RETURN array_append(b,'regole_non_configurate'); END IF;
  IF NOT EXISTS(SELECT 1 FROM public.adesioni a JOIN public.tesseramenti t ON t.adesione_id=a.id JOIN public.enti_tesseramento_p321 ente ON ente.id=t.ente_id
   WHERE a.persona_id=i.persona_id AND a.stagione_id=e.stagione_id AND a.stato='attiva'
-  AND t.ente_id=r.ente_id AND ente.attivo AND t.stato='attiva' AND t.emessa_il<=least(oggi,riferimento) AND t.scade_il>=riferimento
+  AND t.ente_id=r.ente_id AND ente.attivo AND t.stato='attiva' AND t.emessa_il<=least(oggi,riferimento) AND t.scade_il>=riferimento AND NOT EXISTS(SELECT 1 FROM public.rinnovi_tessere_programmati rp WHERE rp.tessera_id=t.id AND rp.stato='applicato' AND rp.revisione_applicata=t.revisione AND rp.decorrenza_il>riferimento)
   AND (NOT t.numero_obbligatorio_snapshot OR nullif(btrim(t.numero_tessera),'') IS NOT NULL)) THEN b:=array_append(b,'tesseramento'); END IF;
  SELECT * INTO v FROM public.verifiche_riserva_corso WHERE iscrizione_id=i.id;
  SELECT * INTO d FROM public.approvazioni_didattiche_riserva WHERE iscrizione_id=i.id;
@@ -413,6 +413,140 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION public.iscrivi_ordinaria_verificata(uuid,uuid,uuid,text,boolean,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.iscrivi_ordinaria_verificata(uuid,uuid,uuid,text,boolean,boolean,text) TO authenticated;
+-- Rinnovi con decorrenza futura: una sola programmazione aperta per tessera, senza duplicare il registro.
+CREATE TABLE public.rinnovi_tessere_programmati (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ tessera_id uuid NOT NULL REFERENCES public.tesseramenti(id) ON DELETE CASCADE,
+ revisione_attesa bigint NOT NULL CHECK(revisione_attesa>0),
+ numero_tessera text CHECK(char_length(numero_tessera)<=200),
+ emessa_il date NOT NULL,
+ decorrenza_il date NOT NULL,
+ scade_il date NOT NULL,
+ fonte text NOT NULL CHECK(length(btrim(fonte)) BETWEEN 1 AND 500),
+ stato text NOT NULL DEFAULT 'programmato' CHECK(stato IN ('programmato','applicato','da_verificare','annullato')),
+ registrata_il timestamptz NOT NULL DEFAULT clock_timestamp(),
+ registrata_da uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+ elaborata_il timestamptz,
+ revisione_applicata bigint,
+ CHECK(emessa_il<=decorrenza_il AND decorrenza_il<=scade_il)
+);
+CREATE UNIQUE INDEX rinnovo_programmato_unico ON public.rinnovi_tessere_programmati(tessera_id) WHERE stato IN ('programmato','da_verificare');
+ALTER TABLE public.rinnovi_tessere_programmati ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.rinnovi_tessere_programmati FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT ON public.rinnovi_tessere_programmati TO authenticated;
+CREATE POLICY rinnovi_read ON public.rinnovi_tessere_programmati FOR SELECT TO authenticated USING(public.account_corrente_abilitato() AND public.is_staff());
+CREATE POLICY rinnovi_insert ON public.rinnovi_tessere_programmati FOR INSERT TO authenticated WITH CHECK(public.account_corrente_abilitato() AND public.is_staff());
+CREATE FUNCTION sesto_riserva_privata.verifica_rinnovo_programmato() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE t public.tesseramenti%ROWTYPE; e public.enti_tesseramento_p321%ROWTYPE; oggi date:=(now() AT TIME ZONE 'Europe/Rome')::date;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
+ PERFORM public.blocco_tess_p321();
+ SELECT * INTO t FROM public.tesseramenti WHERE id=NEW.tessera_id FOR UPDATE;
+ IF NOT FOUND OR t.revisione<>NEW.revisione_attesa THEN RAISE EXCEPTION 'Revisione non corrente' USING ERRCODE='P3701'; END IF;
+ SELECT * INTO e FROM public.enti_tesseramento_p321 WHERE id=t.ente_id AND attivo;
+ IF NOT FOUND OR t.stato NOT IN ('attiva','scaduta') OR NEW.emessa_il>oggi OR NEW.decorrenza_il<=oggi OR NEW.scade_il<=t.scade_il OR
+ NOT EXISTS(SELECT 1 FROM public.adesioni a WHERE a.id=t.adesione_id AND a.stato IN ('attiva','da_perfezionare')) THEN
+  RAISE EXCEPTION 'Rinnovo non programmabile: verificare emissione effettiva, decorrenza e adesione' USING ERRCODE='P3703';
+ END IF;
+ NEW.numero_tessera:=nullif(btrim(NEW.numero_tessera),'');
+ IF e.numero_obbligatorio AND NEW.numero_tessera IS NULL THEN RAISE EXCEPTION 'Numero tessera obbligatorio' USING ERRCODE='P3703'; END IF;
+ NEW.stato:='programmato';NEW.registrata_il:=clock_timestamp();NEW.registrata_da:=auth.uid();NEW.elaborata_il:=NULL;NEW.revisione_applicata:=NULL;
+ RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION sesto_riserva_privata.verifica_rinnovo_programmato() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER verifica_rinnovo_programmato BEFORE INSERT ON public.rinnovi_tessere_programmati FOR EACH ROW EXECUTE FUNCTION sesto_riserva_privata.verifica_rinnovo_programmato();
+CREATE FUNCTION public.annulla_rinnovo_programmato(p_id uuid) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
+ PERFORM public.blocco_tess_p321();
+ UPDATE public.rinnovi_tessere_programmati SET stato='annullato',elaborata_il=clock_timestamp() WHERE id=p_id AND stato IN ('programmato','da_verificare');
+ IF NOT FOUND THEN RAISE EXCEPTION 'Rinnovo non più modificabile' USING ERRCODE='P3701'; END IF;
+ RETURN p_id;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.annulla_rinnovo_programmato(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.annulla_rinnovo_programmato(uuid) TO authenticated;
+CREATE FUNCTION sesto_riserva_privata.applica_rinnovi_programmati() RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE r public.rinnovi_tessere_programmati%ROWTYPE; t public.tesseramenti%ROWTYPE; n integer:=0; oggi date:=(now() AT TIME ZONE 'Europe/Rome')::date;
+BEGIN
+ PERFORM public.blocco_tess_p321();
+ FOR r IN SELECT * FROM public.rinnovi_tessere_programmati WHERE stato='programmato' AND decorrenza_il<=oggi ORDER BY id FOR UPDATE LOOP
+  SELECT * INTO t FROM public.tesseramenti WHERE id=r.tessera_id FOR UPDATE;
+  IF NOT FOUND OR t.revisione<>r.revisione_attesa OR t.stato NOT IN ('attiva','scaduta') OR r.scade_il<oggi OR
+   NOT EXISTS(SELECT 1 FROM public.enti_tesseramento_p321 e WHERE e.id=t.ente_id AND e.attivo) OR
+   NOT EXISTS(SELECT 1 FROM public.adesioni a WHERE a.id=t.adesione_id AND a.stato IN ('attiva','da_perfezionare')) THEN
+   UPDATE public.rinnovi_tessere_programmati SET stato='da_verificare',elaborata_il=clock_timestamp() WHERE id=r.id;
+   CONTINUE;
+  END IF;
+  BEGIN
+   -- Registro canonico e suoi trigger: unicità, validazione, revisione e storico restano operativi.
+   UPDATE public.tesseramenti SET numero_tessera=r.numero_tessera,emessa_il=r.emessa_il,scade_il=r.scade_il,stato='attiva' WHERE id=t.id AND revisione=r.revisione_attesa;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Revisione non corrente' USING ERRCODE='P3701'; END IF;
+   UPDATE public.tesseramenti_revisioni SET tipo='rinnovo' WHERE tessera_id=t.id AND revisione=t.revisione;
+   UPDATE public.rinnovi_tessere_programmati SET stato='applicato',revisione_applicata=t.revisione+1,elaborata_il=clock_timestamp() WHERE id=r.id;
+   n:=n+1;
+  EXCEPTION WHEN unique_violation OR check_violation OR SQLSTATE 'P3701' OR SQLSTATE 'P3702' OR SQLSTATE 'P3703' THEN
+   UPDATE public.rinnovi_tessere_programmati SET stato='da_verificare',elaborata_il=clock_timestamp() WHERE id=r.id;
+  END;
+ END LOOP;
+ RETURN n;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION sesto_riserva_privata.applica_rinnovi_programmati() FROM PUBLIC,anon,authenticated,service_role;
+-- Tesseramento esterno: attestazione separata, revisionata e riferita a una tessera canonica,
+-- non una seconda tessera o una deroga federale. Registrazione esterna atomica.
+CREATE TABLE public.attestazioni_tessere_esterne (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ tessera_id uuid NOT NULL REFERENCES public.tesseramenti(id) ON DELETE CASCADE,
+ revisione bigint NOT NULL CHECK(revisione>0),
+ associazione text NOT NULL CHECK(length(btrim(associazione)) BETWEEN 1 AND 200),
+ riferimento text NOT NULL CHECK(length(btrim(riferimento)) BETWEEN 1 AND 500),
+ verificata_il timestamptz NOT NULL DEFAULT clock_timestamp(),
+ verificata_da uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+ UNIQUE(tessera_id,revisione)
+);
+ALTER TABLE public.attestazioni_tessere_esterne ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.attestazioni_tessere_esterne FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT ON public.attestazioni_tessere_esterne TO authenticated;
+CREATE POLICY attestazioni_tessere_read ON public.attestazioni_tessere_esterne FOR SELECT TO authenticated USING(public.account_corrente_abilitato() AND public.is_staff());
+CREATE POLICY attestazioni_tessere_insert ON public.attestazioni_tessere_esterne FOR INSERT TO authenticated WITH CHECK(public.account_corrente_abilitato() AND public.is_staff());
+CREATE FUNCTION sesto_riserva_privata.timbra_attestazione_esterna() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
+ PERFORM public.blocco_tess_p321();
+ IF NOT EXISTS(SELECT 1 FROM public.tesseramenti t JOIN public.enti_tesseramento_p321 e ON e.id=t.ente_id JOIN public.adesioni a ON a.id=t.adesione_id
+ WHERE t.id=NEW.tessera_id AND t.revisione=NEW.revisione AND t.stato='attiva' AND t.emessa_il<=(now() AT TIME ZONE 'Europe/Rome')::date
+ AND t.scade_il>=(now() AT TIME ZONE 'Europe/Rome')::date AND e.attivo AND a.stato IN ('attiva','da_perfezionare')
+ AND (NOT t.numero_obbligatorio_snapshot OR nullif(btrim(t.numero_tessera),'') IS NOT NULL)) THEN RAISE EXCEPTION 'Tessera esterna non verificabile' USING ERRCODE='P3703'; END IF;
+ NEW.verificata_il:=clock_timestamp();NEW.verificata_da:=auth.uid();RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION sesto_riserva_privata.timbra_attestazione_esterna() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER timbra_attestazione_esterna BEFORE INSERT ON public.attestazioni_tessere_esterne FOR EACH ROW EXECUTE FUNCTION sesto_riserva_privata.timbra_attestazione_esterna();
+CREATE FUNCTION public.registra_tessera_esterna_riserva(p_ente uuid,p_riga jsonb,p_associazione text,p_riferimento text) RETURNS uuid
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $fn$
+DECLARE ids uuid[]; v_id uuid; rev bigint;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
+ IF jsonb_typeof(p_riga) IS DISTINCT FROM 'object' OR p_riga->>'stato' IS DISTINCT FROM 'attiva' OR length(btrim(coalesce(p_associazione,''))) NOT BETWEEN 1 AND 200 OR length(btrim(coalesce(p_riferimento,''))) NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'Attestazione incompleta' USING ERRCODE='P3703'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(321,3701);
+ ids:=public.registra_tesseramenti_p321(p_ente,jsonb_build_array(p_riga));v_id:=ids[1];
+ SELECT revisione INTO rev FROM public.tesseramenti WHERE id=v_id;
+ INSERT INTO public.attestazioni_tessere_esterne(tessera_id,revisione,associazione,riferimento) VALUES(v_id,rev,btrim(p_associazione),btrim(p_riferimento))
+ ON CONFLICT(tessera_id,revisione) DO NOTHING;
+ IF NOT EXISTS(SELECT 1 FROM public.attestazioni_tessere_esterne a WHERE a.tessera_id=v_id AND a.revisione=rev AND a.associazione=btrim(p_associazione) AND a.riferimento=btrim(p_riferimento)) THEN
+  RAISE EXCEPTION 'Attestazione già registrata con dati diversi' USING ERRCODE='P3704';
+ END IF;
+ RETURN v_id;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.registra_tessera_esterna_riserva(uuid,jsonb,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.registra_tessera_esterna_riserva(uuid,jsonb,text,text) TO authenticated;
 -- Preferenza autonoma: non sovrascrivere impostazioni eventualmente già registrate.
 INSERT INTO public.impostazioni_promemoria(tipo,giorni_anticipo,attivo)
 VALUES('riserva_corso',ARRAY[30,7,1],true) ON CONFLICT(tipo) DO NOTHING;
@@ -437,7 +571,7 @@ BEGIN
  FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL;
  SELECT max(t.scade_il) INTO tessera FROM public.adesioni a JOIN public.tesseramenti t ON t.adesione_id=a.id JOIN public.enti_tesseramento_p321 ente ON ente.id=t.ente_id
  WHERE a.persona_id=i.persona_id AND a.stagione_id=e.stagione_id AND a.stato='attiva' AND t.ente_id=r.ente_id AND ente.attivo AND t.stato='attiva'
- AND t.emessa_il<=least(oggi,riferimento) AND t.scade_il>=riferimento
+ AND t.emessa_il<=least(oggi,riferimento) AND t.scade_il>=riferimento AND NOT EXISTS(SELECT 1 FROM public.rinnovi_tessere_programmati rp WHERE rp.tessera_id=t.id AND rp.stato='applicato' AND rp.revisione_applicata=t.revisione AND rp.decorrenza_il>riferimento)
  AND (NOT t.numero_obbligatorio_snapshot OR nullif(btrim(t.numero_tessera),'') IS NOT NULL);
  IF r.certificato_richiesto THEN
   SELECT c.scade_il INTO medico FROM public.certificati_medici c WHERE c.persona_id=i.persona_id AND c.documento_id IS NOT NULL ORDER BY c.creato_il DESC,c.id DESC LIMIT 1;
@@ -458,6 +592,7 @@ DECLARE n integer; oggi date:=(now() AT TIME ZONE 'Europe/Rome')::date; soglie i
 BEGIN
  IF coalesce(auth.role(),'')<>'service_role' THEN RAISE EXCEPTION 'Accesso negato' USING ERRCODE='42501'; END IF;
  PERFORM public.blocco_tess_p321();
+ PERFORM sesto_riserva_privata.applica_rinnovi_programmati();
  PERFORM sesto_riserva_privata.promuovi(NULL);
  SELECT array_agg(DISTINCT g ORDER BY g) INTO soglie FROM public.impostazioni_promemoria p CROSS JOIN LATERAL unnest(p.giorni_anticipo) g
  WHERE p.tipo='riserva_corso' AND p.attivo AND g BETWEEN 0 AND 365;
