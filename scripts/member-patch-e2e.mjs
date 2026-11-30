@@ -108,11 +108,11 @@ try{
  await s.goto(origin+'/organi-sociali');
  check(await s.getByRole('table',{name:'Adesioni da perfezionare'}).getByText(manual.label+' Collaudo',{exact:true}).count()===1,'Caso manuale: visibile in Organi sociali');
  await s.goto(origin+'/gestionale/moduli/tesseramenti?persona='+manual.id);
- const missing=s.getByRole('table',{name:'Tesseramenti da registrare'}).getByRole('row').filter({hasText:manual.label});
- await missing.getByRole('link',{name:'Registra tesseramento'}).click();
- const cardEditor=s.getByRole('dialog',{name:'Registra tesseramento',exact:true});await cardEditor.waitFor();
- check(await cardEditor.locator('select[name=adesione_id]').inputValue()===manualAdhesion,'Tesseramento mancante: adesione preselezionata');
- await cardEditor.getByRole('button',{name:'Chiudi pannello'}).click();await cardEditor.waitFor({state:'hidden'});
+ const missing=s.getByRole('table',{name:'Registro tesseramenti'}).getByRole('row').filter({hasText:manual.label});
+ await missing.getByRole('button',{name:'Registra',exact:true}).click();
+ const cardEditor=s.getByRole('region',{name:'Registra tesseramento',exact:true});await cardEditor.waitFor();
+ check(await cardEditor.locator('input[name=adesione_id]').inputValue()===manualAdhesion,'Tesseramento mancante: adesione preselezionata');
+ await cardEditor.getByRole('button',{name:'Chiudi',exact:true}).click();await cardEditor.waitFor({state:'hidden'});
  async function waitProvince(page,field,expected){
   await page.waitForFunction(([name,value])=>document.querySelector('input[name="'+name+'"]')?.value===value,[field,expected],{timeout:15000});
  }
@@ -213,17 +213,67 @@ try{
  await s.getByRole('link',{name:'Registra tesseramento',exact:true}).waitFor();
  check(true,'Scheda adesioni: accesso diretto al tesseramento dopo attivazione');
  await s.getByRole('link',{name:'Registra tesseramento',exact:true}).click();
- const studentCard=s.getByRole('dialog',{name:'Registra tesseramento',exact:true});await studentCard.waitFor();
- check(await studentCard.locator('select[name=adesione_id]').inputValue()===adhesion,'Segreteria: tessera collegata alla corretta adesione');
- await studentCard.locator('input[name=ente]').fill('QA');
+ const studentCard=s.getByRole('region',{name:'Registra tesseramento',exact:true});await studentCard.waitFor();
+ check(await studentCard.locator('input[name=adesione_id]').inputValue()===adhesion,'Segreteria: tessera collegata alla corretta adesione');
+ await studentCard.locator('select[name=ente]').selectOption({label:'QA'});
  await studentCard.locator('input[name=numero_tessera]').fill('QA-'+run);
  await studentCard.locator('input[name=scade_il]').fill(date(100));
  await studentCard.locator('input[name=emessa_il]').fill(date(0));
  await studentCard.locator('select[name=stato]').selectOption('attiva');
- await studentCard.getByRole('button',{name:'Salva tesseramento',exact:true}).click();
- await s.waitForURL(u=>u.searchParams.get('msg')==='salvato'||u.searchParams.get('msg')==='elemento_salvato');
+ await studentCard.getByRole('button',{name:'Conferma',exact:true}).click();
+ await s.getByText('Operazione completata.',{exact:true}).waitFor();
  const registeredCard=await ok(db.from('tesseramenti').select('stato,numero_tessera').eq('adesione_id',adhesion).single());
  check(registeredCard.stato==='attiva'&&registeredCard.numero_tessera==='QA-'+run,'Segreteria registra tesseramento dal vero modulo');
+
+ // TESS UI: real configured issuer, atomic batch, sequential and history via browser.
+ const tessPath='/gestionale/moduli/tesseramenti';
+ await ad.goto(origin+tessPath);
+ await ad.getByRole('button',{name:'Impostazioni enti'}).click();
+ await ad.getByRole('button',{name:'Nuovo ente'}).click();
+ const config=ad.getByRole('form',{name:'Configurazione ente'});
+ const newIssuer='QA batch '+run;
+ await config.locator('input[name=nome]').fill(newIssuer);
+ await config.locator('select[name=ambito]').selectOption('globale');
+ await config.locator('select[name=regola]').selectOption('giorni');
+ await config.locator('input[name=giorni]').fill('365');
+ await config.locator('input[name=default]').check();
+ await config.getByRole('button',{name:'Salva ente'}).click();
+ await ad.getByText('Configurazione salvata.',{exact:true}).waitFor();
+ const batchPersons=[];
+ for(let i=0;i<4;i++){const m=await person(null,'QA batch '+run+' '+i);const aid=(await ok(db.from('adesioni').insert({persona_id:m.id,stagione_id:qaActive,stato:'da_perfezionare'}).select('id').single())).id;batchPersons.push({...m,aid});}
+ await s.goto(origin+tessPath+'?stagione='+qaActive+'&q='+encodeURIComponent('QA batch '+run));
+ check(await s.getByRole('button',{name:'Impostazioni enti'}).count()===0,'TESS configurazione riservata amministratore');
+ const rowFor=i=>s.getByTestId('tess-row-'+batchPersons[i].aid);
+ await rowFor(0).getByRole('checkbox').check();await rowFor(1).getByRole('checkbox').check();
+ await s.getByRole('button',{name:'Registra selezionati'}).click();
+ const batch=s.getByRole('region',{name:'Registrazione multipla'});
+ await batch.waitFor();check(await batch.locator('input[name=scade_il]').inputValue()===date(364),'TESS suggerimento scadenza dalla configurazione');
+ for(let i=0;i<2;i++)await batch.locator('input[name=numero_'+batchPersons[i].aid+']').fill('B-'+run+'-'+i);
+ await batch.getByRole('button',{name:'Conferma registrazione multipla'}).click();
+ await s.getByText('Operazione completata.',{exact:true}).waitFor();
+ check((await ok(db.from('tesseramenti').select('id').in('adesione_id',batchPersons.slice(0,2).map(x=>x.aid)))).length===2,'TESS batch reale salva due tessere');
+ await rowFor(2).getByRole('checkbox').check();await rowFor(3).getByRole('checkbox').check();
+ await s.getByRole('button',{name:'Registrazione sequenziale'}).click();
+ const seq=s.getByRole('region',{name:'Registrazione sequenziale'});
+ await seq.locator('input[name=numero_tessera]').fill('S-'+run+'-2');
+ await seq.getByRole('button',{name:'Salva e passa al prossimo'}).click();
+ await seq.getByText(batchPersons[3].label+' Collaudo',{exact:true}).waitFor();
+ await seq.locator('input[name=numero_tessera]').fill('S-'+run+'-3');
+ await seq.getByRole('button',{name:'Salva e termina'}).click();
+ await s.getByText('Operazione completata.',{exact:true}).waitFor();
+ check((await ok(db.from('tesseramenti').select('id').in('adesione_id',batchPersons.map(x=>x.aid)))).length===4,'TESS sequenziale salva entrambe le tessere');
+ await s.goto(origin+tessPath+'?stagione='+qaActive+'&q='+encodeURIComponent('QA batch '+run));
+ await s.getByRole('button',{name:'Tutti',exact:true}).click();
+ await rowFor(0).getByRole('button',{name:'Rinnova',exact:true}).click();
+ const renewal=s.getByRole('region',{name:'Rinnova tesseramento',exact:true});
+ await renewal.locator('input[name=scade_il]').fill(date(400));
+ await renewal.getByRole('button',{name:'Salva modifiche',exact:true}).click();
+ await s.getByText('Operazione completata.',{exact:true}).waitFor();
+ await rowFor(0).getByRole('button',{name:'Storico',exact:true}).click();
+ await s.getByRole('dialog',{name:'Tessere e storico'}).getByText(/Rinnovo ·/).waitFor();
+ check(true,'TESS rinnovo conserva lo storico precedente');
+ await s.getByRole('dialog',{name:'Tessere e storico'}).getByRole('button',{name:'Chiudi pannello'}).click();
+
  await s.goto(origin+'/gestionale/soci/'+student.id+'?tab=adesioni');
  await s.getByRole('link',{name:'Gestisci tesseramento',exact:true}).waitFor();
  check(await s.getByRole('link',{name:'Registra tesseramento',exact:true}).count()===0,'Scheda adesioni: evita una nuova tessera quando è già presente');
@@ -349,7 +399,7 @@ try{
  for(const [name,engine,options] of [['desktop',browser,{viewport:{width:1440,height:1000}}],['ipad',mobile,devices['iPad (gen 7)']],['iphone',mobile,devices['iPhone 13']]]){
   for(const account of accounts){
   const {ctx,p:vp}=await context(engine,options);await login(vp,account);
-  for(const [suffix,route,heading] of [['profilo',profile,'Impostazioni personali'],['corsi',courses,'I miei corsi']]){
+  for(const [suffix,route,heading] of [['profilo',profile,'Impostazioni personali'],['corsi',courses,'I miei corsi'],...(['amministratore','segreteria'].includes(account.role)?[['tesseramenti','/gestionale/moduli/tesseramenti','Tesseramenti']]:[])]){
    await vp.goto(origin+route);await vp.getByRole('heading',{name:heading,exact:true}).waitFor();
    const dimensions=await vp.evaluate(()=>({body:document.documentElement.scrollWidth,viewport:innerWidth}));
    check(dimensions.body<=dimensions.viewport+2,name+' '+account.role+' '+suffix+' senza overflow');

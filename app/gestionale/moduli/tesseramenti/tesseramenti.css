@@ -1,0 +1,26 @@
+/* Sesto Continente 3.2.1: scoped, responsive Marine Premium register. */
+.tess-register{--tess-ink:#082c40;--tess-teal:#006d74;--tess-border:#dfe8ed;min-width:0;color:var(--tess-ink)}
+.tess-controls,.tess-editor-heading,.tess-bulk,.tess-issuer{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tess-controls label,.tess-fieldset label{display:grid;gap:5px;font-weight:600;min-width:0}
+.tess-controls select,.tess-controls input,.tess-fieldset input:not([type=checkbox]),.tess-fieldset select,.tess-fieldset textarea{min-height:44px;width:100%;max-width:100%;box-sizing:border-box}
+.tess-search{flex:1;min-width:min(100%,240px)!important}
+.tess-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.tess-metric{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:8px;min-height:92px;text-align:left;background:#fff;color:var(--tess-ink);border:1px solid var(--tess-border);border-radius:14px;padding:14px;cursor:pointer;font:inherit}
+.tess-metric strong{font-size:clamp(24px,3vw,32px);line-height:1;font-variant-numeric:tabular-nums}
+.tess-metric[aria-pressed=true]{border:2px solid var(--tess-teal);background:#edf8f7}
+.tess-metric-valida strong{color:#166534}.tess-metric-scaduta strong{color:#a12637}.tess-metric-in_scadenza strong,.tess-metric-mancante strong,.tess-metric-verifica strong{color:#854d0e}
+.tess-register button:focus-visible,.tess-register a:focus-visible,.tess-register input:focus-visible,.tess-register select:focus-visible{outline:3px solid #075985;outline-offset:2px}
+.tess-register .tess-check{display:flex;align-items:center;gap:8px;min-height:44px}.tess-register input[type=checkbox]{width:22px;height:22px;accent-color:var(--tess-teal)}
+.tess-bulk{padding:10px;background:#f4f8fa;border-radius:12px;justify-content:flex-start;align-items:center}.tess-bulk span{font-weight:600}
+.tess-card-summary,.tess-row-actions,.tess-card-actions{display:flex;flex-direction:column;gap:5px;align-items:flex-start;overflow-wrap:anywhere}
+.tess-card-summary+.tess-card-summary{margin-top:8px;padding-top:8px;border-top:1px solid var(--tess-border)}
+.tess-card-summary span{font-size:14px}.tess-card-actions{flex-direction:row;flex-wrap:wrap}
+.tess-editor{padding:18px;border:1px solid #abd7d3;background:#f2faf9;border-radius:14px;display:grid;gap:12px;min-width:0}
+.tess-editor-heading{align-items:center}.tess-editor-heading h2,.tess-editor-heading h3,.tess-editor-heading p{margin:0}
+.tess-fieldset{min-width:0;border:0;padding:0;display:grid;gap:12px}.tess-date-fields,.tess-batch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:8px 0}
+.tess-date-summary{display:flex;gap:12px;flex-wrap:wrap;color:#344d5c}.tess-muted{color:#526878;font-size:14px}
+.tess-editor details summary{font-weight:600;min-height:44px;display:flex;align-items:center;cursor:pointer}.tess-editor details summary::before{content:'＋';margin-right:8px}.tess-editor details[open] summary::before{content:'−'}
+.tess-issuer{padding:10px 0;border-bottom:1px solid var(--tess-border);align-items:center}.tess-issuer p{margin:0}
+.tess-register .sc-button{min-height:44px;white-space:normal}.tess-register .tess-editor-row td{padding:8px!important;white-space:normal}
+@media(max-width:1024px){.tess-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.tess-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.tess-metric{min-height:78px;padding:10px}.tess-controls label,.tess-controls .actions{width:100%}.tess-batch,.tess-date-fields{grid-template-columns:1fr}.tess-editor{padding:12px}.tess-editor-row td[data-label]::before{display:none!important}.tess-row-actions{width:100%}.tess-card-actions{width:100%}.tess-card-actions .sc-button{flex:1}.tess-actions .sc-button{width:100%}}
