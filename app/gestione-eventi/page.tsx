@@ -3,7 +3,7 @@ import {Icon} from '@/components/ui/Icon';
 import {requireEventManager} from '@/lib/event-access';
 import {formatDate} from '@/lib/security';
 import {type SocioEvento,messaggiEventi,euroEvento,todayRome} from '@/lib/area-soci';
-import {eventPeriod,eventState,eventHref,occupancy} from '@/lib/event-ui';
+import {eventPeriod,eventState,eventHref,occupancy,excludesCancelledEvents} from '@/lib/event-ui';
 import {cleanSearch,pageNumber,listHref,singleSearchParams} from '@/lib/module-ui';
 import {dateFilter} from '@/lib/secretariat';
 import {PageHeader,ButtonLink,StatusBadge,Alert,EmptyState} from '@/components/ui/Primitives';
@@ -15,7 +15,8 @@ export default async function ManageEvents({searchParams}:{searchParams:Promise<
  const s=singleSearchParams(await searchParams),today=todayRome(),periodo=eventPeriod(s.periodo),stato=eventState(s.stato),from=dateFilter(s.dal)||today,page=pageNumber(s.p),size=20,q=cleanSearch(s.q??'');
  let query=supabase.from('eventi_soci').select(s.richieste==='1'?'*,eventi_soci_iscrizioni!inner(id)':'*',{count:'exact'});
  if(!staff)query=query.eq('responsabile_id',user.id);
- if(periodo==='prossimi')query=query.gte('al',from).neq('stato','annullato');
+ if(periodo==='prossimi')query=query.gte('al',from);
+ if(excludesCancelledEvents(periodo,stato))query=query.neq('stato','annullato');
  if(periodo==='passati')query=query.lt('al',today);
  if(stato)query=query.eq('stato',stato);
  if(q)query=query.or('titolo.ilike.%'+q+'%,destinazione.ilike.%'+q+'%');

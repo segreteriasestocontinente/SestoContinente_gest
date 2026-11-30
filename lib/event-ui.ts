@@ -7,3 +7,6 @@ export const eventState=(v?:string)=>['aperto','chiuso','annullato'].includes(v?
 export function eventHref(id:string,tab:EventTab,msg?:string){const q=new URLSearchParams({tab});if(msg)q.set('msg',msg);return '/gestione-eventi/'+encodeURIComponent(id)+'?'+q;}
 export function occupancy(capacity:number,free:unknown){if(typeof free!=='number'||!Number.isInteger(free)||free<0||free>capacity)return null;return {occupied:capacity-free,free,percent:Math.round((capacity-free)*100/capacity)};}
 export function eventReturn(form:FormData,id:string,status:string){return form.get('origine')==='scheda'&&UUID_RE.test(id)?eventHref(id,eventTab(String(form.get('tab')??'')),status):'/gestione-eventi?msg='+status;}
+
+/** Upcoming defaults to operational events; an explicit cancelled-state filter must prevail. */
+export function excludesCancelledEvents(periodo:string,stato:string){return periodo==='prossimi'&&stato!=='annullato';}
