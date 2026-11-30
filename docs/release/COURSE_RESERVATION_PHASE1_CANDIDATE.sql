@@ -1,9 +1,11 @@
 -- CANDIDATA DI SVILUPPO, NON APPLICARE IN PRODUZIONE.
 -- Fase 1: prenotazione amministrativa, mai idoneità didattica.
 BEGIN;
+SET LOCAL lock_timeout='5s';
+LOCK TABLE public.iscrizioni_corsi IN ACCESS EXCLUSIVE MODE;
 DO $preflight$
 BEGIN
- IF md5(pg_get_functiondef('public.valida_nuova_iscrizione_guidata()'::regprocedure)) <> '031d10a6a0e8a6c06943360b60eb36fa' THEN
+ IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.valida_nuova_iscrizione_guidata()') AND NOT prosecdef AND proconfig=ARRAY['search_path=""'] AND md5(replace(prosrc,chr(13),''))='472b59b79d671e1fc6891f733c2589cc') THEN
   RAISE EXCEPTION 'Schema non corrispondente alla base 7bc95ba: riconciliare prima di procedere';
  END IF;
 END
@@ -14,7 +16,7 @@ CREATE FUNCTION public.proteggi_iscrizione_riserva() RETURNS trigger
 LANGUAGE plpgsql SET search_path TO '' AS $fn$
 BEGIN
  IF TG_OP='UPDATE' THEN
-  IF NEW.riserva_autorizzata_il IS DISTINCT FROM OLD.riserva_autorizzata_il THEN
+  IF NEW.riserva_autorizzata_il IS DISTINCT FROM OLD.riserva_autorizzata_il OR (OLD.riserva_autorizzata_il IS NOT NULL AND NEW.iscritta_il IS DISTINCT FROM OLD.iscritta_il) THEN
    RAISE EXCEPTION 'Autorizzazione della riserva immutabile' USING ERRCODE='P3801';
   END IF;
   IF OLD.riserva_autorizzata_il IS NOT NULL AND NEW.stato IS DISTINCT FROM OLD.stato THEN
@@ -36,7 +38,7 @@ BEGIN
  NEW.riserva_autorizzata_il:=clock_timestamp();
  NEW.iscritta_il:=NEW.riserva_autorizzata_il;
  RETURN NEW;
-END
+END;
 $fn$;
 REVOKE ALL ON FUNCTION public.proteggi_iscrizione_riserva() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER aab_proteggi_iscrizione_riserva
