@@ -10,3 +10,8 @@ export function eventReturn(form:FormData,id:string,status:string){return form.g
 
 /** Upcoming defaults to operational events; an explicit cancelled-state filter must prevail. */
 export function excludesCancelledEvents(periodo:string,stato:string){return periodo==='prossimi'&&stato!=='annullato';}
+
+/** Snapshot of exactly the fields submitted by the event editor. */
+export function eventEditSnapshot(e:import('./area-soci').SocioEvento){
+ return {titolo:e.titolo,destinazione:e.destinazione,descrizione:e.descrizione,dal:e.dal,al:e.al,costo:Number(e.costo),posti:Number(e.posti),stato:e.stato};
+}

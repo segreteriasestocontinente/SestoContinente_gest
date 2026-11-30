@@ -28,8 +28,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/continuita-filtri-eventi.test.mjs
-      - run: npx eslint app/gestione-eventi/page.tsx lib/event-ui.ts
+      - run: node --test tests/continuita-concorrenza-eventi.test.mjs
+      - run: npx eslint components/EventEditor.tsx app/area-soci/actions.ts lib/event-ui.ts
       - run: npm run typecheck
       - uses: supabase/setup-cli@v1
         with:
@@ -70,6 +70,8 @@ jobs:
           cp docs/release/CONT013_PRESENZE_CAS_CANDIDATE.sql "$cas"
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "$cas"
           sha256sum "$cas" >> artifacts/continuity/candidate.sha256
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/CONT016_EVENTI_CAS_CANDIDATE.sql
+          sha256sum docs/release/CONT016_EVENTI_CAS_CANDIDATE.sql >> artifacts/continuity/candidate.sha256
       - name: Reload PostgREST schema after isolated candidate
         run: psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Build local app for focused browser gate
@@ -81,7 +83,7 @@ jobs:
           NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
         run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Start local app and reproduce conflicting event filters
+      - name: Start local app and reproduce concurrent event edits
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -98,7 +100,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/cont015-browser.mjs
+          node scripts/cont016-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
