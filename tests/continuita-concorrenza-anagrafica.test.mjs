@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),ts=require('typescript');
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const exp={};new Function('exports','require',ts.transpileModule(read('lib/member-edit-snapshot.ts'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(exp,require);
+test('CONT-017 digest covers all writable fields and binds the person',()=>{
+ const keys=exp.memberEditFields,original=Object.fromEntries(keys.map(k=>[k,null]));original.nome='QA';original.cf_omocodia_verificata=false;
+ const hash=exp.memberEditDigest('p',original);
+ for(const k of keys)assert.notEqual(exp.memberEditDigest('p',{...original,[k]:k==='cf_omocodia_verificata'?true:'changed'}),hash,k);
+ assert.notEqual(exp.memberEditDigest('other',original),hash);
+ assert.equal(exp.memberEditDigest('p',Object.fromEntries(Object.entries(original).reverse())),hash);
+ const action=read('app/gestionale/soci/actions.ts'),page=read('app/gestionale/soci/[id]/page.tsx');
+ assert.match(page,/name="snapshot_anagrafica" value=\{memberEditDigest\(person.id,person\)\}/);
+ assert.match(action,/memberEditDigest\(id,previous\)!==expected/);
+ assert.match(action,/for\(const key of memberEditFields\)/);
+ assert.match(action,/value===null\?query.is\(key,null\):query.eq\(key,value\)/);
+ assert.match(action,/if\(!updated\)return \{error:conflict\}/);
+});

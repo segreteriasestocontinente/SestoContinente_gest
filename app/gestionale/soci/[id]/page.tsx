@@ -22,6 +22,7 @@ import {notFound} from 'next/navigation';
 import {requireStaffForRender as requireStaff} from '@/lib/security';
 import {formatValue} from '@/lib/format';
 import CodiceFiscaleAssist from '@/components/CodiceFiscaleAssist';
+import {memberEditDigest} from '@/lib/member-edit-snapshot';
 import {updateMemberProfile,createMemberAdhesion,updateMemberEmergency,reviewIdentityCorrection} from '../actions';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -195,7 +196,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
      <div><span className="k">Recapiti</span><strong>{person.email??'—'} · {person.telefono??'—'}</strong></div>
     </div>
     <h3>Contatto di emergenza</h3><p>{emergencyError?'Non disponibile':emergenza?emergenza.nominativo+' · '+emergenza.telefono:'Non acquisito'}</p>{!emergencyError&&<details><summary>Modifica contatto di emergenza</summary><EditForm action={updateMemberEmergency} successHref={'/gestionale/soci/'+id+'?msg=emergenza_salvata&tab=anagrafica'} className="stack"><input type="hidden" name="id" value={id}/><div className="form-grid"><label>Nome e cognome<input name="emergenza_nome" required maxLength={160} defaultValue={emergenza?.nominativo??''}/></label><label>Telefono<input name="emergenza_telefono" type="tel" required maxLength={32} defaultValue={emergenza?.telefono??''}/></label></div><button className="button">Salva contatto di emergenza</button></EditForm></details>}<Drawer title={'Modifica anagrafica · '+person.cognome+' '+person.nome} trigger="Modifica anagrafica e recapiti" primary initialOpen={modifica==='1'&&!msg}>
-     <EditForm action={updateMemberProfile} className="stack sc-secretariat-form"><input type="hidden" name="id" value={person.id}/>
+     <EditForm action={updateMemberProfile} className="stack sc-secretariat-form"><input type="hidden" name="id" value={person.id}/><input type="hidden" name="snapshot_anagrafica" value={memberEditDigest(person.id,person)}/>
       <p className="tiny muted sc-form-legend">* Campi obbligatori. Gli altri sono facoltativi.</p>
       <fieldset><legend>Dati personali</legend><div className="form-grid">
        <label>Nome <span aria-hidden="true" className="sc-required-star">*</span><input name="nome" required maxLength={100} defaultValue={person.nome}/></label>
