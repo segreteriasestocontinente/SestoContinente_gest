@@ -54,6 +54,9 @@ try{
    await p.locator('textarea[name=motivo_interno]').fill('123456789');check(await button.isDisabled(),name+' nine characters rejected');
    await p.locator('textarea[name=motivo_interno]').fill('Identita verificata in collaudo.');
    check(await button.isEnabled(),name+' enabled after confirmations');
+   const actionLayout=await p.locator('form[data-dirty-form] .form-actions').evaluate(el=>({width:el.clientWidth,buttons:[...el.querySelectorAll('button')].map(b=>({top:b.offsetTop,width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height,overflow:b.scrollWidth>b.clientWidth+2,wordBreak:getComputedStyle(b).wordBreak,overflowWrap:getComputedStyle(b).overflowWrap}))}));
+   check(actionLayout.buttons.length===3&&actionLayout.buttons.every(b=>!b.overflow&&b.wordBreak==='normal'&&b.overflowWrap==='normal'),name+' decision labels do not break within words');
+   if(name==='iphone')check(new Set(actionLayout.buttons.map(b=>b.top)).size===3&&actionLayout.buttons.every(b=>b.width>=actionLayout.width-2&&b.height>=44),name+' full-width stacked touch targets');
    check(new URL(p.url()).pathname==='/gestionale/richieste/'+request&&ctx.pages().length===1,name+' same practice until submit');
    await p.screenshot({path:out+'/'+name+'-before.png',fullPage:true});
    phase='submit-approval';
