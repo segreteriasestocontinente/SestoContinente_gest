@@ -249,11 +249,11 @@ export async function saveModuleRecord(form:FormData) {
   if(key==='iscrizioni'&&error.code==='PGRST116')return {error:'Iscrizione modificata da un altro operatore. Riapri la scheda.'};
   if(key==='revisioni'&&error.code==='PGRST116')return {error:'La revisione è cambiata. Riapri la scheda prima di riprovare.'};
   if(key==='edizioni'||key==='corsi'){const dup=await courseDuplicate(supabase,module.table,changes,error);if(dup)return dup;}
-  if(error.code==='P3510')return {error:'Direttore e responsabile devono coincidere. Apri la scheda del corso e usa Allinea direttore e responsabile.',field:key==='edizioni'?'direttore_id':'persona_id'};
+  if(error.code==='P3510')return {error:'Incarico non coerente. Modifica l’istruttore responsabile dalla configurazione del corso.',field:key==='edizioni'?'direttore_id':'persona_id'};
   if(error.code==='P3520')return {field:'persona_id',error:'La stessa persona non può essere allievo e istruttore nella stessa edizione.'};
   if(error.code==='P3521')return {field:'persona_id',error:'Per iscrivere un istruttore occorre una deroga. Per iscrizioni già esistenti, apri la scheda del corso.'};
-  if(error.code==='P3421')return {error:'Il direttore non può essere allievo della stessa edizione.',field:key==='edizioni'?'direttore_id':'persona_id'};
-  if(error.code==='P3422')return {error:'Controlla l’origine del brevetto e, per i brevetti interni, l’edizione frequentata con direttore assegnato.',field:'edizione_id'};
+  if(error.code==='P3421')return {error:'L’istruttore responsabile non può essere allievo della stessa edizione.',field:key==='edizioni'?'direttore_id':'persona_id'};
+  if(error.code==='P3422')return {error:'Controlla l’origine del brevetto e, per i brevetti interni, l’edizione frequentata con istruttore responsabile assegnato.',field:'edizione_id'};
   if(key==='attrezzature')return {error:'Salvataggio non riuscito: verifica codice univoco e possibili modifiche concorrenti.'};
   if(key==='certificati')return {error:'Verifica documento, stato e date del certificato.',field:'esito_verifica'};
   // 23P01: violazione del vincolo PostgreSQL EXCLUDE sull'occupazione corsie.

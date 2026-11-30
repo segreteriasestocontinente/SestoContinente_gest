@@ -33,7 +33,7 @@ test('Filtri disciplina e livello con whitelist; paginazione conserva sezione e 
 test('Requisiti di iscrizione e contatto di emergenza: storico non confuso con ammissibilità',()=>{
  const base={isDirector:false,alreadyEnrolled:false,eligible:true,membership:'attiva',hasValidCard:true};
  assert.equal(h.enrollmentEligibility(base),'');
- assert.match(h.enrollmentEligibility({...base,isDirector:true}),/Direttore/);
+ assert.match(h.enrollmentEligibility({...base,isDirector:true}),/Istruttore responsabile/);
  assert.match(h.enrollmentEligibility({...base,alreadyEnrolled:true}),/già registrata/);
  assert.match(h.enrollmentEligibility({...base,eligible:false,membership:null}),/Adesione assente/);
  assert.match(h.enrollmentEligibility({...base,eligible:false,hasValidCard:false}),/Tesseramento/);
@@ -51,7 +51,7 @@ test('Azioni: direttore e requisiti mancanti non invocano RPC; contatto separato
  let director=person,eligible=true,qualified=false,assigned=false,calls=[];
  const db={from:table=>table==='edizioni_corsi'?chain({stagione_id:season,stato:'attivo',direttore_id:director}):table==='gest_soci_iscrivibili'?chain(eligible?[{persona_id:person}]:[]):table==='qualifiche_istruttori'?chain(qualified?[{id:person}]:[]):table==='assegnazioni_istruttori'?chain(assigned?[{id:person}]:[]):(()=>{throw Error('Tabella mock non prevista: '+table)})(),rpc:async(...args)=>{calls.push(args);return {error:null};}};
  const a=actions(db),f=form({edizione_id:ed,persona_id:person,stato:'iscritto',emergenza_nome:'Nome'});
- assert.match((await a.addEnrollment(f)).error,/direttore/i);director=ed;
+ assert.match((await a.addEnrollment(f)).error,/istruttore responsabile/i);director=ed;
  eligible=false;
  assert.match((await a.addEnrollment(f)).error,/adesione/i);assert.equal(calls.length,0);
  eligible=true; // Il campo legacy eventualmente inviato deve essere ignorato.

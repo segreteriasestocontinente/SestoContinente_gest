@@ -1,4 +1,4 @@
-export const courseTabs=[['panoramica','Panoramica'],['configurazione','Configurazione'],['istruttori','Direttore e istruttori'],['allievi','Allievi'],['didattica','Programma didattico'],['lezioni','Lezioni'],['presenze','Presenze'],['brevetti','Brevetti'],['stampe','Documenti e stampe'],['cronologia','Cronologia']] as const;
+export const courseTabs=[['panoramica','Panoramica'],['configurazione','Configurazione'],['istruttori','Istruttori'],['allievi','Allievi'],['didattica','Programma didattico'],['lezioni','Lezioni'],['presenze','Presenze'],['brevetti','Brevetti'],['stampe','Documenti e stampe'],['cronologia','Cronologia']] as const;
 export type CourseTab=typeof courseTabs[number][0];
 const messageTabs:Record<string,CourseTab>={salvato:'configurazione',istruttore:'istruttori',assegnazione:'istruttori',qualifica:'istruttori',responsabile:'istruttori',iscritto:'allievi',direttore:'allievi',gia_iscritto:'allievi',adesione:'allievi',iscrizione:'allievi',lezione_creata:'lezioni',lezione:'lezioni',moduli:'lezioni',moduli_salvati:'lezioni',presenze:'presenze',presenze_salvate:'presenze',programma:'didattica',programma_salvato:'didattica'};
 export function courseTab(value?:string,msg?:string,lesson?:string):CourseTab{return courseTabs.find(([key])=>key===value)?.[0]??(msg&&Object.hasOwn(messageTabs,msg)?messageTabs[msg]:lesson?'presenze':'panoramica');}
@@ -10,7 +10,7 @@ export function canListCourseStudent(person:{isDirector?:boolean;assignedToEditi
  return !person.isDirector&&!person.assignedToEdition&&!person.alreadyEnrolled&&(!person.isInstructor||allowOverride);
 }
 export function enrollmentEligibility(input:{isDirector:boolean;alreadyEnrolled:boolean;eligible:boolean;membership?:string|null;hasValidCard?:boolean;unavailable?:boolean}){
- if(input.isDirector)return 'Direttore del corso: non può essere allievo';
+ if(input.isDirector)return 'Istruttore responsabile: non può essere allievo';
  if(input.alreadyEnrolled)return 'Iscrizione già registrata';
  if(input.unavailable)return 'Requisiti non verificabili';
  if(input.eligible)return '';
