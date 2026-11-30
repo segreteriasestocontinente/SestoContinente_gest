@@ -133,9 +133,10 @@ export async function addEnrollment(form:FormData){
  if(riserva){
   const motivo=String(form.get('deroga_motivo')??'').trim();
   if(instructor&&(form.get('deroga_istruttore')!=='on'||motivo.length<5||motivo.length>500))return {field:'deroga_motivo',error:'Conferma anche la deroga istruttore e indica la motivazione.'};
-  const {data:membership,error:membershipError}=await supabase.from('adesioni').select('id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).in('stato',['attiva','da_perfezionare']).limit(1);
-  if(membershipError)return {error:'Adesione non verificabile. Riprova.'};
-  if(!membership?.length)return {field:'persona_id',error:'Serve un’adesione attiva o da perfezionare nella stagione.'};
+  const {data:membership,error:membershipError}=await supabase.from('adesioni').select('id,stato').eq('persona_id',person).eq('stagione_id',edition.stagione_id).limit(1);
+  if(membershipError||!membership)return {error:'Adesione non verificabile. Riprova.'};
+  if(membership.some(m=>!['attiva','da_perfezionare'].includes(m.stato)))return {field:'persona_id',error:'Adesione incompatibile con la prenotazione: verifica lo stato associativo.'};
+  // Nessuna adesione: riserva amministrativa su anagrafica esistente; nessun socio o tessera creati automaticamente.
   const {error:eligibleError}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).limit(1);
   if(eligibleError)return {error:'Tesseramento non verificabile. Riprova.'};
   // Anche con tessera valida possono mancare certificato, prerequisiti o altri requisiti.

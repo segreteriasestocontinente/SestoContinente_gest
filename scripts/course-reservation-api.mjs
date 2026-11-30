@@ -91,6 +91,17 @@ try{
  await root.query("update public.tesseramenti set stato='attiva' where id=$1",[cardId]);
  await ok(db.rpc('genera_promemoria_riserve'));
  assert.equal(await countEvent(request,'ripristino'),2);
+ // Prenotazione amministrativa senza adesione: solo staff, senza mutare l'anagrafica.
+ const outsider=randomUUID();
+ await root.query("insert into public.persone(id,nome,cognome,data_nascita) values($1,'QA','Prenotazione senza adesione','1990-01-01')",[outsider]);
+ const bookingRow={edizione_id:edition.id,persona_id:outsider,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()};
+ await denied(member.api.from('iscrizioni_corsi').insert(bookingRow).select('id'));
+ const booking=await ok(staff.api.from('iscrizioni_corsi').insert(bookingRow).select('id').single());
+ assert.equal(await scalar("select count(*)::int from public.adesioni where persona_id=$1",[outsider]),0);
+ await denied(staff.api.from('iscrizioni_corsi').insert(bookingRow).select('id'));
+ await denied(staff.api.from('iscrizioni_corsi').update({stato:'iscritto'}).eq('id',booking.id).select('id'));
+ assert.ok((await ok(staff.api.from('gest_idoneita_riserva').select('esito').eq('id',booking.id).single())).esito.blocchi.includes('adesione'));
+ console.log('PASS prenotazione senza adesione: anagrafica preservata, ACL, assenza duplicati, frequenza bloccata');
  // Stesso gate per conferma ordinaria, richiesta già presente e tentativi di bypass.
  const newEdition=async(fine=end)=>ok(admin.api.from('edizioni_corsi').insert({corso_id:catalog,stagione_id:season,nome:'QA ordinaria '+randomUUID(),inizio:start,fine,direttore_id:teacher.person,stato:'programmato'}).select('id').single());
  const normal=await newEdition(),args={p_edizione:normal.id,p_persona:member.person,p_requisiti_specifici:true,p_tutore:false};

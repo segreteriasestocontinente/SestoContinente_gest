@@ -107,19 +107,20 @@ test('Riserva Fase 1: proposta solo per adesioni compatibili e requisiti verific
  const base={eligible:false,membership:'attiva',hasValidCard:false,isDirector:false,alreadyEnrolled:false};
  assert.equal(h.canReserveCourseStudent(base),true);
  assert.equal(h.canReserveCourseStudent({...base,membership:'da_perfezionare'}),true);
- for(const invalid of [{eligible:true},{membership:null},{membership:'respinta'},{isDirector:true},{assignedToEdition:true},{isInstructor:true},{alreadyEnrolled:true},{unavailable:true}]){
+ assert.equal(h.canReserveCourseStudent({...base,membership:null}),true);
+ for(const invalid of [{eligible:true},{membership:'respinta'},{isDirector:true},{assignedToEdition:true},{isInstructor:true},{alreadyEnrolled:true},{unavailable:true}]){
   assert.equal(h.canReserveCourseStudent({...base,...invalid}),false,JSON.stringify(invalid));
  }
 });
 test('Riserva Fase 1: conferma esplicita, inserimento non operativo, nessuna RPC, errori fail closed',async()=>{
- let eligible=false,qualified=false,assigned=false,membership=true,editionState='programmato',director=ed,membershipError=null,writeError=null;
+ let eligible=false,qualified=false,assigned=false,membership='attiva',editionState='programmato',director=ed,membershipError=null,writeError=null;
  const writes=[];
  const db={from:table=>{
   if(table==='edizioni_corsi')return chain({stagione_id:season,stato:editionState,direttore_id:director});
   if(table==='qualifiche_istruttori')return chain(qualified?[{id:person}]:[]);
   if(table==='assegnazioni_istruttori')return chain(assigned?[{id:person}]:[]);
   if(table==='gest_soci_iscrivibili')return chain(eligible?[{persona_id:person}]:[]);
-  if(table==='adesioni'){const q=chain(membership?[{id:person}]:[]);q.limit=async()=>({data:membership?[{id:person}]:[],error:membershipError});return q;}
+  if(table==='adesioni'){const rows=membership?[{id:person,stato:membership}]:[];const q=chain(rows);q.limit=async()=>({data:rows,error:membershipError});return q;}
   if(table==='iscrizioni_corsi')return {insert:async row=>{writes.push(row);return {error:writeError};}};
   throw Error('Tabella mock non prevista '+table);
  },rpc:async()=>{throw Error('RPC non consentita nel percorso riserva');}};
@@ -129,7 +130,7 @@ test('Riserva Fase 1: conferma esplicita, inserimento non operativo, nessuna RPC
  assert.match((await a.addEnrollment(f)).error,/responsabile/);director=ed;
  assigned=true;assert.match((await a.addEnrollment(f)).error,/stessa edizione/);assigned=false;
  qualified=true;assert.match((await a.addEnrollment(f)).error,/deroga istruttore/);qualified=false;
- membership=false;assert.match((await a.addEnrollment(f)).error,/adesione/i);membership=true;
+ membership='respinta';assert.match((await a.addEnrollment(f)).error,/adesione/i);membership='attiva';
  membershipError={code:'08006'};assert.match((await a.addEnrollment(f)).error,/non verificabile/);membershipError=null;
  eligible=true; // La tessera valida non esclude una riserva per altri requisiti.
  editionState='annullato';assert.match((await a.addEnrollment(f)).error,/non è operativo/);editionState='programmato';
@@ -137,6 +138,7 @@ test('Riserva Fase 1: conferma esplicita, inserimento non operativo, nessuna RPC
  await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=riserva_registrata/);
  assert.equal(writes.length,1);assert.equal(writes[0].edizione_id,ed);assert.equal(writes[0].persona_id,person);assert.equal(writes[0].stato,'in_attesa');
  assert.ok(Number.isFinite(Date.parse(writes[0].riserva_autorizzata_il)));
+ membership=null;await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=riserva_registrata/);assert.equal(writes.length,2);assert.equal(writes[1].stato,'in_attesa');
  writeError={code:'23505'};assert.match((await a.addEnrollment(f)).error,/già presente/);
 });
 test('Riserva Fase 1: cambio di stato non può promuovere o concludere la riserva',async()=>{

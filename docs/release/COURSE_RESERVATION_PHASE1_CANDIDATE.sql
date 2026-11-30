@@ -77,7 +77,8 @@ begin
   if new.stato='iscritto' and not exists(select 1 from public.gest_soci_iscrivibili s where s.persona_id=new.persona_id and s.stagione_id=v_stagione) then
    raise exception 'Adesione attiva e tessera valida nella stagione obbligatorie' using errcode='P3413';
   end if;
-  if new.stato='in_attesa' and not exists(select 1 from public.adesioni a where a.persona_id=new.persona_id and a.stagione_id=v_stagione and a.stato in ('attiva','da_perfezionare')) then
+  if new.stato='in_attesa' and not exists(select 1 from public.adesioni a where a.persona_id=new.persona_id and a.stagione_id=v_stagione and a.stato in ('attiva','da_perfezionare'))
+   and not (new.riserva_autorizzata_il is not null and public.is_staff() and not exists(select 1 from public.adesioni a where a.persona_id=new.persona_id and a.stagione_id=v_stagione)) then
    raise exception 'Adesione associativa della stagione non presente' using errcode='P3413';
   end if;
  end if;

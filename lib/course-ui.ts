@@ -20,9 +20,9 @@ export function enrollmentEligibility(input:{isDirector:boolean;alreadyEnrolled:
  return 'Requisiti attuali non soddisfatti';
 }
 /** Prenotazione amministrativa, mai autorizzazione alla frequenza.
- * La combinazione istruttore richiede una deroga separata; serve un’adesione esistente. */
+ * La combinazione istruttore richiede una deroga separata. L’adesione assente non abilita la frequenza. */
 export function canReserveCourseStudent(input:{isDirector?:boolean;assignedToEdition?:boolean;isInstructor?:boolean;alreadyEnrolled?:boolean;eligible:boolean;membership?:string|null;unavailable?:boolean},allowInstructor=false,otherRequirements=false){
- return !input.unavailable&&(!input.eligible||otherRequirements)&&canListCourseStudent(input,allowInstructor)&&['attiva','da_perfezionare'].includes(input.membership??'');
+ return !input.unavailable&&(!input.eligible||otherRequirements)&&canListCourseStudent(input,allowInstructor)&&(input.membership===null||['attiva','da_perfezionare'].includes(input.membership??''));
 }
 /** Availability of a personal request, not the stricter staff confirmation. */
 export function personalEnrollmentAvailability(input:{unavailable:boolean;isDirector:boolean;isInstructor:boolean;hasEligibleMembership:boolean;existingState?:string}):{allowed:boolean;message:string;destination?:'iscrizioni'|'tessere'}{

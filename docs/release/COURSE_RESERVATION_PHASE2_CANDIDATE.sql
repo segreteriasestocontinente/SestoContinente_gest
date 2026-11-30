@@ -182,9 +182,10 @@ BEGIN
  END IF;
  IF NEW.riserva_autorizzata_il IS DISTINCT FROM OLD.riserva_autorizzata_il THEN
   IF NOT staff OR OLD.riserva_autorizzata_il IS NOT NULL OR NEW.riserva_autorizzata_il IS NULL OR OLD.stato<>'in_attesa' OR NEW.stato<>'in_attesa' THEN RAISE EXCEPTION 'Autorizzazione immutabile' USING ERRCODE='P3851'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.edizioni_corsi e JOIN public.adesioni a ON a.stagione_id=e.stagione_id
-   WHERE e.id=OLD.edizione_id AND a.persona_id=OLD.persona_id AND a.stato IN ('attiva','da_perfezionare') AND e.stato IN ('programmato','attivo')
-   AND e.direttore_id IS DISTINCT FROM OLD.persona_id)
+  IF NOT EXISTS(SELECT 1 FROM public.edizioni_corsi e
+   WHERE e.id=OLD.edizione_id AND e.stato IN ('programmato','attivo')
+   AND e.direttore_id IS DISTINCT FROM OLD.persona_id
+   AND NOT EXISTS(SELECT 1 FROM public.adesioni a WHERE a.stagione_id=e.stagione_id AND a.persona_id=OLD.persona_id AND a.stato NOT IN ('attiva','da_perfezionare')))
    OR EXISTS(SELECT 1 FROM public.assegnazioni_istruttori a WHERE a.edizione_id=OLD.edizione_id AND a.persona_id=OLD.persona_id)
    OR (EXISTS(SELECT 1 FROM public.qualifiche_istruttori q WHERE q.persona_id=OLD.persona_id) AND NOT EXISTS(SELECT 1 FROM public.deroghe_iscrizioni_corsi d WHERE d.iscrizione_id=OLD.id))
   THEN RAISE EXCEPTION 'Richiesta non autorizzabile' USING ERRCODE='P3852'; END IF;
