@@ -12,10 +12,14 @@ test('matching member identity stays in the application review',()=>{
  assert.match(form,/name="persona_esistente" value=\{existingPerson\.id\}/);
  assert.doesNotMatch(form,/target="_blank"|\/gestionale\/soci\//);
 });
-test('linking retains explicit checks, mandatory motivation and server RPC',()=>{
- assert.match(form,/!linkConfirmed\|\|note\.trim\(\)\.length<10/);
+test('linking requires one explicit confirmation, no manual motivation and preserves server audit',()=>{
+ assert.doesNotMatch(form,/linkIncomplete|linkConfirmed|note\.trim\(\)\.length<10/);
  assert.match(form,/name="collegamento_confermato"/);
- assert.match(form,/\{!existingPerson&&noteField\}/);
+ assert.match(form,/\{!existingPerson&&<label className="check-label"><input name="verifiche_confermate"/);
+ assert.match(form,/if\(existingPerson&&confirmed\)data\.set\('verifiche_confermate','on'\)/);
+ assert.match(action,/form\.get\('collegamento_confermato'\)!=='on'/);
+ assert.match(action,/p_nota_interna:'Conferma esplicita delle verifiche e del collegamento tramite checkbox\.'/);
+ assert.doesNotMatch(action,/internal\.length<10/);
  assert.match(form,/disabled=\{pending\|\|!confirmed\|\|blocked\}/);
  assert.match(action,/rpc\('collega_anagrafica_e_approva'/);
 });
