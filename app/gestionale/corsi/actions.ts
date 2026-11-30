@@ -136,7 +136,7 @@ export async function addEnrollment(form:FormData){
   const {data:membership,error:membershipError}=await supabase.from('adesioni').select('id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).in('stato',['attiva','da_perfezionare']).limit(1);
   if(membershipError)return {error:'Adesione non verificabile. Riprova.'};
   if(!membership?.length)return {field:'persona_id',error:'Serve un’adesione attiva o da perfezionare nella stagione.'};
-  const {data:eligible,error:eligibleError}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).limit(1);
+  const {error:eligibleError}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).limit(1);
   if(eligibleError)return {error:'Tesseramento non verificabile. Riprova.'};
   // Anche con tessera valida possono mancare certificato, prerequisiti o altri requisiti.
   const {error}=instructor?await supabase.rpc('iscrivi_con_riserva_istruttore',{p_edizione:id,p_persona:person,p_motivo:motivo}):await supabase.from('iscrizioni_corsi').insert({edizione_id:id,persona_id:person,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()});
