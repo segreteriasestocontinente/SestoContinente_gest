@@ -28,11 +28,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - name: Confirm unchanged validated application and SQL candidate
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --depth=1 origin bc3ef420c19fbddf43e19f7be787793f51496f6b
-          git diff --exit-code FETCH_HEAD HEAD -- app components lib supabase docs/release/CONT003B_CONT006_CANDIDATE.sql docs/release/CONT013_PRESENZE_CAS_CANDIDATE.sql docs/release/CONT016_EVENTI_CAS_CANDIDATE.sql
+      - run: node --test tests/continuita-concorrenza-anagrafica.test.mjs
+      - run: npx eslint 'app/gestionale/soci/[id]/page.tsx' app/gestionale/soci/actions.ts lib/member-edit-snapshot.ts
+      - run: npm run typecheck
       - uses: supabase/setup-cli@v1
         with:
           version: 3.4.0
@@ -85,7 +83,7 @@ jobs:
           NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
         run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Start local app and finish remaining concurrent event browser gate
+      - name: Start local app and verify member editor concurrency
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -102,7 +100,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/cont016-browser.mjs
+          node scripts/cont017-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

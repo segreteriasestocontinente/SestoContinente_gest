@@ -29,3 +29,12 @@ test('Flussi amministrativi: guardie, conferme e nessun limite silenzioso di 80 
  const actions=read('app/gestionale/utenti/actions.ts'),page=read('app/gestionale/utenti/page.tsx'),importAction=read('app/gestionale/importazione/actions.ts');
  assert.match(page,/requireAdmin\(\)/);assert.match(page,/p_offset:offset,p_limit:100/);assert.match(actions,/grantRole\(form:FormData\)[\s\S]*form\.get\('conferma'\)!=='on'/);assert.match(importAction,/commitImport\(form:FormData\)[\s\S]*form\.get\('conferma'\)!=='on'/);assert.doesNotMatch(read('app/gestionale/report/page.tsx'),/\.limit\(80\)/);
 });
+
+test('Un solo incarico effettivo in report, cronologia ed esportazione corsi',()=>{
+ const reportPage=read('app/gestionale/report/page.tsx');
+ assert.match(reportPage,/from\('assegnazioni_istruttori'\)\.select\('id,edizione_id'\)\.eq\('ruolo','responsabile'\)/);
+ assert.match(reportPage,/if\(!instructors.error\)for\(const c of courses.data\?\?\[\]\)\{if\(!responsibleEditions.has\(c.id\)\)/);
+ assert.doesNotMatch(reportPage,/direttore|Nessun istruttore assegnato/i);
+ assert.match(read('components/Cronologia.tsx'),/direttore_id:'istruttore responsabile'/);
+ assert.match(read('app/gestionale/esporta/[modulo]/route.ts'),/k==='direttore_id'\?'istruttore_responsabile_id':k/);
+});

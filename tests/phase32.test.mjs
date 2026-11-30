@@ -25,7 +25,8 @@ test('La creazione guidata delle lezioni è atomica e applica RLS',()=>{
  assert.doesNotMatch(migration,/drop table|truncate |delete from public\./i);
 });
 test('Corsi: UI per iscrizioni, istruttori, lezioni e presenze',()=>{
- for(const a of ['addEnrollment','updateEnrollment','addInstructor','replaceResponsible','createLesson','recordClassAttendance']) assert.match(ui,new RegExp(`action=\\{${a}\\}`));
+ for(const a of ['addEnrollment','updateEnrollment','addInstructor','updateEdition','createLesson','recordClassAttendance']) assert.match(ui,new RegExp(`action=\\{${a}\\}`));
+ assert.doesNotMatch(ui,/action=\{replaceResponsible\}/);assert.match(ui,/label="Istruttore responsabile"/);
  assert.match(ui,/CourseLessonFields/);assert.match(file('components/CourseLessonFields.tsx'),/<CourseLanePicker/);
 });
 test('Nuove rotte accessibili solo a staff e navigazione funzionante',()=>{

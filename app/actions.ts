@@ -176,9 +176,9 @@ export async function decideApplicationAction(form: FormData): Promise<DecisionR
   const validation = decisionValidation(action,confirmed,message,internal);
   if(validation || !isReviewDecision(action)) return {error:validation??'Seleziona una decisione valida.'};
   const existing=asText(form,'persona_esistente');
-  if(action==='approvata'&&existing&&(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(existing)||form.get('collegamento_confermato')!=='on'||internal.length<10))return {error:'Conferma esplicitamente il collegamento e motiva la verifica.'};
+  if(action==='approvata'&&existing&&(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(existing)||form.get('collegamento_confermato')!=='on'))return {error:'Conferma esplicitamente il collegamento al socio esistente.'};
   const { error } = action==='approvata'&&existing
-    ? await supabase.rpc('collega_anagrafica_e_approva',{p_id:id,p_persona:existing,p_verifiche_confermate:confirmed,p_nota_interna:internal})
+    ? await supabase.rpc('collega_anagrafica_e_approva',{p_id:id,p_persona:existing,p_verifiche_confermate:confirmed,p_nota_interna:'Conferma esplicita delle verifiche e del collegamento tramite checkbox.'})
     : await supabase.rpc('valuta_domanda', {
     p_id: id, p_esito: action, p_messaggio: message || null, p_nota_interna: internal || null,
     p_verifiche_confermate: confirmed,

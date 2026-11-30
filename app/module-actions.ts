@@ -261,11 +261,13 @@ export async function saveModuleRecord(form:FormData) {
   if(key==='iscrizioni'&&error.code==='PGRST116')return {error:'Iscrizione modificata da un altro operatore. Riapri la scheda.'};
   if(key==='revisioni'&&error.code==='PGRST116')return {error:'La revisione è cambiata. Riapri la scheda prima di riprovare.'};
   if(key==='edizioni'||key==='corsi'){const dup=await courseDuplicate(supabase,module.table,changes,error);if(dup)return dup;}
-  if(error.code==='P3510')return {error:'Direttore e responsabile devono coincidere. Apri la scheda del corso e usa Allinea direttore e responsabile.',field:key==='edizioni'?'direttore_id':'persona_id'};
+  if(key==='edizioni'&&error.code==='P3512')return {field:'direttore_id',error:'Scegli un istruttore con qualifica registrata e non già assegnato come aiuto nello stesso corso.'};
+  if(key==='edizioni'&&error.code==='P3511')return {field:'direttore_id',error:'L’incarico di un corso concluso o annullato non è modificabile.'};
+  if(error.code==='P3510')return {error:'Incarico non coerente. Modifica l’istruttore responsabile dalla configurazione del corso.',field:key==='edizioni'?'direttore_id':'persona_id'};
   if(error.code==='P3520')return {field:'persona_id',error:'La stessa persona non può essere allievo e istruttore nella stessa edizione.'};
   if(error.code==='P3521')return {field:'persona_id',error:'Per iscrivere un istruttore occorre una deroga. Per iscrizioni già esistenti, apri la scheda del corso.'};
-  if(error.code==='P3421')return {error:'Il direttore non può essere allievo della stessa edizione.',field:key==='edizioni'?'direttore_id':'persona_id'};
-  if(error.code==='P3422')return {error:'Controlla l’origine del brevetto e, per i brevetti interni, l’edizione frequentata con direttore assegnato.',field:'edizione_id'};
+  if(error.code==='P3421')return {error:'L’istruttore responsabile non può essere allievo della stessa edizione.',field:key==='edizioni'?'direttore_id':'persona_id'};
+  if(error.code==='P3422')return {error:'Controlla l’origine del brevetto e, per i brevetti interni, l’edizione frequentata con istruttore responsabile assegnato.',field:'edizione_id'};
   if(error.code==='P3803')return {field:'edizione_id',error:'Il corso è stato annullato. Nessuna consegna registrata.'};
   if(error.code==='P3802')return {error:'Una lezione non terminata ha presenze registrate. Nessuna modifica effettuata: verifica prima il registro.'};
   if(key==='attrezzature')return {error:'Salvataggio non riuscito: verifica codice univoco e possibili modifiche concorrenti.'};

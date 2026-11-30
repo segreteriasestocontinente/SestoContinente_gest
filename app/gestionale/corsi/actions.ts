@@ -40,9 +40,10 @@ export async function createEdition(form:FormData){
  }catch{return {error:'Controlla i dati inseriti.'};}
  const {data:season}=await supabase.from('stagioni').select('dal,al').eq('id',stagione_id).maybeSingle();
  if(!season||inizio<season.dal||fine>season.al)return {field:'inizio',error:'Le date devono rientrare nella stagione selezionata.'};
- const direttore_id=String(form.get('direttore_id')??'');if(!UUID_RE.test(direttore_id))return {field:'direttore_id',error:'Seleziona un direttore.'};
+ const direttore_id=String(form.get('direttore_id')??'');if(!UUID_RE.test(direttore_id))return {field:'direttore_id',error:'Seleziona un istruttore responsabile.'};
  const existing=await findCourseDuplicate(supabase,'edizioni_corsi',{corso_id,stagione_id,nome,inizio,fine});if(existing)return existing;
  const {data,error}=await supabase.from('edizioni_corsi').insert({direttore_id,corso_id,stagione_id,nome,inizio,fine,costo_corso,stato:'programmato',note}).select('id').single();
+ if(error?.code==='P3512')return {field:'direttore_id',error:'Scegli un istruttore con qualifica registrata.'};
  if(error)return await courseDuplicate(supabase,'edizioni_corsi',{corso_id,stagione_id,nome,inizio,fine},error)??{error:'Verifica le informazioni dell’edizione.',field:'nome'};
  if(!data)return {error:'Creazione non riuscita.'};
  refresh(data.id);redirect(detailHref(data.id,'creato'));
@@ -58,12 +59,15 @@ export async function updateEdition(form:FormData){
   note=valueOf(form,'note',2000)||null;const raw=valueOf(form,'costo_corso',20);costo_corso=raw?Number(raw.replace(',','.')):null;if(costo_corso!==null&&(!Number.isFinite(costo_corso)||costo_corso<0||!/^\d+(?:[.,]\d{1,2})?$/.test(raw)))return {field:'costo_corso',error:'Indica un importo positivo o zero con al massimo due decimali.'};
  }catch{return {error:'Controlla i dati inseriti per questa edizione.'};}
  const direttore_id=String(form.get('direttore_id')??'');
- if(!UUID_RE.test(direttore_id))return {field:'direttore_id',error:'Seleziona un direttore valido per l’edizione.'};
- const expected=String(form.get('stato_atteso')??'');
- if(!COURSE_STATES.some(s=>s===expected))return {error:'Riapri la scheda prima di salvare.'};
- if(stato==='annullato'&&expected!=='annullato')return {field:'stato',error:'Usa il pulsante Annulla corso per verificare le conseguenze.'};
- const {error}=await supabase.from('edizioni_corsi').update({direttore_id,nome,costo_corso,stato,note}).eq('id',id).eq('stato',expected).select('id').single();
- if(error){if(error.code==='P3802')return {field:'stato',error:'Una lezione non terminata ha presenze registrate. Nessuna modifica effettuata: verifica prima il registro.'};if(error.code==='P3510')return {field:'direttore_id',error:'Il direttore deve coincidere con il responsabile già assegnato. Usa Allinea direttore e responsabile nella scheda istruttori.'};if(error.code==='P3419')return await courseDuplicate(supabase,'edizioni_corsi',{nome},error)??{field:'nome',error:'Questo corso esiste già'};if(error.code==='23505')return {field:'nome',error:'Questo corso esiste già'};return error.code==='P3421'?{field:'direttore_id',error:'La persona scelta è già allieva di questa edizione. Scegli un altro direttore.'}:{field:'nome',error:'Verifica i dati dell’edizione.'};}
+ const expected=String(form.get('direttore_atteso')??''),expectedState=String(form.get('stato_atteso')??'');
+ if(!form.has('direttore_atteso')||(expected&&!UUID_RE.test(expected))||!COURSE_STATES.some(s=>s===expectedState))return {error:'Ricarica la scheda prima di salvare.'};
+ if(stato==='annullato'&&expectedState!=='annullato')return {field:'stato',error:'Usa il pulsante Annulla corso per verificare le conseguenze.'};
+ const operative=['programmato','attivo'].includes(expectedState);
+ if(operative&&!UUID_RE.test(direttore_id))return {field:'direttore_id',error:'Seleziona un istruttore responsabile valido.'};
+ if(!operative&&direttore_id!==expected)return {field:'direttore_id',error:'L’incarico di un corso concluso o annullato non è modificabile.'};
+ const update=supabase.from('edizioni_corsi').update({...(operative?{direttore_id}:{}),nome,costo_corso,stato,note}).eq('id',id).eq('stato',expectedState);
+ const {error}=await (expected?update.eq('direttore_id',expected):update.is('direttore_id',null)).select('id').single();
+ if(error){if(error.code==='P3802')return {field:'stato',error:'Una lezione non terminata ha presenze registrate. Nessuna modifica effettuata: verifica prima il registro.'};if(error.code==='PGRST116'||error.code==='P3511')return {error:'Il corso è stato modificato oppure non è più operativo. Ricarica la scheda.'};if(error.code==='P3510'||error.code==='P3512')return {field:'direttore_id',error:'Verifica la qualifica e gli incarichi dell’istruttore responsabile. Nessuna modifica è stata salvata.'};if(error.code==='P3419')return await courseDuplicate(supabase,'edizioni_corsi',{nome},error)??{field:'nome',error:'Questo corso esiste già'};if(error.code==='23505')return {field:'nome',error:'Questo corso esiste già'};return error.code==='P3421'?{field:'direttore_id',error:'La persona scelta è già allieva di questa edizione. Scegli un altro istruttore responsabile.'}:{field:'nome',error:'Verifica i dati dell’edizione.'};}
  refresh(id);redirect(detailHref(id,'salvato'));
 }
 
@@ -83,11 +87,11 @@ export async function addInstructor(form:FormData){
  catch{return {error:'Seleziona un istruttore e un ruolo validi.'};}
  const {data:edition}=await supabase.from('edizioni_corsi').select('stato,direttore_id').eq('id',id).maybeSingle();
  if(!edition||edition.stato==='annullato'||edition.stato==='concluso')return {error:'Il corso non è operativo.'};
- if(ruolo==='responsabile'&&edition.direttore_id!==persona_id)return {field:'persona_id',error:'Il responsabile deve essere il direttore del corso. Modifica prima il direttore nella configurazione.'};
+ if(ruolo==='responsabile'&&edition.direttore_id!==persona_id)return {field:'persona_id',error:'Modifica l’istruttore responsabile nella configurazione del corso.'};
  const {data:qual}=await supabase.from('qualifiche_istruttori').select('id').eq('persona_id',persona_id).limit(1);
  if(!qual?.length)return {error:'L’istruttore non ha qualifiche registrate.'};
  const {error}=await supabase.from('assegnazioni_istruttori').insert({edizione_id:id,persona_id,ruolo});
- if(error)return {error:error.code==='P3520'?'La persona è già allieva di questa edizione.':error.code==='P3510'?'Il responsabile deve coincidere con il direttore. Ricarica la scheda.':'Assegnazione non riuscita: controlla incarichi e duplicati.'};
+ if(error)return {error:error.code==='P3520'?'La persona è già allieva di questa edizione.':error.code==='P3510'?'Incarico non coerente. Ricarica la scheda.':'Assegnazione non riuscita: controlla incarichi e duplicati.'};
  refresh(id);redirect(detailHref(id,'istruttore'));
 }
 
@@ -106,12 +110,12 @@ export async function removeInstructor(form:FormData){
 
 export async function replaceResponsible(form:FormData){
  const {supabase}=await requireStaff();let id='',person='';
- try{id=uuidValue(form,'edizione_id');person=uuidValue(form,'persona_id');}catch{return {error:'Seleziona un direttore e responsabile valido.'};}
+ try{id=uuidValue(form,'edizione_id');person=uuidValue(form,'persona_id');}catch{return {error:'Seleziona un istruttore responsabile valido.'};}
  const expected=String(form.get('responsabile_atteso')??''),director=String(form.get('direttore_atteso')??'');
  if(!UUID_RE.test(expected)||!form.has('direttore_atteso')||(director&&!UUID_RE.test(director)))return {error:'Scheda non aggiornata. Ricarica prima di modificare gli incarichi.'};
  if(form.get('conferma_allineamento')!=='on')return {error:'Conferma esplicitamente la modifica dei due incarichi.'};
  const {error}=await supabase.rpc('allinea_direttore_responsabile',{p_edizione:id,p_persona:person,p_direttore_atteso:director||null,p_responsabile_atteso:expected});
- if(error)return {error:error.code==='P3511'?'Il direttore o il responsabile è cambiato, oppure il corso non è più operativo. Ricarica la scheda.':error.code==='P3421'?'La persona scelta è già allieva di questa edizione.':error.code==='P3512'?'Verifica le qualifiche e gli incarichi di aiuto già assegnati.':'Allineamento non riuscito. Nessuna modifica parziale è stata salvata.'};
+ if(error)return {error:error.code==='P3511'?'L’istruttore responsabile è cambiato, oppure il corso non è più operativo. Ricarica la scheda.':error.code==='P3421'?'La persona scelta è già allieva di questa edizione.':error.code==='P3512'?'Verifica le qualifiche e gli incarichi di aiuto già assegnati.':'Allineamento non riuscito. Nessuna modifica parziale è stata salvata.'};
  refresh(id);redirect(detailHref(id,'istruttore'));
 }
 
@@ -121,7 +125,7 @@ export async function addEnrollment(form:FormData){
  catch{return {error:'Seleziona un allievo valido.'};}
  const {data:edition}=await supabase.from('edizioni_corsi').select('stagione_id,stato,direttore_id').eq('id',id).maybeSingle();
  if(!edition||!['programmato','attivo'].includes(edition.stato))return {error:'Il corso non è operativo.'};
- if(edition.direttore_id===person)return {field:'persona_id',error:'Il direttore non può essere allievo di questa edizione.'};
+ if(edition.direttore_id===person)return {field:'persona_id',error:'L’istruttore responsabile non può essere allievo di questa edizione.'};
  // Solo soci con adesione e tessera valide possono essere iscritti.
  if(stato==='iscritto'){
   const {data:member}=await supabase.from('gest_soci_iscrivibili').select('persona_id').eq('persona_id',person).eq('stagione_id',edition.stagione_id).limit(1);
@@ -137,7 +141,7 @@ export async function addEnrollment(form:FormData){
  const motivo=String(form.get('deroga_motivo')??'').trim();
  if(instructor&&(form.get('deroga_istruttore')!=='on'||motivo.length<5||motivo.length>500))return {field:'deroga_motivo',error:'Per iscrivere un istruttore autorizza esplicitamente la deroga e indica la motivazione (5–500 caratteri).'};
  const {error}=instructor?await supabase.rpc('iscrivi_con_deroga',{p_edizione:id,p_persona:person,p_motivo:motivo,p_nome:'',p_telefono:''}):await supabase.rpc('iscrivi_con_contatto',{p_edizione:id,p_persona:person,p_nome:'',p_telefono:'',p_richiesta:false});
- if(error)return {error:error.code==='P3520'?'Un istruttore assegnato non può essere allievo nella stessa edizione.':error.code==='P3521'?'Serve una deroga istruttore autorizzata.':error.code==='P3421'?'Il direttore non può essere allievo.':error.code==='23505'?'Iscrizione già presente.':error.code==='P3413'?'Requisiti associativi non più soddisfatti.':'Iscrizione non riuscita: verifica i requisiti e aggiorna la scheda.'};
+ if(error)return {error:error.code==='P3520'?'Un istruttore assegnato non può essere allievo nella stessa edizione.':error.code==='P3521'?'Serve una deroga istruttore autorizzata.':error.code==='P3421'?'L’istruttore responsabile non può essere allievo.':error.code==='23505'?'Iscrizione già presente.':error.code==='P3413'?'Requisiti associativi non più soddisfatti.':'Iscrizione non riuscita: verifica i requisiti e aggiorna la scheda.'};
  refresh(id);redirect(detailHref(id,'iscritto'));
 }
 
@@ -169,7 +173,7 @@ export async function updateEnrollment(form:FormData){
  }
  if(row.stato==='concluso'&&stato!=='concluso')return {error:'L’iscrizione conclusa non può essere riaperta.'};
  const {error}=await supabase.from('iscrizioni_corsi').update({stato}).eq('id',iscrizione).eq('edizione_id',id).eq('stato',expected).select('id').single();
- if(error)return {error:error.code==='P3520'?'La persona è assegnata come istruttore in questa edizione.':error.code==='P3521'?'Serve autorizzare la deroga istruttore prima di riattivare o approvare l’iscrizione.':error.code==='P3421'?'Il direttore non può essere allievo.':error.code==='P3413'?'Requisiti associativi non soddisfatti.':'Stato non aggiornato: controlla vincoli e modifiche concorrenti.'};
+ if(error)return {error:error.code==='P3520'?'La persona è assegnata come istruttore in questa edizione.':error.code==='P3521'?'Serve autorizzare la deroga istruttore prima di riattivare o approvare l’iscrizione.':error.code==='P3421'?'L’istruttore responsabile non può essere allievo.':error.code==='P3413'?'Requisiti associativi non soddisfatti.':'Stato non aggiornato: controlla vincoli e modifiche concorrenti.'};
  refresh(id);redirect(detailHref(id,'iscritto'));
 }
 
