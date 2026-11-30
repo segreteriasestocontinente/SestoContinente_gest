@@ -7,7 +7,7 @@ permissions:
 jobs:
   targeted:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
       NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
@@ -66,6 +66,35 @@ jobs:
           sha256sum "$migration" > artifacts/continuity/candidate.sha256
       - name: Focused cancellation, access, history and race smoke
         run: node scripts/test-cont003b-candidate.cjs
+      - name: Reload PostgREST schema after isolated candidate
+        run: psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Build local app for focused browser gate
+        env:
+          SESTO_TEST_MODE: 'false'
+          NEXT_TELEMETRY_DISABLED: '1'
+          SESTO_LEGAL_MANAGED: 'true'
+          STATUTO_VERSION: 'QA-STATUTO-1'
+          NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
+        run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Start local app and exercise cancellation sequentially
+        env:
+          SESTO_TEST_MODE: 'false'
+          SESTO_LEGAL_MANAGED: 'true'
+          STATUTO_VERSION: 'QA-STATUTO-1'
+          NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
+        run: |
+          set -euo pipefail
+          test "$QA_ISOLATED_ENV" = true
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/cont-next.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node scripts/cont003b-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -30,3 +30,5 @@ Ciclo 5: smoke del primo candidato verde (46415325981). La notifica complessiva 
 Ciclo 6: preservare le consegne effettive, senza simulare la restituzione. Il nuovo trigger blocca solo INSERT aperti per edizioni annullate; i filtri storici conservano le edizioni annullate. Lock preventivo su iscrizioni attive prima della validazione per impedire letture obsolete. Tutto in candidato di laboratorio, prove pendenti.
 
 Ciclo 7: RPC funzionali anteprima_annullamento_corso/annulla_corso_guidato, con confronto digest dentro la transazione. Conferma esplicita con solo checkbox. Il digest riguarda le informazioni operative visualizzate e i record di riferimento; non è una firma di sicurezza né un blocco di pagamenti o rettifiche storiche. Test SQL e browser ancora da completare.
+
+Ciclo 8: pipeline 46417578305 interamente verde, compresi i test SQL dell'anteprima guidata, concorrenza, rollback, autorizzazioni e privacy. Il gate SQL è chiuso sul candidato 9cb1157. Il gate browser dedicato rimane distinto; nessun ulteriore cambiamento al candidato in questo ciclo.
