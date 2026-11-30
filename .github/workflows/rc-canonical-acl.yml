@@ -144,6 +144,8 @@ jobs:
           test -f "$generated"
           cp docs/release/P321_TESSERAMENTI_INTEGRITA.sql "$generated"
           supabase migration up --local
+          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/p321.manifest.json"));a.push({source:"docs/release/P321_TESSERAMENTI_INTEGRITA.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(process.env.RUNNER_TEMP+"/tess.manifest.json",JSON.stringify(a));' "$generated"
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/tess.manifest.json"
           mv supabase/migrations "$RUNNER_TEMP/rc-tess-applied"
           mv "$RUNNER_TEMP/rc-original-tess" supabase/migrations
           node scripts/verify-sql-privilege-boundary.cjs

@@ -19,12 +19,25 @@ const admin=accounts.amministratore,sec=accounts.segreteria,member=accounts.soci
 const season=await ok(db.from('stagioni').insert({nome:'QA TESS '+randomUUID(),dal:'2026-01-01',al:'2028-12-31',attiva:false}).select('id').single());
 const adhesion=async person=>ok(db.from('adesioni').insert({persona_id:person,stagione_id:season.id,stato:'da_perfezionare'}).select('id').single());
 const a=await adhesion(member.person),b=await adhesion(admin.person);
-const payload={adesione_id:a.id,ente:'QA Ente',numero_tessera:'00125',scade_il:'2028-12-31',stato:'attiva'};
-const race=await Promise.all([admin.api.from('tesseramenti').insert(payload).select('id').single(),sec.api.from('tesseramenti').insert({...payload,ente:' qa   ENTE '}).select('id').single()]);
+const issuer=await ok(admin.api.from('enti_tesseramento_p321').insert({nome:'QA Ente '+randomUUID(),ambito_numero:'globale',numero_obbligatorio:true,numero_case_sensitive:false,regola_scadenza:'manuale'}).select('id,nome').single());
+await denied(sec.api.from('enti_tesseramento_p321').insert({nome:'Unauthorized',ambito_numero:'globale',numero_obbligatorio:true,numero_case_sensitive:false,regola_scadenza:'manuale'}).select('id'));
+const payload={adesione_id:a.id,ente:issuer.nome,numero_tessera:'00125',scade_il:'2028-12-31',stato:'attiva'};
+const row={richiesta_id:randomUUID(),adesione_id:a.id,numero:'00125',emessa:null,scade:'2028-12-31',stato:'attiva',note:null};
+const register=(api,rows)=>api.rpc('registra_tesseramenti_p321',{p_ente:issuer.id,p_righe:rows});
+await denied(admin.api.from('tesseramenti').insert(payload).select('id'));
+await denied(register(admin.api,[{...row,numero:null}]));
+await denied(register(member.api,[row]));
+const race=await Promise.all([register(admin.api,[row]),register(sec.api,[{...row,richiesta_id:randomUUID()}])]);
 assert.equal(race.filter(r=>!r.error).length,1);assert.equal(race.filter(r=>r.error?.code==='23505').length,1);
-const id=race.find(r=>!r.error).data.id;
+const id=race.find(r=>!r.error).data[0];
 const t=await ok(db.from('tesseramenti').select('*').eq('id',id).single());
 assert.equal(t.numero_tessera,'00125');assert.equal(t.revisione,1);
+if(!race[0].error){assert.deepEqual(await ok(register(admin.api,[row])),[id]);await denied(register(admin.api,[{...row,numero:'changed'}]));}
+await denied(register(admin.api,[{...row,richiesta_id:randomUUID(),adesione_id:b.id}]));
+const c=await adhesion(sec.person);
+await denied(register(admin.api,[{...row,richiesta_id:randomUUID(),adesione_id:b.id,numero:'00999'},{...row,richiesta_id:randomUUID(),adesione_id:c.id,numero:'00125'}]));
+assert.equal((await ok(db.from('tesseramenti').select('id').eq('adesione_id',b.id))).length,0);
+await denied(admin.api.from('adesioni').update({persona_id:accounts.istruttore.person}).eq('id',a.id).select('id'));
 const args={p_id:id,p_revisione:1,p_adesione:a.id,p_ente:t.ente,p_numero:'00126',p_emessa:null,p_scade:'2028-12-31',p_stato:'attiva',p_note:null};
 for(const x of [guest,...roles.filter(r=>!['amministratore','segreteria'].includes(r)).map(r=>accounts[r].api)]){
  await denied(x.rpc('aggiorna_tesseramento_p321',args));
@@ -43,5 +56,8 @@ await denied(sec.api.from('tesseramenti_revisioni').update({dati:{}}).eq('tesser
 await denied(member.api.from('tesseramenti_revisioni').select('id').eq('tessera_id',id));
 assert.equal((await ok(member.api.from('tesseramenti').select('id').eq('id',id))).length,1);
 assert.equal((await ok(accounts.istruttore.api.from('tesseramenti').select('id').eq('id',id))).length,0);
+const renewed=await ok(admin.api.rpc('rinnova_tesseramento_p321',{p_id:id,p_revisione:2,p_adesione:a.id,p_ente:t.ente,p_numero:'00128',p_emessa:'2026-01-01',p_scade:'2029-12-31',p_note:null}));assert.equal(renewed,id);
+const revisions=await ok(admin.api.from('tesseramenti_revisioni').select('tipo,revisione').eq('tessera_id',id).order('revisione'));assert.deepEqual(revisions.map(x=>x.tipo),['rettifica','rinnovo']);
+await denied(admin.api.from('enti_tesseramento_p321').update({ambito_numero:'non_univoco'}).eq('id',issuer.id).select('id'));
 for(const x of [guest,...Object.values(accounts).map(a=>a.api)])await denied(x.rpc('genera_promemoria_tessere'));
-console.log('PASS TESS phase 1: normalized identity race, role boundary, immutable owner, revision race, history, reminder ACL');
+console.log('PASS TESS: issuer policy, atomic batch rollback, direct API ACL, immutable parent, revision race, renewal history, reminder ACL');

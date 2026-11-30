@@ -1,13 +1,5 @@
-# TESS 3.2.1 — fase 1, candidato non pubblicabile
-Base: ef486a115a15636e0b538e620c68eb6295f19c2d (PR #20).
-Nessun deploy, nessun upgrade, nessun database remoto; RPC prestazionali OFF/OFF.
-Il candidato va applicato esclusivamente dopo il set canonico e P321 recupero certificati in QA locale.
-- TESS-001: unicità normalizzata adesione/ente; indice ricerca numero, ambito numerazione e anagrafica enti ancora da definire, nessuna assunzione arbitraria.
-- TESS-002: stato effettivo in vista, senza mutare i criteri di iscrizione.
-- TESS-003: identità immutabile, niente PATCH client, RPC operativa con verifica staff e revisione.
-- TESS-004: snapshot precedenti protetti da RLS, incluso DELETE; verificare esplicitamente eliminazione account/adesione e rinnovi nella stessa stagione prima del rilascio.
-- TESS-005: coda unificata rinviata alla fase UX dopo gate sicurezza.
-- TESS-006: promemoria con soglia configurata, periodo, fuso Roma, recupero, destinatari abilitati.
-- TESS-007: lock e revisione attesa; resta da collaudare idempotenza delle richieste di creazione, registrazioni multiple e concorrenza iscrizione/sospensione.
-Gate: CI dedicata + regressione, ACL, test diretti. Non dichiarare chiusura prima di risultati verdi e copertura residua.
-Fase 2: interfaccia unica, ricerca, contatori, form inline, default solo se configurati, modalità sequenziale e multipla, storico e area personale. Nessuna attivazione di adesione automatica.
+# TESS 3.2.1 — candidato sicurezza, non pubblicabile
+Base 5b514f2; nessun deploy, nessun upgrade, nessun DB remoto. RPC prestazionali OFF/OFF.
+Configurare gli enti con denominazione, ambito numero esplicito (globale/di stagione/riservato alla persona/non univoco), obbligatorietà, sensibilità alle maiuscole, regola scadenza. Nessun ente preinstallato. Le regole di numerazione sono immutabili dopo l'uso; si possono modificare i suggerimenti per date future. L'unicità si riferisce ai record correnti di tutte le stagioni, non ai refusi presenti nelle revisioni. Preflight obbligatorio per eventuali tessere legacy prive di ente_id: non assegnare d'ufficio.
+Le scritture client passano da RPC operative, non RPC prestazionali: registrazione atomica (1–100 per ente), chiave per riga legata ad attore e contenuto, aggiornamento con revisione, rinnovo con storico. I rinnovi non sostituiscono il periodo attivo con uno futuro: registrare quando il nuovo periodo è effettivo. Il lock transazionale condiviso serializza tesseramenti/adesioni/conferma iscrizioni senza revocare retroattivamente iscrizioni già confermate.
+I test nuovi verificano ACL, concorrenza, rollback del batch, storico, identità dell'adesione, configurazione. Prima della chiusura: test espliciti del cron (incluso recupero e nuova scadenza), isolamento di account disabilitato, eliminazione legittima e concorrenza con iscrizione; regole reali enti da configurare. La coda e le etichette sono corrette funzionalmente senza restyling; il nuovo registro grafico segue solo dopo i gate sicurezza.

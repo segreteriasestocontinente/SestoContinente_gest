@@ -2,8 +2,8 @@
 BEGIN;
 -- Fail rather than silently reconcile ambiguous historical rows.
 CREATE UNIQUE INDEX tesseramenti_adesione_ente_normalizzato_p321
- ON public.tesseramenti (adesione_id, lower(regexp_replace(btrim(ente), '[[:space:]]+', ' ', 'g')));
-ALTER TABLE public.tesseramenti ADD CONSTRAINT tesseramenti_ente_non_vuoto_p321 CHECK (btrim(ente) <> '');
+ ON public.tesseramenti (adesione_id, lower(btrim(regexp_replace(ente, '[[:space:]]+', ' ', 'g'))));
+ALTER TABLE public.tesseramenti ADD CONSTRAINT tesseramenti_ente_non_vuoto_p321 CHECK (btrim(regexp_replace(ente,'[[:space:]]+',' ','g')) <> '');
 ALTER TABLE public.tesseramenti ADD COLUMN revisione bigint NOT NULL DEFAULT 1 CHECK (revisione > 0);
 -- Number uniqueness across members depends on issuer policy, not assumed here.
 CREATE INDEX tesseramenti_numero_ricerca_p321 ON public.tesseramenti
@@ -65,6 +65,7 @@ BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) THEN
   RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501';
  END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(321,3701);
  SELECT * INTO t FROM public.tesseramenti WHERE id=p_id FOR UPDATE;
  IF NOT FOUND OR p_revisione IS DISTINCT FROM t.revisione THEN
   RAISE EXCEPTION 'Revisione non corrente' USING ERRCODE='P3701';
@@ -115,4 +116,187 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.genera_promemoria_tessere() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.genera_promemoria_tessere() TO service_role;
+
+-- Configurazione esplicita: nessun ente, ambito o durata inventati.
+CREATE TABLE public.enti_tesseramento_p321 (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ nome text NOT NULL CHECK (btrim(nome)<>'' AND char_length(nome)<=200),
+ ambito_numero text NOT NULL CHECK (ambito_numero IN ('globale','stagione','persona','non_univoco')),
+ numero_obbligatorio boolean NOT NULL,
+ numero_case_sensitive boolean NOT NULL,
+ regola_scadenza text NOT NULL CHECK (regola_scadenza IN ('manuale','fine_stagione','giorni')),
+ giorni_validita integer CHECK (giorni_validita BETWEEN 1 AND 3660),
+ attivo boolean NOT NULL DEFAULT true,
+ predefinito boolean NOT NULL DEFAULT false,
+ CHECK ((regola_scadenza='giorni')=(giorni_validita IS NOT NULL)),
+ CHECK (NOT predefinito OR attivo)
+);
+CREATE UNIQUE INDEX enti_tesseramento_nome_p321 ON public.enti_tesseramento_p321(lower(btrim(regexp_replace(nome,'[[:space:]]+',' ','g'))));
+CREATE UNIQUE INDEX enti_tesseramento_default_p321 ON public.enti_tesseramento_p321(predefinito) WHERE predefinito;
+ALTER TABLE public.enti_tesseramento_p321 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.enti_tesseramento_p321 FROM PUBLIC,anon,authenticated;
+GRANT SELECT,INSERT,UPDATE ON public.enti_tesseramento_p321 TO authenticated;
+CREATE POLICY enti_tesseramento_staff_read ON public.enti_tesseramento_p321 FOR SELECT TO authenticated USING ((SELECT public.is_staff()));
+CREATE POLICY enti_tesseramento_admin_insert ON public.enti_tesseramento_p321 FOR INSERT TO authenticated WITH CHECK ((SELECT public.is_admin()) AND (SELECT public.account_corrente_abilitato()));
+CREATE POLICY enti_tesseramento_admin_update ON public.enti_tesseramento_p321 FOR UPDATE TO authenticated USING ((SELECT public.is_admin()) AND (SELECT public.account_corrente_abilitato())) WITH CHECK ((SELECT public.is_admin()) AND (SELECT public.account_corrente_abilitato()));
+ALTER TABLE public.tesseramenti ADD COLUMN ente_id uuid REFERENCES public.enti_tesseramento_p321(id) ON DELETE RESTRICT;
+ALTER TABLE public.tesseramenti_revisioni ADD COLUMN tipo text NOT NULL DEFAULT 'rettifica' CHECK(tipo IN ('rettifica','rinnovo','eliminazione'));
+ALTER TABLE public.tesseramenti_revisioni ADD CONSTRAINT tess_revisioni_attore_fk FOREIGN KEY(attore_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+-- Keys per operation, no raw personal payload and cascade with lawful deletion.
+CREATE TABLE public.tesseramenti_richieste_p321 (
+ id uuid PRIMARY KEY, adesione_id uuid NOT NULL REFERENCES public.adesioni(id) ON DELETE CASCADE,
+ attore_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+ tessera_id uuid NOT NULL, impronta text NOT NULL CHECK(impronta ~ '^[0-9a-f]{64})
+);
+ALTER TABLE public.tesseramenti_richieste_p321 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.tesseramenti_richieste_p321 FROM PUBLIC,anon,authenticated;
+-- Serializes low-volume association writes with eligibility checks. No structural read RPC.
+CREATE FUNCTION public.blocco_tess_p321() RETURNS void LANGUAGE sql VOLATILE SET search_path TO '' AS $
+ SELECT pg_catalog.pg_advisory_xact_lock(321,3701);
+$;
+REVOKE ALL ON FUNCTION public.blocco_tess_p321() FROM PUBLIC,anon,authenticated;
+CREATE FUNCTION public.proteggi_ente_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+BEGIN
+ PERFORM public.blocco_tess_p321();
+ NEW.nome:=btrim(regexp_replace(NEW.nome,'[[:space:]]+',' ','g'));
+ IF TG_OP='UPDATE' AND (NEW.id,NEW.nome,NEW.ambito_numero,NEW.numero_case_sensitive,NEW.numero_obbligatorio)
+  IS DISTINCT FROM (OLD.id,OLD.nome,OLD.ambito_numero,OLD.numero_case_sensitive,OLD.numero_obbligatorio)
+  AND (EXISTS(SELECT 1 FROM public.tesseramenti t WHERE t.ente_id=OLD.id)
+   OR EXISTS(SELECT 1 FROM public.tesseramenti_revisioni h WHERE h.dati->>'ente_id'=OLD.id::text)) THEN
+  RAISE EXCEPTION 'Identità e numerazione ente già utilizzate' USING ERRCODE='P3702';
+ END IF;
+ RETURN NEW;
+END $;
+CREATE TRIGGER proteggi_ente_tess_p321 BEFORE INSERT OR UPDATE ON public.enti_tesseramento_p321 FOR EACH ROW EXECUTE FUNCTION public.proteggi_ente_tess_p321();
+REVOKE ALL ON FUNCTION public.proteggi_ente_tess_p321() FROM PUBLIC,anon,authenticated;
+CREATE OR REPLACE FUNCTION public.proteggi_tesseramento_p321() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+DECLARE e public.enti_tesseramento_p321%ROWTYPE; a public.adesioni%ROWTYPE; n text;
+BEGIN
+ PERFORM public.blocco_tess_p321();
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ IF TG_OP='UPDATE' THEN
+  IF NEW.id IS DISTINCT FROM OLD.id OR NEW.adesione_id IS DISTINCT FROM OLD.adesione_id
+   OR NEW.ente IS DISTINCT FROM OLD.ente OR NEW.ente_id IS DISTINCT FROM OLD.ente_id THEN
+    RAISE EXCEPTION 'Identità della tessera immutabile' USING ERRCODE='P3702';
+  END IF;
+  NEW.revisione:=OLD.revisione+1;
+ ELSE
+  NEW.revisione:=1;
+ END IF;
+ NEW.numero_tessera:=nullif(btrim(NEW.numero_tessera),'');
+ IF NEW.ente_id IS NOT NULL THEN
+  SELECT * INTO e FROM public.enti_tesseramento_p321 WHERE id=NEW.ente_id;
+  IF NOT FOUND OR NEW.ente IS DISTINCT FROM e.nome OR (TG_OP='INSERT' AND NOT e.attivo) THEN
+   RAISE EXCEPTION 'Ente non configurato o non attivo' USING ERRCODE='P3703';
+  END IF;
+  IF NEW.stato<>'da_emettere' AND e.numero_obbligatorio AND NEW.numero_tessera IS NULL THEN
+   RAISE EXCEPTION 'Numero tessera obbligatorio per l’ente' USING ERRCODE='P3703';
+  END IF;
+  IF NEW.numero_tessera IS NOT NULL AND e.ambito_numero<>'non_univoco' THEN
+   SELECT * INTO a FROM public.adesioni WHERE id=NEW.adesione_id;
+   n:=CASE WHEN e.numero_case_sensitive THEN NEW.numero_tessera ELSE lower(NEW.numero_tessera) END;
+   IF EXISTS(SELECT 1 FROM public.tesseramenti t JOIN public.adesioni m ON m.id=t.adesione_id
+    WHERE t.id<>NEW.id AND (t.ente_id=e.id OR (t.ente_id IS NULL AND lower(btrim(regexp_replace(t.ente,'[[:space:]]+',' ','g')))=lower(e.nome)))
+    AND (CASE WHEN e.numero_case_sensitive THEN btrim(t.numero_tessera) ELSE lower(btrim(t.numero_tessera)) END)=n
+    AND (e.ambito_numero='globale' OR (e.ambito_numero='stagione' AND m.stagione_id=a.stagione_id)
+     OR (e.ambito_numero='persona' AND m.persona_id<>a.persona_id))) THEN
+    RAISE EXCEPTION 'Numero tessera già assegnato nell’ambito configurato' USING ERRCODE='23505';
+   END IF;
+  END IF;
+ END IF;
+ RETURN NEW;
+END $;
+DROP TRIGGER proteggi_tesseramento_p321 ON public.tesseramenti;
+CREATE TRIGGER proteggi_tesseramento_p321 BEFORE INSERT OR UPDATE OR DELETE ON public.tesseramenti FOR EACH ROW EXECUTE FUNCTION public.proteggi_tesseramento_p321();
+-- Prevent moving the member/season through the parent adhesion.
+CREATE FUNCTION public.proteggi_adesione_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+BEGIN
+ PERFORM public.blocco_tess_p321();
+ IF (NEW.persona_id,NEW.stagione_id) IS DISTINCT FROM (OLD.persona_id,OLD.stagione_id)
+ AND (EXISTS(SELECT 1 FROM public.tesseramenti WHERE adesione_id=OLD.id)
+ OR EXISTS(SELECT 1 FROM public.tesseramenti_revisioni WHERE adesione_id=OLD.id)) THEN
+  RAISE EXCEPTION 'Adesione collegata a tesseramenti: identità immutabile' USING ERRCODE='P3702';
+ END IF;
+ RETURN NEW;
+END $;
+CREATE TRIGGER proteggi_adesione_tess_p321 BEFORE UPDATE OF persona_id,stagione_id,stato ON public.adesioni FOR EACH ROW EXECUTE FUNCTION public.proteggi_adesione_tess_p321();
+REVOKE ALL ON FUNCTION public.proteggi_adesione_tess_p321() FROM PUBLIC,anon,authenticated;
+CREATE FUNCTION public.serializza_iscrizione_tess_p321() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+BEGIN
+ IF NEW.stato='iscritto' THEN PERFORM public.blocco_tess_p321(); END IF;
+ RETURN NEW;
+END $;
+-- Alphabetically before existing eligibility validation trigger.
+CREATE TRIGGER aaa_serializza_iscrizione_tess_p321 BEFORE INSERT OR UPDATE OF persona_id,edizione_id,stato ON public.iscrizioni_corsi FOR EACH ROW EXECUTE FUNCTION public.serializza_iscrizione_tess_p321();
+REVOKE ALL ON FUNCTION public.serializza_iscrizione_tess_p321() FROM PUBLIC,anon,authenticated;
+-- The existing removal RPC checks linked registrations under the same lock.
+DO $guard$
+DECLARE d text; anchor text:='target:=to_regclass(format(''public.%I'',p_tabella));';
+BEGIN
+ SELECT pg_get_functiondef('public.rimuovi_record_gestionale(text,uuid)'::regprocedure) INTO d;
+ IF strpos(d,anchor)=0 THEN RAISE EXCEPTION 'Removal RPC changed: review candidate'; END IF;
+ EXECUTE replace(d,anchor,'IF p_tabella=''tesseramenti'' THEN PERFORM public.blocco_tess_p321(); END IF; '||anchor);
+END $guard$;
+-- No direct authenticated insert or patch. Create through bounded atomic RPC.
+REVOKE INSERT ON public.tesseramenti FROM PUBLIC,anon,authenticated;
+REVOKE INSERT(id,adesione_id,ente,numero_tessera,emessa_il,scade_il,stato,note,revisione,ente_id) ON public.tesseramenti FROM PUBLIC,anon,authenticated;
+REVOKE UPDATE(ente_id) ON public.tesseramenti FROM PUBLIC,anon,authenticated;
+CREATE FUNCTION public.registra_tesseramenti_p321(p_ente uuid,p_righe jsonb) RETURNS uuid[]
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+DECLARE e public.enti_tesseramento_p321%ROWTYPE; a public.adesioni%ROWTYPE; x record; prior public.tesseramenti_richieste_p321%ROWTYPE;
+ v uuid; fingerprint text; results uuid[]:=ARRAY[]::uuid[];
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
+ IF jsonb_typeof(p_righe) IS DISTINCT FROM 'array' OR jsonb_array_length(p_righe) NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'Elenco non valido' USING ERRCODE='P3703'; END IF;
+ PERFORM public.blocco_tess_p321();
+ SELECT * INTO e FROM public.enti_tesseramento_p321 WHERE id=p_ente;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Ente non configurato' USING ERRCODE='P3703'; END IF;
+ IF (SELECT count(DISTINCT j->>'richiesta_id') FROM jsonb_array_elements(p_righe) j)<>jsonb_array_length(p_righe) THEN RAISE EXCEPTION 'Richieste duplicate' USING ERRCODE='P3703'; END IF;
+ FOR x IN SELECT * FROM jsonb_to_recordset(p_righe) AS r(richiesta_id uuid,adesione_id uuid,numero text,emessa date,scade date,stato text,note text) LOOP
+  IF x.richiesta_id IS NULL OR x.adesione_id IS NULL OR x.scade IS NULL OR x.stato IS NULL OR char_length(x.numero)>200 OR char_length(x.note)>8000 THEN RAISE EXCEPTION 'Dati non validi' USING ERRCODE='P3703'; END IF;
+  x.numero:=nullif(btrim(x.numero),'');
+  fingerprint:=encode(sha256(convert_to(jsonb_build_array(p_ente,x.adesione_id,x.numero,x.emessa,x.scade,x.stato,x.note)::text,'UTF8')),'hex');
+  SELECT * INTO prior FROM public.tesseramenti_richieste_p321 WHERE id=x.richiesta_id;
+  IF FOUND THEN
+   IF prior.attore_id IS DISTINCT FROM auth.uid() OR prior.impronta IS DISTINCT FROM fingerprint OR NOT EXISTS(SELECT 1 FROM public.tesseramenti WHERE id=prior.tessera_id) THEN RAISE EXCEPTION 'Richiesta già utilizzata' USING ERRCODE='P3704'; END IF;
+   results:=array_append(results,prior.tessera_id); CONTINUE;
+  END IF;
+  SELECT * INTO a FROM public.adesioni WHERE id=x.adesione_id;
+  IF NOT FOUND OR a.stato NOT IN ('attiva','da_perfezionare') OR NOT e.attivo THEN RAISE EXCEPTION 'Adesione o ente non disponibile' USING ERRCODE='P3703'; END IF;
+  INSERT INTO public.tesseramenti(adesione_id,ente_id,ente,numero_tessera,emessa_il,scade_il,stato,note)
+  VALUES(a.id,e.id,e.nome,x.numero,x.emessa,x.scade,x.stato,x.note) RETURNING id INTO v;
+  INSERT INTO public.tesseramenti_richieste_p321(id,adesione_id,attore_id,tessera_id,impronta) VALUES(x.richiesta_id,a.id,auth.uid(),v,fingerprint);
+  results:=array_append(results,v);
+ END LOOP;
+ RETURN results;
+END $;
+REVOKE ALL ON FUNCTION public.registra_tesseramenti_p321(uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.registra_tesseramenti_p321(uuid,jsonb) TO authenticated;
+-- Renewal in place plus immutable previous period, never replace current validity with a future period.
+CREATE FUNCTION public.rinnova_tesseramento_p321(p_id uuid,p_revisione bigint,p_adesione uuid,p_ente text,p_numero text,p_emessa date,p_scade date,p_note text)
+ RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+DECLARE t public.tesseramenti%ROWTYPE; v uuid;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
+ PERFORM public.blocco_tess_p321();
+ SELECT * INTO t FROM public.tesseramenti WHERE id=p_id FOR UPDATE;
+ IF NOT FOUND OR p_revisione IS DISTINCT FROM t.revisione THEN RAISE EXCEPTION 'Revisione non corrente' USING ERRCODE='P3701'; END IF;
+ IF t.stato IN ('sospesa','da_emettere') OR p_emessa IS NULL OR p_emessa>(now() AT TIME ZONE 'Europe/Rome')::date OR p_scade IS NULL OR p_scade<=t.scade_il THEN RAISE EXCEPTION 'Rinnovo non valido: controlla stato e periodo effettivo' USING ERRCODE='P3703'; END IF;
+ v:=public.aggiorna_tesseramento_p321(p_id,p_revisione,p_adesione,p_ente,p_numero,p_emessa,p_scade,'attiva',p_note);
+ UPDATE public.tesseramenti_revisioni SET tipo='rinnovo' WHERE tessera_id=p_id AND revisione=p_revisione;
+ RETURN v;
+END $;
+REVOKE ALL ON FUNCTION public.rinnova_tesseramento_p321(uuid,bigint,uuid,text,text,date,date,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rinnova_tesseramento_p321(uuid,bigint,uuid,text,text,date,date,text) TO authenticated;
+-- Existing delete paths remain accountable; history cascades when its adhesion is lawfully erased.
+CREATE OR REPLACE FUNCTION public.storico_tesseramento_p321() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+BEGIN
+ INSERT INTO public.tesseramenti_revisioni(tessera_id,adesione_id,revisione,operazione,dati,attore_id,tipo)
+ VALUES(OLD.id,OLD.adesione_id,OLD.revisione,TG_OP,to_jsonb(OLD),auth.uid(),CASE WHEN TG_OP='DELETE' THEN 'eliminazione' ELSE 'rettifica' END);
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ RETURN NEW;
+END $;
+
 COMMIT;

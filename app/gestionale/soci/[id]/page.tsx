@@ -1,3 +1,4 @@
+import {tesseraLabel,tesseraTone,statoTessera} from '@/lib/tesseramenti-validita';
 import ComuneProvincia from '@/components/ComuneProvincia';
 import {Drawer} from '@/components/ui/Drawer';
 import {PageHeader,StatusBadge,Alert,ButtonLink,MetricCard} from '@/components/ui/Primitives';
@@ -27,7 +28,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 type Person={id:string;nome:string;cognome:string;data_nascita:string|null;luogo_nascita:string|null;codice_fiscale:string|null;indirizzo:string|null;cap:string|null;comune:string|null;email:string|null;telefono:string|null};
 type Membership={id:string;stagione_id:string;stato:string;data_approvazione:string;note:string|null};
 type Season={id:string;nome:string;attiva:boolean};
-type Card={id:string;adesione_id:string;ente:string;numero_tessera:string|null;scade_il:string;stato:string};
+type Card={id:string;adesione_id:string;ente:string;numero_tessera:string|null;emessa_il:string|null;scade_il:string;stato:string};
 type Payment={id:string;quota_id:string|null;addebito_corso_id:string|null;importo:number;data_pagamento:string;metodo:string};
 type Balance={id:string;stagione_id:string;importo_dovuto:number;versato:number;residuo:number;stato:string};
 type Enrollment={id:string;edizione_id:string;stato:string;iscritta_il:string};
@@ -116,7 +117,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const [{data:editionsData,error:editionsError},cardResult,{data:equipmentNamesData,error:equipmentNamesError},{data:boardMinutes,error:boardError}]=await Promise.all([
   
   editionIds.length?supabase.from('edizioni_corsi').select('id,nome,corso_id,inizio,fine').in('id',editionIds):Promise.resolve({data:[],error:null}),
-  (overview||tab==='tesseramenti')?supabase.from('tesseramenti').select('id,adesione_id,ente,numero_tessera,scade_il,stato,adesioni!inner(persona_id,stagione_id)',{count:'exact'}).eq('adesioni.persona_id',id).order('scade_il',{ascending:false}).order('id').range(...range('tesseramenti')):Promise.resolve(skip),
+  (overview||tab==='tesseramenti')?supabase.from('tesseramenti').select('id,adesione_id,ente,numero_tessera,emessa_il,scade_il,stato,adesioni!inner(persona_id,stagione_id)',{count:'exact'}).eq('adesioni.persona_id',id).order('scade_il',{ascending:false}).order('id').range(...range('tesseramenti')):Promise.resolve(skip),
   equipment.length?supabase.from('attrezzature').select('id,codice,categoria').in('id',equipment.map(x=>x.attrezzatura_id)):Promise.resolve({data:[],error:null}),
   boardPromise,
  ]);
@@ -140,7 +141,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const newSeasons=memberError?[]:seasons.filter(s=>!allMembershipRows.some(m=>m.stagione_id===s.id));
  const active=allMembershipRows.find(m=>seasons.find(s=>s.id===m.stagione_id)?.attiva);
  const currentSeason=seasons.find(s=>s.attiva);
- const currentCard=overview&&!memberError&&active?await supabase.from('tesseramenti').select('id,ente,scade_il,stato').eq('adesione_id',active.id).order('scade_il',{ascending:false,nullsFirst:false}).order('id').limit(1).maybeSingle():{data:null,error:null};
+ const currentCard=overview&&!memberError&&active?await supabase.from('tesseramenti').select('id,ente,emessa_il,scade_il,stato').eq('adesione_id',active.id).order('scade_il',{ascending:false,nullsFirst:false}).order('id').limit(1).maybeSingle():{data:null,error:null};
  const {data:corrections,error:correctionError}=tab==='anagrafica'?await supabase.from('rettifiche_anagrafiche').select('id,nome,cognome,data_nascita,luogo_nascita,provincia_nascita,stato_nascita,sesso_cf,codice_fiscale,creata_il,revisione').eq('persona_id',id).eq('stato','in_attesa'):{data:[],error:null};
  const {data:emergenza,error:emergencyError}=tab==='anagrafica'?await supabase.from('contatti_emergenza').select('nominativo,telefono').eq('persona_id',id).maybeSingle():{data:null,error:null};
  const {data:domanda,error:applicationError}=tab==='adesioni'?await supabase.from('richieste').select('id,utente_id,flag_privacy,versione_privacy,data_accettazione,immagini_scelta,immagini_versione,immagini_il,flag_immagini,versione_statuto,flag_statuto').eq('persona_id',id).order('modificato_il',{ascending:false}).limit(1).maybeSingle():{data:null,error:null};
@@ -172,7 +173,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  </nav>
  {tab==='panoramica'&&<section className="sc-secretariat-section sc-member-overview"><h2>Panoramica socio</h2><p className="muted">Stato associativo, attività e scadenze registrate.</p><div className="sc-metrics">
  <Link className="sc-metric-link" href="?tab=adesioni"><MetricCard label="Adesione nella stagione attiva" area="secretariat" icon="users" value={memberError?'—':active?statusLabel(active.stato):'Non presente'}/></Link>
- <Link className="sc-metric-link" href="?tab=tesseramenti"><MetricCard label="Tesseramento della stagione attiva" area="pool" icon="document" value={memberError||currentCard.error||!currentSeason?'—':currentCard.data?statusLabel(currentCard.data.stato):'Non presente'} note={currentCard.data?'Scadenza più recente: '+formatValue(currentCard.data.scade_il):'Registrati nello storico: '+exactCount(cardResult)}/></Link>
+ <Link className="sc-metric-link" href="?tab=tesseramenti"><MetricCard label="Tesseramento della stagione attiva" area="pool" icon="document" value={memberError||currentCard.error||!currentSeason?'—':currentCard.data?tesseraLabel(statoTessera(currentCard.data,today)):'Non presente'} note={currentCard.data?'Scadenza più recente: '+formatValue(currentCard.data.scade_il):'Registrati nello storico: '+exactCount(cardResult)}/></Link>
  <Link className="sc-metric-link" href="?tab=certificati"><MetricCard label="Certificato più recente" area="certificate" icon="certificate" value={certResult.error?'—':newestCert?statoSingolo(certLabel(newestCert)):'Non presente'} note={certResult.error||!newestCert?undefined:'Scadenza: '+formatValue(newestCert.scade_il)}/></Link>
  <Link className="sc-metric-link" href="?tab=brevetti"><MetricCard label="Brevetti registrati" area="teaching" icon="course" value={exactCount(patentResult)}/></Link>
  </div><div className="sc-member-overview-grid">
@@ -238,7 +239,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
       <button className="button" type="submit">Registra adesione</button>
      </EditForm></Drawer>}
    </Section>}
-   {tab==='tesseramenti'&&<Section id="tesseramenti" title="Tesseramenti" href={'/gestionale/moduli/tesseramenti?persona='+id}>{sectionError(cardResult.error||memberError)}{cards.length?<div className="table-panel"><table><thead><tr><th>Stagione</th><th>Ente</th><th>Numero tessera</th><th>Scadenza</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>{cards.map(c=><tr key={c.id}><td>{seasonName(allMembershipRows.find(m=>m.id===c.adesione_id)?.stagione_id??'')}</td><td>{c.ente}</td><td>{c.numero_tessera??'Non acquisito'}</td><td>{formatValue(c.scade_il)}<div><StatusBadge tone={c.scade_il<today?'danger':c.scade_il<=shiftDay(today,30)?'warning':'success'}>{c.scade_il<today?'Scaduta':c.scade_il<=shiftDay(today,30)?'In scadenza':'Non scaduta'}</StatusBadge></div></td><td><StatusBadge tone={statusTone(c.stato)}>{statusLabel(c.stato)}</StatusBadge></td><td><Link href={'/gestionale/moduli/tesseramenti?edit='+c.id+'&persona='+id}>Modifica tessera</Link></td></tr>)}</tbody></table></div>:!cardResult.error&&<><None>Nessun tesseramento registrato.</None>{allMembershipRows.filter(m=>m.stato==='attiva'||m.stato==='da_perfezionare').map(m=><p key={m.id}><Link href={'/gestionale/moduli/tesseramenti?nuovo=1&persona='+id+'&adesione='+m.id}>Registra tesseramento · {seasonName(m.stagione_id)}</Link></p>)}</>}{pager(cardResult,"tesseramenti")}</Section>}
+   {tab==='tesseramenti'&&<Section id="tesseramenti" title="Tesseramenti" href={'/gestionale/moduli/tesseramenti?persona='+id}>{sectionError(cardResult.error||memberError)}{cards.length?<div className="table-panel"><table><thead><tr><th>Stagione</th><th>Ente</th><th>Numero tessera</th><th>Scadenza</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>{cards.map(c=><tr key={c.id}><td>{seasonName(allMembershipRows.find(m=>m.id===c.adesione_id)?.stagione_id??'')}</td><td>{c.ente}</td><td>{c.numero_tessera??'Non acquisito'}</td><td>{formatValue(c.scade_il)}</td><td><StatusBadge tone={tesseraTone(statoTessera(c,today))}>{tesseraLabel(statoTessera(c,today))}</StatusBadge></td><td><Link href={'/gestionale/moduli/tesseramenti?edit='+c.id+'&persona='+id}>Modifica tessera</Link></td></tr>)}</tbody></table></div>:!cardResult.error&&<><None>Nessun tesseramento registrato.</None>{allMembershipRows.filter(m=>m.stato==='attiva'||m.stato==='da_perfezionare').map(m=><p key={m.id}><Link href={'/gestionale/moduli/tesseramenti?nuovo=1&persona='+id+'&adesione='+m.id}>Registra tesseramento · {seasonName(m.stagione_id)}</Link></p>)}</>}{pager(cardResult,"tesseramenti")}</Section>}
    {tab==='corsi'&&<Section id="corsi" title="Corsi e iscrizioni" href={'/gestionale/moduli/iscrizioni?persona='+id}>{sectionError(enrollmentResult.error||editionsError||coursesError)}<ButtonLink href={'/gestionale/moduli/iscrizioni?persona='+id+'&nuovo=1'}>Iscrivi a un corso</ButtonLink>
     {enrollmentResult.error?null:enrollments.length?<div className="table-panel"><table><thead><tr><th>Corso</th><th>Periodo</th><th>Iscrizione</th><th>Azioni</th></tr></thead><tbody>
      {enrollments.map(e=>{const ed=editions.find(x=>x.id===e.edizione_id);return <tr key={e.id}><td>{editionName(e.edizione_id)}</td>
