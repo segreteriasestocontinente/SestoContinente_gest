@@ -1,4 +1,5 @@
 import CourseLegacyAnchor from '@/components/CourseLegacyAnchor';
+import {historicalAttendance} from '@/lib/historical-attendance';
 import {PageHeader,ButtonLink,StatusBadge,Alert,MetricCard,QuickActionLink} from '@/components/ui/Primitives';
 import {DataTable,Pagination} from '@/components/ui/DataTable';
 import SearchableSelect from '@/components/ui/SearchableSelect';
@@ -126,6 +127,7 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
  const lessonPage=tab==='lezioni'&&lessonIndex>=0&&!p.p?Math.floor(lessonIndex/size)+1:page;
  const visibleLessons=lessons.slice((lessonPage-1)*size,lessonPage*size);
  const activeLearners=enrollments.filter(x=>['iscritto','concluso'].includes(x.stato));
+ const historicalPresences=historicalAttendance(attendanceResult.data??[],activeLearners);
  const responsible=assignments.find(a=>a.ruolo==='responsabile');
  const mismatch=Boolean(responsible&&ed.direttore_id&&responsible.persona_id!==ed.direttore_id);
  const pagination=(count:number|null,label:string,current=page)=><Pagination page={current} size={size} count={count} label={label} href={next=>courseViewHref(id,tab)+'&p='+next}/>;
@@ -208,7 +210,8 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
         <option value="" disabled={typeof registered.get(e.persona_id)==='boolean'}>Da registrare</option><option value="si">Presente</option><option value="no">Assente</option></select></td></tr>)}
        {!activeLearners.length&&<tr><td colSpan={2} className="empty-cell">Nessun allievo confermato.</td></tr>}
       </tbody></table></div><button className="button" disabled={Boolean(attendanceResult.error||enrollError)}>Salva presenze</button>
-     </EditForm><Pagination page={page} size={size} count={enrollError?null:activeLearners.length} label="allievi" href={next=>courseViewHref(id,'presenze',undefined,selected.id)+'&p='+next}/></>}
+     </EditForm><Pagination page={page} size={size} count={enrollError?null:activeLearners.length} label="allievi" href={next=>courseViewHref(id,'presenze',undefined,selected.id)+'&p='+next}/>
+     {!attendanceResult.error&&!enrollError&&historicalPresences.length>0&&<section className="sc-card"><h3>Presenze storiche · iscrizioni non più attive</h3><p className="tiny muted">Registrazioni conservate in sola lettura. Non è necessario riattivare un’iscrizione per consultarle.</p><DataTable label="Presenze storiche" mobileCards><thead><tr><th>Allievo</th><th>Stato iscrizione</th><th>Presenza registrata</th></tr></thead><tbody>{historicalPresences.map(h=>{const enrollment=enrollments.find(e=>e.persona_id===h.persona_id);return <tr key={h.persona_id}><td data-label="Allievo">{displayPerson(h.persona_id,personById)}</td><td data-label="Stato iscrizione">{enrollment?enrollment.stato.replaceAll('_',' '):'Iscrizione non disponibile'}</td><td data-label="Presenza registrata"><StatusBadge tone={h.presente===true?'success':h.presente===false?'warning':'neutral'}>{h.presente===true?'Presente':h.presente===false?'Assente':'Non registrata'}</StatusBadge></td></tr>;})}</tbody></DataTable></section>}</>}
     <p className="tiny muted">Solo gli allievi iscritti o che hanno concluso il corso possono essere registrati. Salva ogni pagina del registro prima di cambiare pagina. Le presenze già registrate possono essere corrette; una scelta vuota non cancella i dati. Le note individuali sono disponibili nel modulo presenze avanzato.</p>
    </Section>}
   </div>

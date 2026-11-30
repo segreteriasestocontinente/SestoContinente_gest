@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),ts=require('typescript');
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const exp={};new Function('exports',ts.transpileModule(read('lib/historical-attendance.ts'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(exp);
+test('CONT-012 preserve recorded former learners without making them editable',()=>{
+ const rows=[{persona_id:'active',presente:true},{persona_id:'withdrawn',presente:true},{persona_id:'rejected',presente:false},{persona_id:'completed',presente:false}];
+ assert.deepEqual(exp.historicalAttendance(rows,[{persona_id:'active'},{persona_id:'completed'}]),rows.slice(1,3));
+ assert.deepEqual(exp.historicalAttendance([],[]),[]);
+ assert.deepEqual(exp.historicalAttendance(rows,[]),rows);
+ assert.deepEqual(exp.historicalAttendance(rows,rows),[]);
+ const page=read('app/gestionale/corsi/[id]/page.tsx');
+ assert.match(page,/historicalAttendance\(attendanceResult.data\?\?\[\],activeLearners\)/);
+ assert.match(page,/Presenze storiche · iscrizioni non più attive/);
+ assert.match(page,/!attendanceResult.error&&!enrollError&&historicalPresences.length>0/);
+ assert.match(page,/paged\(activeLearners\)\.map/);
+ const action=read('app/gestionale/corsi/actions.ts');
+ assert.match(action,/in\('stato',\['iscritto','concluso'\]\)/);
+});
