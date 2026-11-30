@@ -17,12 +17,12 @@ LANGUAGE plpgsql SET search_path TO '' AS $fn$
 BEGIN
  IF TG_OP='UPDATE' THEN
   IF NEW.riserva_autorizzata_il IS DISTINCT FROM OLD.riserva_autorizzata_il OR (OLD.riserva_autorizzata_il IS NOT NULL AND NEW.iscritta_il IS DISTINCT FROM OLD.iscritta_il) THEN
-   RAISE EXCEPTION 'Autorizzazione della riserva immutabile' USING ERRCODE='P3801';
+   RAISE EXCEPTION 'Autorizzazione della riserva immutabile' USING ERRCODE='P3851';
   END IF;
   IF OLD.riserva_autorizzata_il IS NOT NULL AND NEW.stato IS DISTINCT FROM OLD.stato THEN
    -- Fail closed finché il gate didattico dinamico non è implementato e collaudato.
    IF NEW.stato NOT IN ('ritirato','respinto') THEN
-    RAISE EXCEPTION 'Riserva non ancora abilitabile alla frequenza' USING ERRCODE='P3802';
+    RAISE EXCEPTION 'Riserva non ancora abilitabile alla frequenza' USING ERRCODE='P3852';
    END IF;
   END IF;
   RETURN NEW;
@@ -33,7 +33,7 @@ BEGIN
   RAISE EXCEPTION 'Autorizzazione riservata alla segreteria' USING ERRCODE='42501';
  END IF;
  IF NEW.stato<>'in_attesa' THEN
-  RAISE EXCEPTION 'La riserva non abilita la frequenza' USING ERRCODE='P3802';
+  RAISE EXCEPTION 'La riserva non abilita la frequenza' USING ERRCODE='P3852';
  END IF;
  NEW.riserva_autorizzata_il:=clock_timestamp();
  NEW.iscritta_il:=NEW.riserva_autorizzata_il;

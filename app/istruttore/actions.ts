@@ -19,7 +19,7 @@ export async function recordAttendance(form:FormData){
  const [assigned,enrolled]=await Promise.all([supabase.rpc('insegna_edizione',{p_edizione:lesson.edizione_id}),supabase.from('iscrizioni_corsi').select('id').eq('edizione_id',lesson.edizione_id).eq('persona_id',persona_id).in('stato',['iscritto','concluso']).maybeSingle()]);
  if(assigned.error||assigned.data!==true||enrolled.error||!enrolled.data)return {error:'Allievo non autorizzato per questa lezione.'};
  const {error}=await supabase.from('presenze').upsert({lezione_id,persona_id,presente,nota_didattica},{onConflict:'lezione_id,persona_id'});
- if(error)return {error:error.code==='P3802'?'Allievo non abilitato alla frequenza per la data della lezione.':'Presenza non salvata. Verifica assegnazione e iscrizione.'};
+ if(error)return {error:error.code==='P3852'?'Allievo non abilitato alla frequenza per la data della lezione.':'Presenza non salvata. Verifica assegnazione e iscrizione.'};
  revalidatePath('/istruttore');redirect('/istruttore?'+new URLSearchParams({tab:'presenze',edizione:lesson.edizione_id,lezione:lezione_id,p:String(Math.max(1,Math.min(100000,Number.parseInt(String(form.get('pagina')??'1'),10)||1))),msg:'ok'}));
 }
 

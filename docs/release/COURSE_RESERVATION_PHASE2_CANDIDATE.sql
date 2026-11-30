@@ -73,23 +73,23 @@ BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Verifica non autorizzata' USING ERRCODE='42501'; END IF;
  IF TG_TABLE_NAME='regole_riserva_corso' THEN
   IF NOT coalesce(public.is_admin(),false) THEN RAISE EXCEPTION 'Configurazione riservata all’amministratore' USING ERRCODE='42501'; END IF;
-  IF TG_OP='UPDATE' AND NEW.edizione_id<>OLD.edizione_id THEN RAISE EXCEPTION 'Edizione immutabile' USING ERRCODE='P3803'; END IF;
+  IF TG_OP='UPDATE' AND NEW.edizione_id<>OLD.edizione_id THEN RAISE EXCEPTION 'Edizione immutabile' USING ERRCODE='P3853'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.edizioni_corsi e JOIN public.corsi c ON c.id=e.corso_id JOIN public.enti_tesseramento_p321 t ON t.id=NEW.ente_id
    WHERE e.id=NEW.edizione_id AND e.stato IN ('programmato','attivo') AND t.attivo
    AND (c.tipo NOT IN ('ARA','APNEA') OR lower(btrim(t.nome)) IN ('fipsas','federazione italiana pesca sportiva e attività subacquee'))) THEN
-   RAISE EXCEPTION 'Verificare ente federale ed edizione' USING ERRCODE='P3803';
+   RAISE EXCEPTION 'Verificare ente federale ed edizione' USING ERRCODE='P3853';
   END IF;
   NEW.verificata_il:=clock_timestamp();NEW.verificata_da:=auth.uid();
  ELSIF TG_TABLE_NAME='verifiche_riserva_corso' THEN
   IF NOT coalesce(public.is_staff(),false) THEN RAISE EXCEPTION 'Verifica riservata alla segreteria' USING ERRCODE='42501'; END IF;
-  IF TG_OP='UPDATE' AND NEW.iscrizione_id<>OLD.iscrizione_id THEN RAISE EXCEPTION 'Iscrizione immutabile' USING ERRCODE='P3803'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND i.riserva_autorizzata_il IS NOT NULL AND i.stato IN ('in_attesa','iscritto')) THEN RAISE EXCEPTION 'Riserva non operativa' USING ERRCODE='P3803'; END IF;
+  IF TG_OP='UPDATE' AND NEW.iscrizione_id<>OLD.iscrizione_id THEN RAISE EXCEPTION 'Iscrizione immutabile' USING ERRCODE='P3853'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND i.riserva_autorizzata_il IS NOT NULL AND i.stato IN ('in_attesa','iscritto')) THEN RAISE EXCEPTION 'Riserva non operativa' USING ERRCODE='P3853'; END IF;
   NEW.verificata_il:=clock_timestamp();NEW.verificata_da:=auth.uid();
  ELSE
   IF NOT sesto_riserva_privata.responsabile(NEW.iscrizione_id) THEN RAISE EXCEPTION 'Verifica riservata al responsabile' USING ERRCODE='42501'; END IF;
-  IF TG_OP='UPDATE' AND NEW.iscrizione_id<>OLD.iscrizione_id THEN RAISE EXCEPTION 'Iscrizione immutabile' USING ERRCODE='P3803'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND i.riserva_autorizzata_il IS NOT NULL AND i.stato IN ('in_attesa','iscritto')) THEN RAISE EXCEPTION 'Riserva non disponibile' USING ERRCODE='P3803'; END IF;
-  IF NEW.esito_finale AND NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i JOIN public.edizioni_corsi e ON e.id=i.edizione_id WHERE i.id=NEW.iscrizione_id AND i.stato='iscritto' AND e.fine<=(now() AT TIME ZONE 'Europe/Rome')::date AND NOT EXISTS(SELECT 1 FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL AND l.fine>now())) THEN RAISE EXCEPTION 'Verifica finale anticipata rispetto al termine delle attività' USING ERRCODE='P3803'; END IF;
+  IF TG_OP='UPDATE' AND NEW.iscrizione_id<>OLD.iscrizione_id THEN RAISE EXCEPTION 'Iscrizione immutabile' USING ERRCODE='P3853'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i WHERE i.id=NEW.iscrizione_id AND i.riserva_autorizzata_il IS NOT NULL AND i.stato IN ('in_attesa','iscritto')) THEN RAISE EXCEPTION 'Riserva non disponibile' USING ERRCODE='P3853'; END IF;
+  IF NEW.esito_finale AND NOT EXISTS(SELECT 1 FROM public.iscrizioni_corsi i JOIN public.edizioni_corsi e ON e.id=i.edizione_id WHERE i.id=NEW.iscrizione_id AND i.stato='iscritto' AND e.fine<=(now() AT TIME ZONE 'Europe/Rome')::date AND NOT EXISTS(SELECT 1 FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL AND l.fine>now())) THEN RAISE EXCEPTION 'Verifica finale anticipata rispetto al termine delle attività' USING ERRCODE='P3853'; END IF;
   NEW.approvata_il:=clock_timestamp();NEW.approvata_da:=auth.uid();
  END IF;
  RETURN NEW;
@@ -161,37 +161,37 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE staff boolean:=auth.uid() IS NOT NULL AND coalesce(public.is_staff(),false) AND coalesce(public.account_corrente_abilitato(),false);
 BEGIN
  IF TG_OP='INSERT' THEN
-  IF NEW.riserva_abilitata_il IS NOT NULL THEN RAISE EXCEPTION 'Attivazione non impostabile' USING ERRCODE='P3801'; END IF;
+  IF NEW.riserva_abilitata_il IS NOT NULL THEN RAISE EXCEPTION 'Attivazione non impostabile' USING ERRCODE='P3851'; END IF;
   IF NEW.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
   IF NOT staff THEN RAISE EXCEPTION 'Riserva non autorizzata' USING ERRCODE='42501'; END IF;
-  IF NEW.stato<>'in_attesa' THEN RAISE EXCEPTION 'Riserva non operativa' USING ERRCODE='P3802'; END IF;
+  IF NEW.stato<>'in_attesa' THEN RAISE EXCEPTION 'Riserva non operativa' USING ERRCODE='P3852'; END IF;
   NEW.riserva_autorizzata_il:=clock_timestamp();NEW.iscritta_il:=NEW.riserva_autorizzata_il;
   RETURN NEW;
  END IF;
- IF NEW.riserva_abilitata_il IS DISTINCT FROM OLD.riserva_abilitata_il THEN RAISE EXCEPTION 'Attivazione non modificabile' USING ERRCODE='P3801'; END IF;
+ IF NEW.riserva_abilitata_il IS DISTINCT FROM OLD.riserva_abilitata_il THEN RAISE EXCEPTION 'Attivazione non modificabile' USING ERRCODE='P3851'; END IF;
  IF NEW.riserva_autorizzata_il IS DISTINCT FROM OLD.riserva_autorizzata_il THEN
-  IF NOT staff OR OLD.riserva_autorizzata_il IS NOT NULL OR NEW.riserva_autorizzata_il IS NULL OR OLD.stato<>'in_attesa' OR NEW.stato<>'in_attesa' THEN RAISE EXCEPTION 'Autorizzazione immutabile' USING ERRCODE='P3801'; END IF;
+  IF NOT staff OR OLD.riserva_autorizzata_il IS NOT NULL OR NEW.riserva_autorizzata_il IS NULL OR OLD.stato<>'in_attesa' OR NEW.stato<>'in_attesa' THEN RAISE EXCEPTION 'Autorizzazione immutabile' USING ERRCODE='P3851'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.edizioni_corsi e JOIN public.adesioni a ON a.stagione_id=e.stagione_id
    WHERE e.id=OLD.edizione_id AND a.persona_id=OLD.persona_id AND a.stato IN ('attiva','da_perfezionare') AND e.stato IN ('programmato','attivo')
    AND e.direttore_id IS DISTINCT FROM OLD.persona_id)
    OR EXISTS(SELECT 1 FROM public.assegnazioni_istruttori a WHERE a.edizione_id=OLD.edizione_id AND a.persona_id=OLD.persona_id)
    OR (EXISTS(SELECT 1 FROM public.qualifiche_istruttori q WHERE q.persona_id=OLD.persona_id) AND NOT EXISTS(SELECT 1 FROM public.deroghe_iscrizioni_corsi d WHERE d.iscrizione_id=OLD.id))
-  THEN RAISE EXCEPTION 'Richiesta non autorizzabile' USING ERRCODE='P3802'; END IF;
+  THEN RAISE EXCEPTION 'Richiesta non autorizzabile' USING ERRCODE='P3852'; END IF;
   NEW.riserva_autorizzata_il:=clock_timestamp(); -- conserva la data della richiesta originaria
  END IF;
  IF NEW.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
- IF NEW.iscritta_il IS DISTINCT FROM OLD.iscritta_il OR (NEW.persona_id,NEW.edizione_id) IS DISTINCT FROM (OLD.persona_id,OLD.edizione_id) THEN RAISE EXCEPTION 'Identità e data immutabili' USING ERRCODE='P3801'; END IF;
+ IF NEW.iscritta_il IS DISTINCT FROM OLD.iscritta_il OR (NEW.persona_id,NEW.edizione_id) IS DISTINCT FROM (OLD.persona_id,OLD.edizione_id) THEN RAISE EXCEPTION 'Identità e data immutabili' USING ERRCODE='P3851'; END IF;
  IF NEW.stato=OLD.stato THEN RETURN NEW; END IF;
  IF NEW.stato IN ('ritirato','respinto') THEN RETURN NEW; END IF;
  IF OLD.stato='in_attesa' AND NEW.stato='iscritto' AND OLD.riserva_abilitata_il IS NULL
  THEN -- La scrittura resta soggetta alla RLS; la promozione interna richiede tutti i requisiti.
   PERFORM public.blocco_tess_p321();
-  IF cardinality(sesto_riserva_privata.blocchi(OLD.id,NULL,false))<>0 THEN RAISE EXCEPTION 'Requisiti da perfezionare' USING ERRCODE='P3802'; END IF;
+  IF cardinality(sesto_riserva_privata.blocchi(OLD.id,NULL,false))<>0 THEN RAISE EXCEPTION 'Requisiti da perfezionare' USING ERRCODE='P3852'; END IF;
   NEW.riserva_abilitata_il:=clock_timestamp(); RETURN NEW;
  END IF;
  IF OLD.stato='iscritto' AND NEW.stato='concluso' AND OLD.riserva_abilitata_il IS NOT NULL AND staff
  AND cardinality(sesto_riserva_privata.blocchi(OLD.id,NULL,true))=0 THEN RETURN NEW; END IF;
- RAISE EXCEPTION 'Transizione della riserva non consentita' USING ERRCODE='P3802';
+ RAISE EXCEPTION 'Transizione della riserva non consentita' USING ERRCODE='P3852';
 END;
 $fn$;
 REVOKE ALL ON FUNCTION public.proteggi_iscrizione_riserva() FROM PUBLIC,anon,authenticated,service_role;
@@ -235,7 +235,7 @@ BEGIN
  IF i.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
  IF i.riserva_abilitata_il IS NULL OR l.inizio<i.riserva_abilitata_il OR l.inizio>now() OR
  cardinality(sesto_riserva_privata.blocchi(i.id,(l.inizio AT TIME ZONE 'Europe/Rome')::date,false))<>0 THEN
-  RAISE EXCEPTION 'Allievo non abilitato alla frequenza' USING ERRCODE='P3802';
+  RAISE EXCEPTION 'Allievo non abilitato alla frequenza' USING ERRCODE='P3852';
  END IF;
  RETURN NEW;
 END;
@@ -251,7 +251,7 @@ BEGIN
  SELECT * INTO i FROM public.iscrizioni_corsi WHERE edizione_id=NEW.edizione_id AND persona_id=NEW.persona_id;
  IF i.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
  IF i.riserva_abilitata_il IS NULL OR NEW.ottenuto_il IS NULL OR NEW.ottenuto_il<(i.riserva_abilitata_il AT TIME ZONE 'Europe/Rome')::date OR NEW.ottenuto_il>(now() AT TIME ZONE 'Europe/Rome')::date OR
- cardinality(sesto_riserva_privata.blocchi(i.id,NEW.ottenuto_il,true))<>0 THEN RAISE EXCEPTION 'Brevetto non autorizzato: requisiti da verificare' USING ERRCODE='P3802'; END IF;
+ cardinality(sesto_riserva_privata.blocchi(i.id,NEW.ottenuto_il,true))<>0 THEN RAISE EXCEPTION 'Brevetto non autorizzato: requisiti da verificare' USING ERRCODE='P3852'; END IF;
  RETURN NEW;
 END;
 $fn$;
@@ -311,7 +311,7 @@ BEGIN
    BEGIN
     UPDATE public.iscrizioni_corsi SET stato='iscritto' WHERE id=v.id AND stato='in_attesa' AND riserva_abilitata_il IS NULL;
     IF FOUND THEN n:=n+1; END IF;
-   EXCEPTION WHEN SQLSTATE 'P3413' OR SQLSTATE 'P3421' OR SQLSTATE 'P3520' OR SQLSTATE 'P3521' OR SQLSTATE 'P3802' THEN
+   EXCEPTION WHEN SQLSTATE 'P3413' OR SQLSTATE 'P3421' OR SQLSTATE 'P3520' OR SQLSTATE 'P3521' OR SQLSTATE 'P3852' THEN
     -- Il vincolo preesistente prevale; la riserva resta in attesa, non si annulla il perfezionamento.
     CONTINUE;
    END;
