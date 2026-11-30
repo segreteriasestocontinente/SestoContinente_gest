@@ -1,0 +1,32 @@
+name: QA ricerche trasversali (OFF/OFF)
+on:
+  push:
+    branches:
+      - audit/ricerche-trasversali
+    paths:
+      - 'lib/search-match.ts'
+      - 'components/ui/SearchableSelect.tsx'
+      - 'components/MedicalRegister.tsx'
+      - 'app/global-search-actions.ts'
+      - 'tests/search-cross-module.test.mjs'
+      - '.github/workflows/qa-search-cross-module.yml'
+permissions:
+  contents: read
+jobs:
+  focused-search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-no-real-credentials
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: node --test tests/search-cross-module.test.mjs
+      - run: npm run typecheck
