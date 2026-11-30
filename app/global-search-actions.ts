@@ -35,12 +35,12 @@ export async function globalSearch(raw:unknown):Promise<SearchResponse>{
    let people=supabase.from('persone').select('id,nome,cognome');
    let students=supabase.from('gest_elenco_iscrizioni_corsi').select('id,persona_id,sort_nome,sort_cognome').in('stato',['iscritto','concluso']);
    let courses=supabase.from('edizioni_corsi').select('id,nome');
-   let equipment=supabase.from('attrezzature').select('id,codice,categoria,marca,modello');
-   for(const word of words){people=people.or(searchOr(['nome','cognome'],word));students=students.or(searchOr(['sort_nome','sort_cognome'],word));courses=courses.ilike('nome','%'+word+'%');equipment=equipment.or(searchOr(['codice','categoria','marca','modello'],word));}
+   let equipment=supabase.from('attrezzature').select('id,codice,categoria,marca,modello,matricola');
+   for(const word of words){people=people.or(searchOr(['nome','cognome'],word));students=students.or(searchOr(['sort_nome','sort_cognome'],word));courses=courses.ilike('nome','%'+word+'%');equipment=equipment.or(searchOr(['codice','categoria','marca','modello','matricola'],word));}
    jobs.push(people.order('cognome').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Soci e persone',r.data,r.error,full)));
    jobs.push(students.order('sort_cognome').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Allievi',r.data,r.error,row=>full({nome:row.sort_nome,cognome:row.sort_cognome}),'persona_id')));
    jobs.push(courses.order('nome').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Corsi',r.data,r.error,name)));
-   jobs.push(equipment.order('codice').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Attrezzature',r.data,r.error,row=>[row.codice,row.categoria,row.marca,row.modello].filter(v=>typeof v==='string').join(' · '))));
+   jobs.push(equipment.order('codice').order('id').limit(SEARCH_LIMIT+1).then(r=>add('Attrezzature',r.data,r.error,row=>[row.codice,row.categoria,row.marca,row.modello,row.matricola].filter(v=>typeof v==='string').join(' · '))));
   }else if(instructor){
    // Match the exact assignment scope of /istruttore. Truncation is explicit.
    jobs.push((async()=>{
