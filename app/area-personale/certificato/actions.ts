@@ -58,9 +58,13 @@ export async function caricaCertificato(form:FormData){
  }else if(error||!documentId)return {error:'Impossibile registrare il documento. Ripeti lo stesso invio.'};
  if(!documentId)return {error:'Documento non disponibile.'};
  const ready=await medicalUploadReady(bytes,()=>storage.upload(path,bytes,{contentType:file.type,upsert:false}),()=>storage.download(path));
- if(!ready)return {error:'Caricamento non confermato. Ripeti lo stesso invio con lo stesso file e le stesse date.'};
+ if(!ready)return {error:'Caricamento da verificare. Ripeti lo stesso invio con lo stesso file e le stesse date.'};
  const result=await supabase.rpc('registra_certificato_personale',{p_persona:persona,p_documento:documentId,p_rilasciato:dal,p_scade:al});
- if(result.error||!result.data)return {error:'Registrazione da verificare. Ripeti lo stesso invio; non verrà creato un duplicato.'};
+ if(result.error||!result.data){
+  // Confirm a lost response only against the exact finalized metadata.
+  const linked=await supabase.from('certificati_medici').select('id').eq('documento_id',documentId).eq('persona_id',persona).eq('rilasciato_il',dal).eq('scade_il',al).maybeSingle();
+  if(linked.error||!linked.data)return {error:'Registrazione da verificare. Ripeti lo stesso invio; non verrà creato un duplicato.'};
+ }
  if(staged){await storage.remove([staged]).catch(()=>undefined);}
  revalidatePath('/gestionale/moduli/certificati');revalidatePath('/area-personale');return {error:null};
 }

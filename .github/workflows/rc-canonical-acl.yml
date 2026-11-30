@@ -118,11 +118,17 @@ jobs:
       - name: Apply 3.2.1 candidate locally only
         run: |
           set -euo pipefail
+          mv supabase/migrations "$RUNNER_TEMP/rc-original-p321"
+          cp -a "$RUNNER_TEMP/rc-applied" supabase/migrations
           supabase migration new recupero_certificati_acl
           generated=$(find supabase/migrations -maxdepth 1 -name '*_recupero_certificati_acl.sql')
           test -n "$generated"
           cp docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql "$generated"
-          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "$generated"
+          supabase migration up --local
+          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1],out=process.argv[2];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/rc-final.manifest.json"));a.push({source:"docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(out,JSON.stringify(a));' "$generated" "$RUNNER_TEMP/p321.manifest.json"
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/p321.manifest.json"
+          mv supabase/migrations "$RUNNER_TEMP/rc-p321-applied"
+          mv "$RUNNER_TEMP/rc-original-p321" supabase/migrations
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Upload interruption and concurrency unit tests
