@@ -1,7 +1,11 @@
 import {statoTessera} from '@/lib/tesseramenti-validita';
 export type Ente={id:string;nome:string;ambito_numero:'globale'|'stagione'|'persona'|'non_univoco';numero_obbligatorio:boolean;numero_case_sensitive:boolean;regola_scadenza:'manuale'|'fine_stagione'|'giorni';giorni_validita:number|null;attivo:boolean;predefinito:boolean};
 export type Stagione={id:string;nome:string;dal:string;al:string;attiva:boolean};
-export type Tessera={id:string;adesione_id:string;ente_id:string|null;ente:string;numero_tessera:string|null;emessa_il:string|null;scade_il:string;stato:string;note:string|null;revisione:number;numero_obbligatorio_snapshot:boolean};
+export type ProvaEsterna={associazione:string;riferimento:string};
+export type RinnovoProgrammatoInput={id:string;revisione:number;numero:string|null;emessa:string;decorrenza:string;scade:string;fonte:string};
+export type RinnovoProgrammato={id:string;decorrenza_il:string;scade_il:string;stato:string;fonte:string;revisione_attesa:number};
+export type AttestazioneEsterna=ProvaEsterna&{id:string;revisione:number;verificata_il:string};
+export type Tessera={id:string;adesione_id:string;ente_id:string|null;ente:string;numero_tessera:string|null;emessa_il:string|null;scade_il:string;stato:string;note:string|null;revisione:number;numero_obbligatorio_snapshot:boolean;rinnovi_tessere_programmati?:RinnovoProgrammato[];attestazioni_tessere_esterne?:AttestazioneEsterna[]};
 export type Adesione={id:string;persona_id:string;stato:string;nome:string;cognome:string;tesseramenti:Tessera[]};
 export type Revisione={id:string;tessera_id:string;revisione:number;tipo:string;registrata_il:string;dati:Partial<Tessera>};
 export type RegistroInput={righe:Adesione[];enti:Ente[];stagioni:Stagione[];stagione:Stagione;oggi:string;admin:boolean;initialPerson:string;initialAdhesion:string;initialEdit:string;initialNew:boolean;initialQuery:string};
