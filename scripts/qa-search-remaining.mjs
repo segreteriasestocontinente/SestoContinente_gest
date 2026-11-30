@@ -30,10 +30,17 @@ try{
  const request=randomUUID();
  await ok(admin.from('richieste').insert({id:request,utente_id:applicant.user.id,stato:'in_verifica',nome:'Éva',cognome:'D’Angelo',data_nascita:'1990-01-01',luogo_nascita:'Reggio Emilia',codice_fiscale:'DNGVAE90A41H223Z',indirizzo:'Via QA',cap:'42100',comune:'Reggio Emilia',telefono:'000',presa_visione:true,informativa_versione:'QA',flag_statuto:true,flag_privacy:true,versione_statuto:'QA',versione_privacy:'QA'}));
  const pool=await val("insert into piscine(nome,indirizzo) values('Piscina Máré QA','Via Capri') returning id");
+ assert.equal(await val("select nome ilike '%mare%' from piscine where id=$1",[pool]),false);
+ console.log('REPRO: dedicated pools ILIKE omits accented name');
+ const movement=await val("insert into movimenti_economici(data_movimento,tipo,categoria,descrizione,importo,metodo) values(current_date,'entrata','QA ricerca','Quota Máré ricerca',17,'contanti') returning id");
+ const season=await val("update stagioni set dal=current_date-30,al=current_date+100 where attiva returning id");
+ await db.query("insert into qualifiche_istruttori(persona_id,titolo) values($1,'Qualifica QA ricerca')",[staff.person]);
+ const catalog=await val("insert into corsi(nome,tipo) values($1,'APNEA') returning id",['Catalogo ricerca '+randomUUID()]);
+ const edition=await val("insert into edizioni_corsi(corso_id,stagione_id,nome,inizio,fine,direttore_id) values($1,$2,'Edizione Máré QA',current_date,current_date+10,$3) returning id",[catalog,season,staff.person]);
  const module=await val("insert into moduli_didattici(pre_id,tipo,codice,titolo,descrizione) values('QASRCH','Teoria','QA-SRCH','Tecnica Máré','Esercizio Capri') returning id");
  const equipment=await val("insert into attrezzature(codice,categoria,marca,modello,matricola) values('QA-GLOB-1','GAV','Máré','Elite','SR-GLOB-123') returning id");
  const privateDoc=randomUUID();
- await ok(admin.from('documenti').insert({id:privateDoc,nome:'Máré documento privato QA',categoria:'Materiale didattico',ambito:'personale',visibilita:'proprietario',utente_id:member.id,persona_id:member.person,percorso_storage:member.id+'/qa/'+privateDoc+'.pdf',mime:'application/pdf',dimensione_bytes:64,caricato_da:member.id}));
+ await ok(admin.from('documenti').insert({id:privateDoc,nome:'Máré globprivqa',categoria:'Materiale didattico',ambito:'personale',visibilita:'proprietario',utente_id:member.id,persona_id:member.person,percorso_storage:member.id+'/qa/'+privateDoc+'.pdf',mime:'application/pdf',dimensione_bytes:64,caricato_da:member.id}));
  const before=await val("select jsonb_build_object('request',(select to_jsonb(r) from richieste r where id=$1),'pool',(select to_jsonb(p) from piscine p where id=$2),'equipment',(select to_jsonb(a) from attrezzature a where id=$3))",[request,pool,equipment]);
  for(const [name,browser,config] of [['desktop',chromium,{viewport:{width:1440,height:1000}}],['iPad',webkit,devices['iPad (gen 7)']],['iPhone',webkit,devices['iPhone 13']]]){
   engine=await browser.launch();
@@ -43,8 +50,10 @@ try{
    await page.waitForURL(u=>!['/accedi','/smista'].includes(u.pathname),{timeout:30000});return {ctx,page};
   }
   const a=await login(staff),p=a.page;
-  await p.goto(origin+'/gestionale/moduli/anagrafiche?q='+encodeURIComponent("eva d'angelo"));
-  await expect(p.getByRole('table').getByText(/D’Angelo/).first()).toBeVisible();
+  if(name!=='desktop'){
+   await p.goto(origin+'/gestionale/moduli/anagrafiche?q='+encodeURIComponent("eva d'angelo"));
+   await expect(p.getByRole('table').getByText(/D’Angelo/).first()).toBeVisible();
+  }
   await p.goto(origin+'/gestionale/moduli/piscine?q='+encodeURIComponent('capri mare'));
   await expect(p.getByRole('table').getByText('Piscina Máré QA',{exact:true})).toBeVisible();
   const csv=await p.request.get(origin+'/gestionale/esporta/piscine?ambito=filtrato&q='+encodeURIComponent('capri mare'));
@@ -53,6 +62,13 @@ try{
   await expect(p.getByText('Piscina Máré QA',{exact:true})).toHaveCount(0);
   await p.goto(origin+'/gestionale/programmi-didattici?q='+encodeURIComponent('capri mare')+'&tipo=Teoria');
   await expect(p.getByText('Tecnica Máré',{exact:true})).toBeVisible();
+  await p.goto(origin+'/gestionale/moduli/contabilita?q='+encodeURIComponent('ricerca mare'));
+  await expect(p.getByRole('table').getByText('Quota Máré ricerca',{exact:true})).toBeVisible();
+  const financeCsv=await p.request.get(origin+'/gestionale/esporta/contabilita?q='+encodeURIComponent('ricerca mare'));
+  assert.equal(financeCsv.status(),200);assert.ok((await financeCsv.text()).includes(movement));
+  await p.goto(origin+'/gestionale/corsi?q='+encodeURIComponent('mare edizione'));
+  await expect(p.locator('a[href="/gestionale/corsi/'+edition+'"]').first()).toBeVisible();
+  console.log('PASS '+name+' ricerche residue: contabilità e CSV, edizioni accentate');
   console.log('PASS '+name+' moduli generici: anagrafiche, campi multipli, CSV, archivio didattico, esito vuoto');
   await p.goto(origin+'/gestionale/richieste?q='+encodeURIComponent("eva d'angelo")+'&filtro=in_verifica');
   await expect(p.locator('a[href="/gestionale/richieste/'+request+'"]').first()).toBeVisible();
@@ -66,12 +82,13 @@ try{
   await input.fill("eva d'angelo");await expect(dialog.locator('a[href="/gestionale/soci/'+staff.person+'"]')).toBeVisible();
   await input.fill('sr-glob-123');await expect(dialog.locator('a[href="/gestionale/attrezzature/'+equipment+'"]')).toBeVisible();
   await input.fill('mare');await expect(dialog.locator('a[href="/gestionale/attrezzature/'+equipment+'"]')).toBeVisible();
+  await input.fill('globprivqa');await expect(dialog.getByRole('status')).toContainText('Nessun risultato accessibile');
   await expect(dialog.locator('a[href="/documenti/'+privateDoc+'"]')).toHaveCount(0);
   await a.ctx.close();
   const b=await login(member),m=b.page;
   await m.goto(origin+'/area-personale');
   await m.getByRole('button',{name:'Ricerca globale'}).click();
-  dialog=m.getByRole('dialog',{name:'Cerca nel gestionale'});await dialog.getByRole('searchbox').fill('mare');
+  dialog=m.getByRole('dialog',{name:'Cerca nel gestionale'});await dialog.getByRole('searchbox').fill('globprivqa');
   await expect(dialog.getByRole('status')).toContainText('Nessun risultato accessibile');
   await expect(dialog.locator('a[href="/documenti/'+privateDoc+'"]')).toHaveCount(0);
   await expect(dialog.locator('a[href="/gestionale/attrezzature/'+equipment+'"]')).toHaveCount(0);

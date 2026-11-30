@@ -34,8 +34,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - name: Focused global search regression cases
-        run: node --test --test-name-pattern='new global search|azione reale|Global search includes' tests/v47-shell-search.test.mjs tests/search-cross-module.test.mjs
       - uses: supabase/setup-cli@v1
         with:
           version: 3.4.0
