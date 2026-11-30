@@ -6,6 +6,9 @@ on:
       - 'app/**'
       - 'components/CourseStudentPicker.tsx'
       - 'lib/course-ui.ts'
+      - 'lib/course-reservation.ts'
+      - 'tests/course-reservation.test.mjs'
+      - 'docs/release/COURSE_RESERVATION*'
       - 'tests/v31-course-redesign.test.mjs'
       - '.github/workflows/course-reservation-qa.yml'
 permissions:
@@ -29,4 +32,5 @@ jobs:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
       - run: node --test --test-name-pattern='Riserva Fase 1' tests/v31-course-redesign.test.mjs
+      - run: node --test tests/course-reservation.test.mjs
       - run: npm run typecheck
