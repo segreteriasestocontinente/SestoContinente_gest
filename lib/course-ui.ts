@@ -19,6 +19,11 @@ export function enrollmentEligibility(input:{isDirector:boolean;alreadyEnrolled:
  if(!input.hasValidCard)return 'Tesseramento attivo e valido mancante';
  return 'Requisiti attuali non soddisfatti';
 }
+/** Prenotazione amministrativa, mai autorizzazione alla frequenza. Fase 1:
+ * nessuna combinazione con la deroga istruttori e nessuna adesione assente. */
+export function canReserveCourseStudent(input:{isDirector?:boolean;assignedToEdition?:boolean;isInstructor?:boolean;alreadyEnrolled?:boolean;eligible:boolean;membership?:string|null;unavailable?:boolean}){
+ return !input.unavailable&&!input.eligible&&canListCourseStudent(input)&&['attiva','da_perfezionare'].includes(input.membership??'');
+}
 export function emergencyPair(name:string,phone:string){return (!name&&!phone)||(name.trim().length>=2&&phone.trim().length>=5);}
 
 export async function readCourseChunks<T>(ids:string[],read:(ids:string[],from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown}>){
