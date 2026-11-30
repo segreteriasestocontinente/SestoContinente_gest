@@ -174,4 +174,50 @@ try{
  assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[request]),'ritirato');
  assert.equal(Number(await scalar("select importo_dovuto from public.addebiti_corsi where id=$1",[debt.id])),100);
  console.log('PASS riserva: richiesta unica, ACL, prova FIPSAS, regolarizzazione atomica, sospensione e rinnovo, incasso preservato, promemoria deduplicati, guardie presenze e brevetti');
+ // Rinnovo emesso ma non ancora decorrente: nessuna seconda tessera, cron controllato.
+ const current=await ok(staff.api.from('tesseramenti').select('id,revisione,numero_tessera,emessa_il,scade_il,stato').eq('id',cardId).single());
+ const schedule={tessera_id:cardId,revisione_attesa:current.revisione,numero_tessera:current.numero_tessera,emessa_il:today,decorrenza_il:await date(1),scade_il:await date(60),fonte:'Riscontro sintetico QA'};
+ await denied(member.api.from('rinnovi_tessere_programmati').insert(schedule).select('id'));
+ await denied(staff.api.from('rinnovi_tessere_programmati').insert({...schedule,emessa_il:await date(1)}).select('id'));
+ const scheduled=await ok(staff.api.from('rinnovi_tessere_programmati').insert(schedule).select('id,stato').single());
+ assert.equal(scheduled.stato,'programmato');
+ await denied(staff.api.from('rinnovi_tessere_programmati').insert(schedule).select('id'));
+ await denied(staff.api.from('rinnovi_tessere_programmati').update({stato:'applicato'}).eq('id',scheduled.id).select('id'));
+ await ok(db.rpc('genera_promemoria_riserve'));
+ assert.deepEqual(await ok(staff.api.from('tesseramenti').select('id,revisione,numero_tessera,emessa_il,scade_il,stato').eq('id',cardId).single()),current);
+ // Solo fixture isolata: simulazione dell'arrivo della decorrenza, senza modificare il clock del DB.
+ await root.query("update public.rinnovi_tessere_programmati set decorrenza_il=$2 where id=$1",[scheduled.id,today]);
+ await ok(db.rpc('genera_promemoria_riserve'));await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await scalar("select stato from public.rinnovi_tessere_programmati where id=$1",[scheduled.id]),'applicato');
+ assert.equal(await scalar("select scade_il::text from public.tesseramenti where id=$1",[cardId]),schedule.scade_il);
+ assert.equal(Number(await scalar("select revisione from public.tesseramenti where id=$1",[cardId])),Number(current.revisione)+1);
+ assert.equal(await scalar("select tipo from public.tesseramenti_revisioni where tessera_id=$1 and revisione=$2",[cardId,current.revisione]),'rinnovo');
+ const nextSchedule={...schedule,revisione_attesa:Number(current.revisione)+1,scade_il:await date(75)};
+ const stale=await ok(staff.api.from('rinnovi_tessere_programmati').insert(nextSchedule).select('id').single());
+ await root.query("update public.tesseramenti set stato='sospesa' where id=$1",[cardId]);
+ await root.query("update public.rinnovi_tessere_programmati set decorrenza_il=$2 where id=$1",[stale.id,today]);
+ await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await scalar("select stato from public.tesseramenti where id=$1",[cardId]),'sospesa');
+ assert.equal(await scalar("select stato from public.rinnovi_tessere_programmati where id=$1",[stale.id]),'da_verificare');
+ await denied(member.api.rpc('annulla_rinnovo_programmato',{p_id:stale.id}));
+ await ok(staff.api.rpc('annulla_rinnovo_programmato',{p_id:stale.id}));
+ assert.equal(await scalar("select stato from public.rinnovi_tessere_programmati where id=$1",[stale.id]),'annullato');
+ // Tessera esterna su anagrafica già prenotata: registrazione canonica e attestazione atomica.
+ const outerAdhesion=await scalar("insert into public.adesioni(persona_id,stagione_id,stato) values($1,$2,'attiva') returning id",[outsider,season]);
+ await root.query("insert into public.provenienza_accettazioni_storiche(persona_id,statuto_accettato,informativa_ricevuta,fonte,verifica_documentale) values($1,true,true,'QA sintetica',true)",[outsider]);
+ const extRow={richiesta_id:randomUUID(),adesione_id:outerAdhesion,numero:randomUUID(),emessa:today,scade:end,stato:'attiva',note:null};
+ const extArgs={p_ente:issuer.id,p_riga:extRow,p_associazione:'ASD esterna QA',p_riferimento:'Documento federale sintetico QA'};
+ await denied(member.api.rpc('registra_tessera_esterna_riserva',extArgs));
+ await denied(staff.api.rpc('registra_tessera_esterna_riserva',{...extArgs,p_riferimento:''}));
+ assert.equal(await scalar("select count(*)::int from public.tesseramenti where adesione_id=$1",[outerAdhesion]),0);
+ const externalId=await ok(staff.api.rpc('registra_tessera_esterna_riserva',extArgs));
+ assert.equal(await ok(staff.api.rpc('registra_tessera_esterna_riserva',extArgs)),externalId);
+ await denied(staff.api.rpc('registra_tessera_esterna_riserva',{...extArgs,p_associazione:'Diversa'}));
+ assert.equal(await scalar("select count(*)::int from public.tesseramenti where adesione_id=$1",[outerAdhesion]),1);
+ assert.equal(await scalar("select count(*)::int from public.attestazioni_tessere_esterne where tessera_id=$1",[externalId]),1);
+ assert.deepEqual(await ok(member.api.from('attestazioni_tessere_esterne').select('id').eq('tessera_id',externalId)),[]);
+ await ok(staff.api.from('verifiche_riserva_corso').insert({...proof,iscrizione_id:booking.id}));
+ assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[booking.id]),'iscritto');
+ console.log('PASS rinnovi futuri e tessere esterne: ACL, programmazione, applicazione idempotente, revisione, storico, attestazione atomica e regolarizzazione');
+
 }finally{await root.end();}
