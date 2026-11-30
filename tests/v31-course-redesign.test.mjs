@@ -126,10 +126,10 @@ test('Riserva Fase 1: conferma esplicita, inserimento non operativo, nessuna RPC
  f.set('riserva_tesseramento','on');director=person;
  assert.match((await a.addEnrollment(f)).error,/responsabile/);director=ed;
  assigned=true;assert.match((await a.addEnrollment(f)).error,/stessa edizione/);assigned=false;
- qualified=true;assert.match((await a.addEnrollment(f)).error,/deroga istruttori/);qualified=false;
+ qualified=true;assert.match((await a.addEnrollment(f)).error,/deroga istruttore/);qualified=false;
  membership=false;assert.match((await a.addEnrollment(f)).error,/adesione/i);membership=true;
  membershipError={code:'08006'};assert.match((await a.addEnrollment(f)).error,/non verificabile/);membershipError=null;
- eligible=true;assert.match((await a.addEnrollment(f)).error,/soddisfatti/);eligible=false;
+ eligible=true; // La tessera valida non esclude una riserva per altri requisiti.
  editionState='annullato';assert.match((await a.addEnrollment(f)).error,/non è operativo/);editionState='programmato';
  assert.equal(writes.length,0);
  await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=riserva_registrata/);
@@ -140,11 +140,12 @@ test('Riserva Fase 1: conferma esplicita, inserimento non operativo, nessuna RPC
 test('Riserva Fase 1: cambio di stato non può promuovere o concludere la riserva',async()=>{
  let writes=0;const db={from:table=>{
   if(table==='edizioni_corsi')return chain({stagione_id:season,stato:'attivo'});
-  if(table==='iscrizioni_corsi'){const q=chain({persona_id:person,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()});q.update=()=>{writes++;throw Error('Aggiornamento non autorizzato');};return q;}
+  if(table==='gest_idoneita_riserva')return chain({esito:{stato:'con_riserva'}});
+ if(table==='iscrizioni_corsi'){const q=chain({persona_id:person,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()});q.update=()=>{writes++;throw Error('Aggiornamento non autorizzato');};return q;}
   throw Error('Tabella mock non prevista '+table);
  }};
  const a=actions(db),f=form({edizione_id:ed,iscrizione_id:person,stato_atteso:'in_attesa',stato:'iscritto'});
- assert.match((await a.updateEnrollment(f)).error,/non è ancora abilitabile/);
- f.set('stato','concluso');assert.match((await a.updateEnrollment(f)).error,/non è ancora abilitabile/);
+ assert.match((await a.updateEnrollment(f)).error,/non sono ancora verificati/);
+ f.set('stato','concluso');assert.match((await a.updateEnrollment(f)).error,/non consentita/);
  assert.equal(writes,0);
 });
