@@ -110,7 +110,21 @@ try{
  check(newDoc.ok()&&(await newDoc.text()).includes('Nota sintetica di collaudo locale.'),'Nuova versione consultabile');
  await s.goto(origin+legalPath);check(new URL(s.url()).pathname!==legalPath,'Segreteria non può modificare informativa');
  await s.goto(origin+'/gestionale/richieste');await s.getByRole('heading',{name:/Adesioni da perfezionare/}).waitFor();
- check(await s.getByRole('table',{name:'Adesioni da perfezionare'}).getByText('QA socio Collaudo',{exact:true}).count()===1,'Adesione manuale visibile nella coda domande');
+ const queue=s.getByRole('table',{name:'Adesioni da perfezionare'});
+ // The dashboard is intentionally a preview of eight alphabetically sorted rows.
+ // Integrated migration tests may add legitimate earlier rows.
+ if(await queue.getByText('QA socio Collaudo',{exact:true}).count()===0){
+  const full=s.getByRole('link',{name:/Vedi elenco completo/});
+  await full.waitFor();
+  check(await full.count()===1,'Coda domande: accesso elenco completo oltre otto righe');
+  await full.click();
+  await s.waitForURL(u=>u.pathname==='/gestionale/adesioni-da-gestire');
+  await s.goto(origin+'/gestionale/adesioni-da-gestire?tipo=adesioni&q='+encodeURIComponent(student.label));
+ }
+ const studentQueue=s.getByRole('table',{name:'Adesioni da perfezionare'});
+ const studentRow=studentQueue.getByRole('row').filter({has:s.getByRole('link',{name:'QA socio Collaudo',exact:true})});
+ await studentRow.waitFor();
+ check(await studentRow.count()===1&&await studentRow.getByRole('link',{name:'Gestisci adesione'}).getAttribute('href')==='/gestionale/moduli/adesioni?edit='+adhesion+'&persona='+student.id,'Adesione manuale visibile nella coda domande e collegata al record esatto');
  // Riproduzione Sarah: anagrafica manuale, nessuna domanda online, adesione in stagione attiva senza tessera.
  const activeSeason=(await ok(db.from('stagioni').select('id').eq('attiva',true).maybeSingle()))?.id;
  const qaActive=activeSeason??(await ok(db.from('stagioni').insert({nome:'QA attiva '+run,dal:date(-30),al:date(120),attiva:true}).select('id').single())).id;
@@ -120,7 +134,17 @@ try{
  const manualRow=s.getByRole('table',{name:'Adesioni da perfezionare'}).getByRole('row').filter({hasText:manual.label});
  check(await manualRow.count()===1,'Caso manuale: nominativo visibile senza domanda online');
  await s.goto(origin+'/organi-sociali');
- check(await s.getByRole('table',{name:'Adesioni da perfezionare'}).getByText(manual.label+' Collaudo',{exact:true}).count()===1,'Caso manuale: visibile in Organi sociali');
+ const boardQueue=s.getByRole('table',{name:'Adesioni da perfezionare'});
+ await boardQueue.waitFor();
+ if(await boardQueue.getByText(manual.label+' Collaudo',{exact:true}).count()===0){
+  const full=s.getByRole('link',{name:/Vedi elenco completo/});
+  await full.waitFor();await full.click();
+  await s.waitForURL(u=>u.pathname==='/gestionale/adesioni-da-gestire');
+  await s.goto(origin+'/gestionale/adesioni-da-gestire?tipo=adesioni&q='+encodeURIComponent(manual.label));
+ }
+ const boardRow=s.getByRole('table',{name:'Adesioni da perfezionare'}).getByRole('row').filter({has:s.getByRole('link',{name:manual.label+' Collaudo',exact:true})});
+ await boardRow.waitFor();
+ check(await boardRow.count()===1&&await boardRow.getByRole('link',{name:'Gestisci adesione'}).getAttribute('href')==='/gestionale/moduli/adesioni?edit='+manualAdhesion+'&persona='+manual.id,'Caso manuale: visibile in Organi sociali o relativo elenco completo, record esatto');
  await s.goto(origin+'/gestionale/moduli/tesseramenti?persona='+manual.id);
  const missing=s.getByRole('table',{name:'Registro tesseramenti'}).getByRole('row').filter({hasText:manual.label});
  await missing.getByRole('button',{name:'Registra',exact:true}).click();
