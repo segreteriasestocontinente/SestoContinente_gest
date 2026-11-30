@@ -1,6 +1,7 @@
 import Link from '@/components/ui/PrivateLink';
 import {requireAdmin,formatDate} from '@/lib/security';
 import {tutteLePagine} from '@/lib/pagine';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {money,methodLabel,movementFilter,movementTotals} from '@/lib/finance-ui';
 import {pageNumber,listHref,singleSearchParams} from '@/lib/module-ui';
 import {UUID_RE} from '@/lib/course-tools';
@@ -19,8 +20,16 @@ function Editor({kind,categories,row}:{kind:string;categories:string[];row?:Move
 export default async function Movements({searchParams}:{searchParams:Promise<{dal?:string;al?:string;tipo?:string;categoria?:string;metodo?:string;origine?:string;q?:string;p?:string;edit?:string;msg?:string}>}){
  const {supabase}=await requireAdmin(),s=singleSearchParams(await searchParams),filter=movementFilter(s),edit=s.edit&&UUID_RE.test(s.edit)?s.edit:'',page=edit?1:pageNumber(s.p),size=30;
  const invalid=Boolean(filter.dal&&filter.al&&filter.dal>filter.al);
- function query(columns:string){let q=supabase.from('movimenti_economici').select(columns,{count:'exact'});if(edit)return q.eq('id',edit);if(filter.dal)q=q.gte('data_movimento',filter.dal);if(filter.al)q=q.lte('data_movimento',filter.al);if(filter.tipo)q=q.eq('tipo',filter.tipo);if(filter.categoria)q=q.eq('categoria',filter.categoria);if(filter.metodo)q=q.eq('metodo',filter.metodo);if(filter.origine==='manuale')q=q.is('pagamento_id',null);if(filter.origine==='automatico')q=q.not('pagamento_id','is',null);if(filter.q)q=q.ilike('descrizione','%'+filter.q+'%');return q;}
- const [rows,all,categories]=await Promise.all([query('*').order('data_movimento',{ascending:false}).order('id').range((page-1)*size,page*size-1),tutteLePagine((da,a)=>query('id,tipo,importo').order('id').range(da,a)),tutteLePagine((da,a)=>supabase.from('movimenti_economici').select('id,categoria,metodo').order('id').range(da,a))]);
+ function query(columns:string){let q=supabase.from('movimenti_economici').select(columns,{count:'exact'});if(edit)return q.eq('id',edit);if(filter.dal)q=q.gte('data_movimento',filter.dal);if(filter.al)q=q.lte('data_movimento',filter.al);if(filter.tipo)q=q.eq('tipo',filter.tipo);if(filter.categoria)q=q.eq('categoria',filter.categoria);if(filter.metodo)q=q.eq('metodo',filter.metodo);if(filter.origine==='manuale')q=q.is('pagamento_id',null);if(filter.origine==='automatico')q=q.not('pagamento_id','is',null);return q;}
+ const terms=edit?[]:localSearchTerms(filter.q);
+ const readMovements=async()=>{
+  if(!terms.length){const [rows,all]=await Promise.all([query('*').order('data_movimento',{ascending:false}).order('id').range((page-1)*size,page*size-1),tutteLePagine((da,a)=>query('id,tipo,importo').order('id').range(da,a))]);return {rows,all};}
+  const ordered=query('*').order('data_movimento',{ascending:false}).order('id');
+  const archive=await tutteLePagine((da,a)=>ordered.range(da,a));
+  const matching=((archive.data??[]) as unknown as Movement[]).filter(row=>matchesLocalSearch(row.descrizione??'',terms));
+  return {rows:{data:archive.error?null:matching.slice((page-1)*size,page*size),error:archive.error,count:archive.error?null:matching.length},all:{data:archive.error?null:matching,error:archive.error}};
+ };
+ const [{rows,all},categories]=await Promise.all([readMovements(),tutteLePagine((da,a)=>supabase.from('movimenti_economici').select('id,categoria,metodo').order('id').range(da,a))]);
  const cats=[...new Set((categories.data??[]).map(x=>x.categoria))].sort((a,b)=>a.localeCompare(b,'it')),methods=[...new Set((categories.data??[]).map(x=>x.metodo).filter((x):x is string=>Boolean(x)))];
  let totals:ReturnType<typeof movementTotals>|null=null;if(!all.error&&all.data&&!invalid)try{totals=movementTotals(all.data as unknown as Movement[]);}catch{}
  const href=(p:number)=>listHref({...filter,p:String(p)});
