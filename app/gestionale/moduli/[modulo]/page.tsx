@@ -200,15 +200,15 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
  let enrollmentLoadError=false;
  await Promise.all(refs.map(async table=>{
   if(modulo==='addebiti'&&table==='iscrizioni_corsi'){
-   const columns='id,stato,edizione_id,edizione:edizioni_corsi!inner(id,nome,stato,stagione:stagioni!inner(nome,attiva)),persona:persone!inner(nome,cognome)';
-   type Enroll={id:string;stato:string;edizione_id:string;edizione:{nome:string;stato:string;stagione:{nome:string;attiva:boolean}};persona:{nome:string;cognome:string}};
+   const columns='id,stato,riserva_autorizzata_il,edizione_id,edizione:edizioni_corsi!inner(id,nome,stato,stagione:stagioni!inner(nome,attiva)),persona:persone!inner(nome,cognome)';
+   type Enroll={id:string;stato:string;riserva_autorizzata_il:string|null;edizione_id:string;edizione:{nome:string;stato:string;stagione:{nome:string;attiva:boolean}};persona:{nome:string;cognome:string}};
    const active:Enroll[]=[];
    // Pagina per non perdere le opzioni oltre il limite predefinito di PostgREST.
    for(let offset=0;;){
-    const {data:entries,error:entriesError}=await supabase.from('iscrizioni_corsi').select(columns).eq('stato','iscritto').eq('edizione.stato','attivo').eq('edizione.stagione.attiva',true).order('id').range(offset,offset+499);
+    const {data:entries,error:entriesError}=await supabase.from('iscrizioni_corsi').select(columns).or('stato.eq.iscritto,and(stato.eq.in_attesa,riserva_autorizzata_il.not.is.null)').in('edizione.stato',['programmato','attivo']).eq('edizione.stagione.attiva',true).order('id').range(offset,offset+499);
     if(entriesError){enrollmentLoadError=true;active.length=0;break;}
     const batch=(entries??[]) as unknown as Enroll[];
-    active.push(...batch);if(batch.length<500)break;offset+=batch.length;
+    active.push(...batch.filter(r=>r.stato==='iscritto'&&r.edizione.stato==='attivo'||r.stato==='in_attesa'&&Boolean(r.riserva_autorizzata_il)&&['programmato','attivo'].includes(r.edizione.stato)));if(batch.length<500)break;offset+=batch.length;
    }
    const existingIds=[...new Set((data??[]).map(row=>String(row.iscrizione_id??'')).filter(Boolean))];
    const activeIds=new Set(active.map(r=>r.id));
@@ -216,7 +216,7 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
    const historical=missing.length?await supabase.from('iscrizioni_corsi').select(columns).in('id',missing):{data:[],error:null};
    if(historical.error)enrollmentLoadError=true;
    const map=(r:Enroll,selectable:boolean):Row=>{
-    const allievo=`${r.persona.cognome} ${r.persona.nome}`.trim(),gruppo=`${r.edizione.nome} · ${r.edizione.stagione.nome}`;
+    const allievo=`${r.persona.cognome} ${r.persona.nome}${r.stato==='in_attesa'&&r.riserva_autorizzata_il?' · Con riserva':''}`.trim(),gruppo=`${r.edizione.nome} · ${r.edizione.stagione.nome}`;
     return {id:r.id,edizione_id:r.edizione_id,gruppo,allievo,etichetta:`${gruppo} — ${allievo}${selectable?'':' (storico)'}`,selezionabile:selectable};
    };
    references[table]=[...active.map(r=>map(r,true)),...((historical.data??[]) as unknown as Enroll[]).map(r=>map(r,false))];return;
