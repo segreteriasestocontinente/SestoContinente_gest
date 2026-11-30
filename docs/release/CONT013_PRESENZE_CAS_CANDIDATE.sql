@@ -4,7 +4,8 @@ CREATE FUNCTION public.salva_presenze_confrontate(p_lezione uuid,p_righe jsonb) 
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE r jsonb; v_person uuid; v_id uuid; v_expected boolean; v_desired boolean; v_note_expected text; v_note text; v_change_note boolean; v_count integer; v_total integer:=0; v_edizione uuid;
 BEGIN
- IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
+ IF auth.uid() IS NULL OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Permessi insufficienti' USING ERRCODE='42501'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(321,3701);
  SELECT edizione_id INTO v_edizione FROM public.lezioni WHERE id=p_lezione AND annullata_il IS NULL;
  IF NOT FOUND OR NOT (coalesce(public.is_staff(),false) OR (coalesce(public.is_instructor(),false) AND coalesce(public.insegna_edizione(v_edizione),false))) THEN RAISE EXCEPTION 'Registro non autorizzato' USING ERRCODE='42501'; END IF;
  IF jsonb_typeof(p_righe) IS DISTINCT FROM 'array' OR jsonb_array_length(p_righe) NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'Righe non valide' USING ERRCODE='22023'; END IF;
@@ -28,6 +29,6 @@ BEGIN
  END LOOP;
  RETURN v_total;
 END $$;
-REVOKE ALL ON FUNCTION public.salva_presenze_confrontate(uuid,jsonb) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.salva_presenze_confrontate(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.salva_presenze_confrontate(uuid,jsonb) TO authenticated;
 COMMIT;

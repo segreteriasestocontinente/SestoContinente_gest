@@ -55,13 +55,15 @@ test('Azioni: direttore e requisiti mancanti non invocano RPC; contatto separato
  eligible=false;
  assert.match((await a.addEnrollment(f)).error,/adesione/i);assert.equal(calls.length,0);
  eligible=true; // Il campo legacy eventualmente inviato deve essere ignorato.
+ assert.match((await a.addEnrollment(f)).error,/requisiti specifici/);assert.equal(calls.length,0);
+ f.set('requisiti_specifici_verificati','on');
  await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=iscritto/);
- assert.equal(calls.length,1);assert.equal(calls[0][0],'iscrivi_con_contatto');assert.equal(calls[0][1].p_nome,'');assert.equal(calls[0][1].p_telefono,'');
+ assert.equal(calls.length,1);assert.equal(calls[0][0],'iscrivi_ordinaria_verificata');assert.equal(calls[0][1].p_requisiti_specifici,true);assert.equal(calls[0][1].p_motivo,null);assert.equal(calls[0][1].p_tutore,false);assert.equal('p_nome' in calls[0][1],false);
  qualified=true;assert.match((await a.addEnrollment(f)).error,/deroga/i);assert.equal(calls.length,1);
  f.set('deroga_istruttore','on');f.set('deroga_motivo','Istruttore ARA in corso APNEA');assigned=true;
  assert.match((await a.addEnrollment(f)).error,/stessa edizione/i);assert.equal(calls.length,1);
  assigned=false;await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=iscritto/);
- assert.equal(calls.length,2);assert.equal(calls[1][0],'iscrivi_con_deroga');assert.equal(calls[1][1].p_motivo,'Istruttore ARA in corso APNEA');
+ assert.equal(calls.length,2);assert.equal(calls[1][0],'iscrivi_ordinaria_verificata');assert.equal(calls[1][1].p_motivo,'Istruttore ARA in corso APNEA');
 });
 test('Creazione lezione: orario italiano, tipo coerente, RPC atomica e messaggio conflitto',async()=>{
  const calls=[];let error=null;
@@ -75,9 +77,10 @@ test('Creazione lezione: orario italiano, tipo coerente, RPC atomica e messaggio
 });
 test('Presenze: salva solo i valori espliciti degli allievi ammessi, ritorna alla stessa lezione',async()=>{
  let written;
- const db={from:table=>table==='lezioni'?chain({id:lesson}):chain([{persona_id:person},{persona_id:season}]),rpc:async(name,args)=>{written={name,args};return {error:null};}};
- const snapshot={id:null,presente:null,nota_didattica:null};
- const a=actions(db),f=form({edizione_id:ed,lezione_id:lesson,pagina:'2',['pres_'+person]:'si',['attesa_'+person]:JSON.stringify(snapshot),['pres_'+season]:'',['pres_'+ed]:'no'});
+ const db={from:table=>table==='lezioni'?chain({id:lesson}):table==='iscrizioni_corsi'?chain([{persona_id:person},{persona_id:season}]):(()=>{throw Error('Tabella inattesa '+table)})(),rpc:async(name,args)=>{written={name,args};return {error:null};}};
+ const a=actions(db),snapshot={id:null,presente:null,nota_didattica:null},f=form({edizione_id:ed,lezione_id:lesson,pagina:'2',['pres_'+person]:'si',['pres_'+season]:'',['pres_'+ed]:'no'});
+ assert.match((await a.recordClassAttendance(f)).error,/Registro non aggiornato/);
+ f.set('attesa_'+person,JSON.stringify(snapshot));
  await assert.rejects(a.recordClassAttendance(f),/tab=presenze.*lezione=.*&p=2/);
  assert.deepEqual(written,{name:'salva_presenze_confrontate',args:{p_lezione:lesson,p_righe:[{persona_id:person,attesa:snapshot,presente:true,modifica_nota:false}]}});
  f.set('attesa_'+person,JSON.stringify({...snapshot,id:person,presente:true}));
@@ -102,4 +105,55 @@ test('F4A: vista corsi validata, conteggio effettivo senza capienza e filtri con
 test('F4A: icone didattiche distinte e accesso diretto alle iscrizioni',()=>{
  assert.deepEqual(['ARA','APNEA','NUOTO_LIBERO','altro'].map(h.courseDisciplineIcon),['ara','apnea','nuoto','course']);
  const s=read('app/gestionale/corsi/page.tsx');assert.match(s,/courseDisciplineIcon\(e.corsi\?\.tipo\)/);assert.match(s,/href=\{href\+'\?tab=allievi'\}/);assert.match(s,/const pageHref=\(page:number\)=>base\+/);
+});
+
+test('Riserva Fase 1: proposta solo per adesioni compatibili e requisiti verificabili',()=>{
+ const base={eligible:false,membership:'attiva',hasValidCard:false,isDirector:false,alreadyEnrolled:false};
+ assert.equal(h.canReserveCourseStudent(base),true);
+ assert.equal(h.canReserveCourseStudent({...base,membership:'da_perfezionare'}),true);
+ assert.equal(h.canReserveCourseStudent({...base,membership:null}),true);
+ for(const invalid of [{eligible:true},{membership:'respinta'},{isDirector:true},{assignedToEdition:true},{isInstructor:true},{alreadyEnrolled:true},{unavailable:true}]){
+  assert.equal(h.canReserveCourseStudent({...base,...invalid}),false,JSON.stringify(invalid));
+ }
+});
+test('Riserva Fase 1: conferma esplicita, inserimento non operativo, nessuna RPC, errori fail closed',async()=>{
+ let eligible=false,qualified=false,assigned=false,membership='attiva',editionState='programmato',director=ed,membershipError=null,writeError=null;
+ const writes=[];
+ const db={from:table=>{
+  if(table==='edizioni_corsi')return chain({stagione_id:season,stato:editionState,direttore_id:director});
+  if(table==='qualifiche_istruttori')return chain(qualified?[{id:person}]:[]);
+  if(table==='assegnazioni_istruttori')return chain(assigned?[{id:person}]:[]);
+  if(table==='gest_soci_iscrivibili')return chain(eligible?[{persona_id:person}]:[]);
+  if(table==='adesioni'){const rows=membership?[{id:person,stato:membership}]:[];const q=chain(rows);q.limit=async()=>({data:rows,error:membershipError});return q;}
+  if(table==='iscrizioni_corsi')return {insert:async row=>{writes.push(row);return {error:writeError};}};
+  throw Error('Tabella mock non prevista '+table);
+ },rpc:async()=>{throw Error('RPC non consentita nel percorso riserva');}};
+ const a=actions(db),f=form({edizione_id:ed,persona_id:person,stato:'in_attesa'});
+ assert.match((await a.addEnrollment(f)).error,/esplicitamente/);
+ f.set('riserva_tesseramento','on');director=person;
+ assert.match((await a.addEnrollment(f)).error,/responsabile/);director=ed;
+ assigned=true;assert.match((await a.addEnrollment(f)).error,/stessa edizione/);assigned=false;
+ qualified=true;assert.match((await a.addEnrollment(f)).error,/deroga istruttore/);qualified=false;
+ membership='respinta';assert.match((await a.addEnrollment(f)).error,/adesione/i);membership='attiva';
+ membershipError={code:'08006'};assert.match((await a.addEnrollment(f)).error,/non verificabile/);membershipError=null;
+ eligible=true; // La tessera valida non esclude una riserva per altri requisiti.
+ editionState='annullato';assert.match((await a.addEnrollment(f)).error,/non è operativo/);editionState='programmato';
+ assert.equal(writes.length,0);
+ await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=riserva_registrata/);
+ assert.equal(writes.length,1);assert.equal(writes[0].edizione_id,ed);assert.equal(writes[0].persona_id,person);assert.equal(writes[0].stato,'in_attesa');
+ assert.ok(Number.isFinite(Date.parse(writes[0].riserva_autorizzata_il)));
+ membership=null;await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=riserva_registrata/);assert.equal(writes.length,2);assert.equal(writes[1].stato,'in_attesa');
+ writeError={code:'23505'};assert.match((await a.addEnrollment(f)).error,/già presente/);
+});
+test('Riserva Fase 1: cambio di stato non può promuovere o concludere la riserva',async()=>{
+ let writes=0;const db={from:table=>{
+  if(table==='edizioni_corsi')return chain({stagione_id:season,stato:'attivo'});
+  if(table==='gest_idoneita_riserva')return chain({esito:{stato:'con_riserva'}});
+ if(table==='iscrizioni_corsi'){const q=chain({persona_id:person,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()});q.update=()=>{writes++;throw Error('Aggiornamento non autorizzato');};return q;}
+  throw Error('Tabella mock non prevista '+table);
+ }};
+ const a=actions(db),f=form({edizione_id:ed,iscrizione_id:person,stato_atteso:'in_attesa',stato:'iscritto'});
+ assert.match((await a.updateEnrollment(f)).error,/non sono ancora verificati/);
+ f.set('stato','concluso');assert.match((await a.updateEnrollment(f)).error,/non consentita/);
+ assert.equal(writes,0);
 });

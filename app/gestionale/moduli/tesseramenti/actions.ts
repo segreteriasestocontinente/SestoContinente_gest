@@ -2,7 +2,7 @@
 import {revalidatePath} from 'next/cache';
 import {requireStaff,requireAdmin} from '@/lib/security';
 import {oggiTessere} from '@/lib/tesseramenti-validita';
-import type {RigaRegistrazione,ModificaTessera,Ente,Revisione} from './types';
+import type {RigaRegistrazione,ModificaTessera,Ente,Revisione,ProvaEsterna,RinnovoProgrammatoInput} from './types';
 const base='/gestionale/moduli/tesseramenti';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Result={ok:true}|{ok:false;error:string};
@@ -14,10 +14,11 @@ function fields(x:{numero:unknown;emessa:unknown;scade:unknown;stato:unknown;not
  return (x.numero===null||typeof x.numero==='string'&&x.numero.length<=200)&&(x.note===null||typeof x.note==='string'&&x.note.length<=8000)&&date(x.scade)&&(x.emessa===null||date(x.emessa)&&x.emessa<=x.scade)&&typeof x.stato==='string'&&['attiva','da_emettere','sospesa','scaduta'].includes(x.stato)&&(x.stato!=='attiva'||date(x.emessa)&&x.emessa<=oggiTessere());
 }
 function refresh(){revalidatePath(base);revalidatePath('/gestionale/soci','layout');revalidatePath('/gestionale/corsi','layout');revalidatePath('/area-personale','layout');}
-export async function registra(ente:string,righe:RigaRegistrazione[]):Promise<Result>{
+export async function registra(ente:string,righe:RigaRegistrazione[],esterna?:ProvaEsterna):Promise<Result>{
  const {supabase}=await requireStaff();
  if(!uuid.test(ente)||!Array.isArray(righe)||righe.length<1||righe.length>100||righe.some(r=>!r||!uuid.test(r.adesione_id)||!uuid.test(r.richiesta_id)||!fields(r)))return fail('Controlla numero, emissione e scadenza per ogni socio.');
- const {error}=await supabase.rpc('registra_tesseramenti_p321',{p_ente:ente,p_righe:righe});
+ if(esterna&&(righe.length!==1||righe[0].stato!=='attiva'||!provaValida(esterna)))return fail('Per una tessera esterna serve un’unica tessera attiva e un riscontro verificato.');
+ const {error}=esterna?await supabase.rpc('registra_tessera_esterna_riserva',{p_ente:ente,p_riga:righe[0],p_associazione:esterna.associazione.trim(),p_riferimento:esterna.riferimento.trim()}):await supabase.rpc('registra_tesseramenti_p321',{p_ente:ente,p_righe:righe});
  if(error)return fail(message(error.code));refresh();return {ok:true};
 }
 export async function modifica(x:ModificaTessera):Promise<Result>{
@@ -45,4 +46,23 @@ export async function salvaEnte(x:Omit<Ente,'id'>&{id?:string}):Promise<Result>{
  const r=x.id?await supabase.from('enti_tesseramento_p321').update(data).eq('id',x.id).select('id').single():await supabase.from('enti_tesseramento_p321').insert(data).select('id').single();
  if(r.error)return fail(r.error.code==='23505'?'Denominazione o ente predefinito già presente.':r.error.code==='P3702'?'Identità e regole di numerazione già utilizzate: non sono modificabili.':message(r.error.code));
  refresh();return {ok:true};
+}
+
+function provaValida(p:ProvaEsterna){return typeof p?.associazione==='string'&&p.associazione.trim().length>0&&p.associazione.length<=200&&typeof p?.riferimento==='string'&&p.riferimento.trim().length>0&&p.riferimento.length<=500;}
+export async function attestaTesseraEsterna(id:string,revisione:number,p:ProvaEsterna):Promise<Result>{
+ const {supabase}=await requireStaff();
+ if(!uuid.test(id)||!Number.isSafeInteger(revisione)||revisione<1||!provaValida(p))return fail('Completa il riscontro della tessera esterna.');
+ const {error}=await supabase.from('attestazioni_tessere_esterne').insert({tessera_id:id,revisione,associazione:p.associazione.trim(),riferimento:p.riferimento.trim()});
+ if(error)return fail(message(error.code));refresh();return {ok:true};
+}
+export async function programmaRinnovo(x:RinnovoProgrammatoInput):Promise<Result>{
+ const {supabase}=await requireStaff(),oggi=oggiTessere();
+ if(!x||!uuid.test(x.id)||!Number.isSafeInteger(x.revisione)||x.revisione<1||!date(x.emessa)||x.emessa>oggi||!date(x.decorrenza)||x.decorrenza<=oggi||!date(x.scade)||x.scade<x.decorrenza||typeof x.fonte!=='string'||!x.fonte.trim()||x.fonte.length>500||!(x.numero===null||typeof x.numero==='string'&&x.numero.length<=200))return fail('Verifica emissione effettiva, decorrenza futura, scadenza e riscontro documentale.');
+ const {error}=await supabase.from('rinnovi_tessere_programmati').insert({tessera_id:x.id,revisione_attesa:x.revisione,numero_tessera:x.numero,emessa_il:x.emessa,decorrenza_il:x.decorrenza,scade_il:x.scade,fonte:x.fonte.trim()});
+ if(error)return fail(error.code==='23505'?'Esiste già un rinnovo programmato o da verificare.':message(error.code));refresh();return {ok:true};
+}
+export async function annullaRinnovoProgrammato(id:string):Promise<Result>{
+ const {supabase}=await requireStaff();
+ if(!uuid.test(id))return fail('Rinnovo non valido.');
+ const {error}=await supabase.rpc('annulla_rinnovo_programmato',{p_id:id});if(error)return fail(message(error.code));refresh();return {ok:true};
 }

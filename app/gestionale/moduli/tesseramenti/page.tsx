@@ -30,7 +30,7 @@ export default async function Tesseramenti({searchParams}:{searchParams:Promise<
  type Raw={id:string;persona_id:string;stato:string;persone:{nome:string;cognome:string};tesseramenti:Tessera[]};
  const rows:Adesione[]=[];
  for(let offset=0;;offset+=250){
-  const r=await supabase.from('adesioni').select('id,persona_id,stato,persone!inner(nome,cognome),tesseramenti(id,adesione_id,ente_id,ente,numero_tessera,emessa_il,scade_il,stato,note,revisione,numero_obbligatorio_snapshot)').eq('stagione_id',season.id).order('id').range(offset,offset+249);
+  const r=await supabase.from('adesioni').select('id,persona_id,stato,persone!inner(nome,cognome),tesseramenti(id,adesione_id,ente_id,ente,numero_tessera,emessa_il,scade_il,stato,note,revisione,numero_obbligatorio_snapshot,rinnovi_tessere_programmati(id,decorrenza_il,scade_il,stato,fonte,revisione_attesa),attestazioni_tessere_esterne(id,revisione,associazione,riferimento,verificata_il))').eq('stagione_id',season.id).order('id').range(offset,offset+249);
   if(r.error)return <>{head}<Alert tone="danger" announce>Impossibile verificare l’elenco completo. Non verranno mostrati conteggi parziali. <Link href="/gestionale/moduli/tesseramenti">Riprova</Link></Alert></>;
   rows.push(...(r.data as unknown as Raw[]).map(x=>({id:x.id,persona_id:x.persona_id,stato:x.stato,nome:x.persone.nome,cognome:x.persone.cognome,tesseramenti:x.tesseramenti})));
   if(r.data.length<250)break;

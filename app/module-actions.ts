@@ -179,8 +179,9 @@ export async function saveModuleRecord(form:FormData) {
   if(error||!existing||existing.iscrizione_id!==changes.iscrizione_id)return {error:"La quota non può essere riassegnata a un'altra iscrizione."};
  }
  if(key==='addebiti'&&!id){
-  const {data:eligible,error}=await supabase.from('iscrizioni_corsi').select('id,edizione:edizioni_corsi!inner(stato,stagione:stagioni!inner(attiva))').eq('id',String(changes.iscrizione_id)).eq('stato','iscritto').eq('edizione.stato','attivo').eq('edizione.stagione.attiva',true).maybeSingle();
-  if(error||!eligible)return {error:"Seleziona un allievo iscritto a un corso attivo della stagione attiva."};
+  const {data:eligible,error}=await supabase.from('iscrizioni_corsi').select('id,stato,riserva_autorizzata_il,edizione:edizioni_corsi!inner(stato,stagione:stagioni!inner(attiva))').eq('id',String(changes.iscrizione_id)).in('edizione.stato',['programmato','attivo']).eq('edizione.stagione.attiva',true).maybeSingle();
+  const edition=eligible?.edizione as unknown as {stato:string}|undefined;
+  if(error||!eligible||!(eligible.stato==='iscritto'&&edition?.stato==='attivo'||eligible.stato==='in_attesa'&&eligible.riserva_autorizzata_il&&['programmato','attivo'].includes(edition?.stato??'')))return {error:"Seleziona un’iscrizione confermata o una riserva autorizzata nella stagione attiva."};
  }
  if(key==='comunicazioni'&&!id) changes.autore_id=user.id;
  if(key==='corsie'&&id){
@@ -214,10 +215,11 @@ export async function saveModuleRecord(form:FormData) {
   const revision=text(form,'revisione_attesa');
   if(!/^[1-9][0-9]{0,14}$/.test(revision))return {error:'Riapri la tessera prima di salvarla.'};
   query=supabase.rpc('aggiorna_tesseramento_p321',{p_id:id,p_revisione:Number(revision),p_adesione:changes.adesione_id,p_ente:changes.ente,p_numero:changes.numero_tessera,p_emessa:changes.emessa_il,p_scade:changes.scade_il,p_stato:changes.stato,p_note:changes.note});
- }else if(key==='iscrizioni'&&!id&&form.get('deroga_istruttore')==='on'&&text(form,'deroga_motivo').trim()){
-  const motivo=text(form,'deroga_motivo').trim();
-  if(motivo.length<5||motivo.length>500)return {field:'deroga_motivo',error:'Indica una motivazione di 5–500 caratteri.'};
-  query=supabase.rpc('iscrivi_con_deroga',{p_edizione:changes.edizione_id,p_persona:changes.persona_id,p_motivo:motivo,p_note:changes.note});
+ }else if(key==='iscrizioni'&&!id){
+  const motivo=form.get('deroga_istruttore')==='on'?text(form,'deroga_motivo').trim():null;
+  if(motivo!==null&&(motivo.length<5||motivo.length>500))return {field:'deroga_motivo',error:'Indica una motivazione di 5–500 caratteri.'};
+  if(form.get('requisiti_specifici_verificati')!=='on')return {error:'Conferma la verifica dei requisiti specifici o usa la riserva dalla scheda corso.'};
+  query=supabase.rpc('iscrivi_ordinaria_verificata',{p_edizione:changes.edizione_id,p_persona:changes.persona_id,p_motivo:motivo,p_note:changes.note,p_requisiti_specifici:true,p_tutore:form.get('tutore_verificato')==='on'});
  }else if(id){
   let update=supabase.from(module.table).update(changes).eq('id',id);
   if(key==='revisioni'){
@@ -226,7 +228,19 @@ export async function saveModuleRecord(form:FormData) {
    update=expectedNext?update.eq('prossimo_intervento',expectedNext):update.is('prossimo_intervento',null);
   }
   if(key==='contabilita')update=update.is('pagamento_id',null);
-  if(key==='iscrizioni')update=update.eq('stato',text(form,'stato_atteso'));
+  if(key==='iscrizioni'){
+   if(changes.stato==='iscritto'&&text(form,'stato_atteso')==='in_attesa')return {error:'Conferma dalla scheda del corso per verificare tutti i requisiti, oppure autorizza una riserva.',href:'/gestionale/corsi/'+changes.edizione_id+'?tab=allievi'};
+   update=update.eq('stato',text(form,'stato_atteso'));
+  }
+  if(key==='presenze'){
+   const raw=form.get('presenza_attesa'),expected=parseAttendanceSnapshot(raw);
+   if(!expected||expected.id!==id)return {error:'Riapri la presenza prima di modificarla.'};
+   const identity=JSON.parse(String(raw));
+   if(!uuid.test(String(identity.lezione_id))||!uuid.test(String(identity.persona_id))||changes.lezione_id!==identity.lezione_id||changes.persona_id!==identity.persona_id)return {error:'Non puoi riassegnare una presenza esistente.'};
+   update=update.eq('lezione_id',identity.lezione_id).eq('persona_id',identity.persona_id);
+   update=expected.presente===null?update.is('presente',null):update.eq('presente',expected.presente);
+   update=expected.nota_didattica===null?update.is('nota_didattica',null):update.eq('nota_didattica',expected.nota_didattica);
+  }
   if(key==='presenze'){
    const raw=form.get('presenza_attesa'),expected=parseAttendanceSnapshot(raw);
    if(!expected||expected.id!==id)return {error:'Riapri la presenza prima di modificarla.'};
@@ -257,6 +271,7 @@ export async function saveModuleRecord(form:FormData) {
   if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Delibera non valida'))return {field:'verbale_cda_id',error:'La delibera facoltativa selezionata non è approvata per l’ammissione soci.'};
   if(key==='adesioni'&&error.code==='23505')return {field:'stagione_id',error:'Esiste già un’adesione per questa persona e stagione.'};
   if(key==='revisioni'&&error.code==='P3504')return {field:'data_intervento',error:'La correzione cambierebbe una scadenza di origine incerta. Verifica le date nello storico.'};
+  if(key==='presenze'&&error.code==='P3852')return {error:'Allievo non abilitato alla frequenza per la data della lezione.'};
   if(key==='presenze'&&['PGRST116','23505','40001','40P01'].includes(error.code??''))return {error:'La presenza è cambiata o risulta già registrata. Riapri la scheda prima di riprovare.'};
   if(key==='iscrizioni'&&error.code==='PGRST116')return {error:'Iscrizione modificata da un altro operatore. Riapri la scheda.'};
   if(key==='revisioni'&&error.code==='PGRST116')return {error:'La revisione è cambiata. Riapri la scheda prima di riprovare.'};
@@ -284,6 +299,7 @@ export async function saveModuleRecord(form:FormData) {
    return {error:`Corsia${params.get('corsia')?' '+params.get('corsia'):''} già prenotata${params.get('inizio')&&params.get('fine')?' dalle '+formatRome(params.get('inizio')!)+' alle '+formatRome(params.get('fine')!):' nell’intervallo richiesto'}. Scegli un’altra corsia o modifica l’orario.`,field:'corsia_id'};
   }
   if(key==='prenotazioni'&&error.code==='23505')return {error:"Questa corsia è già associata alla lezione."};
+  if(key==='iscrizioni'&&['P3851','P3852'].includes(error.code??''))return {error:'I requisiti dell’iscrizione non sono verificati. Apri la scheda del corso per completarli o autorizzare una riserva.'};
   if(key==='iscrizioni'&&error.code==='P3413')return {error:"Il socio non soddisfa i requisiti di iscrizione."};
   if(key==='addebiti'&&error.code==='P3412')return {error:id?'La quota non può essere riassegnata.':'Seleziona un’iscrizione attiva.'};
   if(key==='anagrafiche'&&error.code==='P3512')return {field:'codice_fiscale',error:'Identità incompleta potenzialmente già presente. Verifica le anagrafiche esistenti prima di registrare una nuova persona.',href:'/gestionale/moduli/anagrafiche'};

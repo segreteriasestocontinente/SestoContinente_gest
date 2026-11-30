@@ -1,0 +1,104 @@
+name: QA iscrizioni con riserva - OFF/OFF isolato
+on:
+  push:
+    branches: ['feature/iscrizioni-con-riserva']
+    paths:
+      - '.github/workflows/course-reservation-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: course-reservation-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  focused:
+    if: github.ref == 'refs/heads/feature/iscrizioni-con-riserva'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
+      SESTO_TEST_MODE: 'true'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - run: npm ci --no-audit --no-fund
+      - name: Determine whether previously validated application files changed
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=158cf6f0fc8ec3e0fe55724b19b88aa4d8b6aae9
+          if git diff --name-only "$baseline" HEAD | grep -Ev '^(scripts/course-reservation-api\.mjs|docs/release/COURSE_RESERVATION_PLAN\.md|\.github/workflows/course-reservation-qa\.yml)$'; then
+            echo 'app_changed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'app_changed=false' >> "$GITHUB_OUTPUT"
+            echo 'Application tests and global typecheck already passed on unchanged source in run 46452452647.'
+          fi
+      - if: steps.scope.outputs.app_changed == 'true'
+        run: |
+          node --test --test-name-pattern='Riserva Fase 1|Azioni: direttore|Presenze:' tests/v31-course-redesign.test.mjs
+      - if: steps.scope.outputs.app_changed == 'true'
+        run: node --test tests/continuita-concorrenza-presenze.test.mjs
+      - if: steps.scope.outputs.app_changed == 'true'
+        run: npm run typecheck
+      - name: Recreate canonical isolated database
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/riserva-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/riserva-historical"
+          cp -a "$RUNNER_TEMP/riserva-canonical" supabase/migrations
+          if [ ! -f supabase/config.toml ]; then supabase init; fi
+          supabase start > "$RUNNER_TEMP/riserva-start.log" 2>&1 || { echo "Local Supabase startup failed"; exit 1; }
+          status=$(mktemp)
+          chmod 600 "$status"
+          trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-riserva.XXXXXX")
+          chmod 700 "$work"
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Apply candidates to isolated database
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) echo "Non-local DB forbidden"; exit 1 ;; esac
+          test "$QA_ISOLATED_ENV" = true
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql P322_AUDIT_OPERATIVO.sql P322_TESSERAMENTI_DIFFERENZIALE.sql COURSE_RESPONSIBLE_CANDIDATE.sql COURSE_RESERVATION_PHASE1_CANDIDATE.sql COURSE_RESERVATION_PHASE2_CANDIDATE.sql CONT013_PRESENZE_CAS_CANDIDATE.sql; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Install browser engines
+        run: npx playwright install --with-deps chromium webkit
+      - name: Test authenticated API and affected screens on local database
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) exit 1 ;; esac
+          npm exec -- next dev --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/riserva-next.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          QA_RESERVATION_BROWSER=true node scripts/course-reservation-api.mjs
+      - name: Stop isolated database
+        if: always()
+        run: supabase stop --no-backup || true
