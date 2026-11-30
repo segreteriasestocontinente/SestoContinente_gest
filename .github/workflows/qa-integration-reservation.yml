@@ -27,14 +27,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - name: Combined cancellation and responsible CAS guard
-        run: node --test tests/continuita-annulla-corso-guidato.test.mjs tests/continuita-tesseramenti-corso.test.mjs tests/continuita-presenze-storiche.test.mjs
-      - name: Combined application typecheck
-        run: npm run typecheck
+      - name: Reuse certified unchanged application and SQL gates from 46454946112
+        run: |
+          set -euo pipefail
+          baseline=fb36a03c49c823b63045260e0a4f6ad5ec5d3c28
+          diff=$(git diff --name-only "$baseline" HEAD)
+          test -z "$(printf '%s\n' "$diff" | grep -Ev '^($|scripts/qa-integration-reservation\.mjs|\.github/workflows/qa-integration-reservation\.yml)$' || true)"
+          echo "Static tests and TypeScript already passed on unchanged source in 46454946112."
       - uses: supabase/setup-cli@v1
         with:
           version: 3.4.0

@@ -54,7 +54,7 @@ try{
  const assignment=await val("select id from public.assegnazioni_istruttori where edizione_id=$1 and ruolo='responsabile'",[id]);
  const pool=await val("insert into public.piscine(nome) values($1) returning id",['QA integration '+run]);
  const lane=await val("insert into public.corsie(piscina_id,numero) values($1,1) returning id",[pool]);
- const start=new Date(Date.now()+5*86400000).toISOString(),finish=new Date(Date.parse(start)+3600000).toISOString();
+ const start=await val("select (($1::date+1+time '12:00') AT TIME ZONE 'Europe/Rome')::text",[future]),finish=new Date(Date.parse(start)+3600000).toISOString();
  const lesson=await ok(client.rpc('crea_lezione_guidata',{p_edizione:id,p_titolo:'QA integration lesson',p_inizio:start,p_fine:finish,p_piscina:pool,p_corsie:[lane],p_esercizi:null,p_materiale:null}));
  const historical=()=>val("select to_jsonb(i) from public.iscrizioni_corsi i where id=$1",[enrollment]);
  const snapshot=()=>val("select to_jsonb(e) from public.edizioni_corsi e where id=$1",[id]);
