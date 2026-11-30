@@ -51,7 +51,8 @@ jobs:
             echo 'Application tests and global typecheck already passed on unchanged source in run 46445388289.'
           fi
       - if: steps.scope.outputs.app_changed == 'true'
-        run: node --test --test-name-pattern='Riserva Fase 1|Azioni: direttore' tests/v31-course-redesign.test.mjs
+        run: |
+          node --test --test-name-pattern='Riserva Fase 1|Azioni: direttore' tests/v31-course-redesign.test.mjs
       - if: steps.scope.outputs.app_changed == 'true'
         run: node --test tests/continuita-storico-personale.test.mjs tests/continuita-catalogo-corsi.test.mjs
       - if: steps.scope.outputs.app_changed == 'true'
