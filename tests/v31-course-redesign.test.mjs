@@ -100,3 +100,51 @@ test('F4A: icone didattiche distinte e accesso diretto alle iscrizioni',()=>{
  assert.deepEqual(['ARA','APNEA','NUOTO_LIBERO','altro'].map(h.courseDisciplineIcon),['ara','apnea','nuoto','course']);
  const s=read('app/gestionale/corsi/page.tsx');assert.match(s,/courseDisciplineIcon\(e.corsi\?\.tipo\)/);assert.match(s,/href=\{href\+'\?tab=allievi'\}/);assert.match(s,/const pageHref=\(page:number\)=>base\+/);
 });
+
+test('Riserva Fase 1: proposta solo per adesioni compatibili e requisiti verificabili',()=>{
+ const base={eligible:false,membership:'attiva',hasValidCard:false,isDirector:false,alreadyEnrolled:false};
+ assert.equal(h.canReserveCourseStudent(base),true);
+ assert.equal(h.canReserveCourseStudent({...base,membership:'da_perfezionare'}),true);
+ for(const invalid of [{eligible:true},{membership:null},{membership:'respinta'},{isDirector:true},{assignedToEdition:true},{isInstructor:true},{alreadyEnrolled:true},{unavailable:true}]){
+  assert.equal(h.canReserveCourseStudent({...base,...invalid}),false,JSON.stringify(invalid));
+ }
+});
+test('Riserva Fase 1: conferma esplicita, inserimento non operativo, nessuna RPC, errori fail closed',async()=>{
+ let eligible=false,qualified=false,assigned=false,membership=true,editionState='programmato',director=ed,membershipError=null,writeError=null;
+ const writes=[];
+ const db={from:table=>{
+  if(table==='edizioni_corsi')return chain({stagione_id:season,stato:editionState,direttore_id:director});
+  if(table==='qualifiche_istruttori')return chain(qualified?[{id:person}]:[]);
+  if(table==='assegnazioni_istruttori')return chain(assigned?[{id:person}]:[]);
+  if(table==='gest_soci_iscrivibili')return chain(eligible?[{persona_id:person}]:[]);
+  if(table==='adesioni'){const q=chain(membership?[{id:person}]:[]);q.limit=async()=>({data:membership?[{id:person}]:[],error:membershipError});return q;}
+  if(table==='iscrizioni_corsi')return {insert:async row=>{writes.push(row);return {error:writeError};}};
+  throw Error('Tabella mock non prevista '+table);
+ },rpc:async()=>{throw Error('RPC non consentita nel percorso riserva');}};
+ const a=actions(db),f=form({edizione_id:ed,persona_id:person,stato:'in_attesa'});
+ assert.match((await a.addEnrollment(f)).error,/esplicitamente/);
+ f.set('riserva_tesseramento','on');director=person;
+ assert.match((await a.addEnrollment(f)).error,/responsabile/);director=ed;
+ assigned=true;assert.match((await a.addEnrollment(f)).error,/stessa edizione/);assigned=false;
+ qualified=true;assert.match((await a.addEnrollment(f)).error,/deroga istruttori/);qualified=false;
+ membership=false;assert.match((await a.addEnrollment(f)).error,/adesione/i);membership=true;
+ membershipError={code:'08006'};assert.match((await a.addEnrollment(f)).error,/non verificabile/);membershipError=null;
+ eligible=true;assert.match((await a.addEnrollment(f)).error,/soddisfatti/);eligible=false;
+ editionState='annullato';assert.match((await a.addEnrollment(f)).error,/non è operativo/);editionState='programmato';
+ assert.equal(writes.length,0);
+ await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=riserva_registrata/);
+ assert.equal(writes.length,1);assert.equal(writes[0].edizione_id,ed);assert.equal(writes[0].persona_id,person);assert.equal(writes[0].stato,'in_attesa');
+ assert.ok(Number.isFinite(Date.parse(writes[0].riserva_autorizzata_il)));
+ writeError={code:'23505'};assert.match((await a.addEnrollment(f)).error,/già presente/);
+});
+test('Riserva Fase 1: cambio di stato non può promuovere o concludere la riserva',async()=>{
+ let writes=0;const db={from:table=>{
+  if(table==='edizioni_corsi')return chain({stagione_id:season,stato:'attivo'});
+  if(table==='iscrizioni_corsi'){const q=chain({persona_id:person,stato:'in_attesa',riserva_autorizzata_il:new Date().toISOString()});q.update=()=>{writes++;throw Error('Aggiornamento non autorizzato');};return q;}
+  throw Error('Tabella mock non prevista '+table);
+ }};
+ const a=actions(db),f=form({edizione_id:ed,iscrizione_id:person,stato_atteso:'in_attesa',stato:'iscritto'});
+ assert.match((await a.updateEnrollment(f)).error,/non è ancora abilitabile/);
+ f.set('stato','concluso');assert.match((await a.updateEnrollment(f)).error,/non è ancora abilitabile/);
+ assert.equal(writes,0);
+});
