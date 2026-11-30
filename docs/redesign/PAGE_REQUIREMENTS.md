@@ -24,6 +24,7 @@ Inventario ricavato dall'albero Git ricorsivo non troncato: 229 blob, 48 page, 7
 | `app/comunicazioni/soci/[id]/page.tsx` | `/comunicazioni/soci/[id]` | autorizzazioni contestuali da verificare | Da analizzare nel dettaglio |
 | `app/documenti/[id]/route.ts` | `/documenti/[id]` | utente autenticato; scope RLS | Da analizzare nel dettaglio |
 | `app/documenti/page.tsx` | `/documenti` | utente autenticato; scope RLS | Da analizzare nel dettaglio |
+| `app/documenti/recupero/page.tsx` | `/documenti/recupero` | Solo amministratore; registro prenotazioni incomplete in sola lettura | Implementata, verifica 3.2.1 in corso |
 | `app/gestionale/amministrazione-dati/dipendenze/[tabella]/[id]/page.tsx` | `/gestionale/amministrazione-dati/dipendenze/[tabella]/[id]` | staff (alcune admin-only) | Da analizzare nel dettaglio |
 | `app/gestionale/amministrazione-dati/page.tsx` | `/gestionale/amministrazione-dati` | staff (alcune admin-only) | Da analizzare nel dettaglio |
 | `app/gestionale/archivio-incassi/page.tsx` | `/gestionale/archivio-incassi` | staff (alcune admin-only) | Da analizzare nel dettaglio |
