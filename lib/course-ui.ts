@@ -19,8 +19,8 @@ export function enrollmentEligibility(input:{isDirector:boolean;alreadyEnrolled:
  if(!input.hasValidCard)return 'Tesseramento attivo e valido mancante';
  return 'Requisiti attuali non soddisfatti';
 }
-/** Prenotazione amministrativa, mai autorizzazione alla frequenza. Fase 1:
- * nessuna combinazione con la deroga istruttori e nessuna adesione assente. */
+/** Prenotazione amministrativa, mai autorizzazione alla frequenza.
+ * La combinazione istruttore richiede una deroga separata; serve un’adesione esistente. */
 export function canReserveCourseStudent(input:{isDirector?:boolean;assignedToEdition?:boolean;isInstructor?:boolean;alreadyEnrolled?:boolean;eligible:boolean;membership?:string|null;unavailable?:boolean},allowInstructor=false,otherRequirements=false){
  return !input.unavailable&&(!input.eligible||otherRequirements)&&canListCourseStudent(input,allowInstructor)&&['attiva','da_perfezionare'].includes(input.membership??'');
 }
