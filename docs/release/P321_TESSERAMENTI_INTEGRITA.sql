@@ -73,6 +73,7 @@ BEGIN
  IF p_adesione IS DISTINCT FROM t.adesione_id OR p_ente IS DISTINCT FROM t.ente THEN
   RAISE EXCEPTION 'Identità della tessera immutabile' USING ERRCODE='P3702';
  END IF;
+ IF char_length(p_numero)>200 OR char_length(p_note)>8000 THEN RAISE EXCEPTION 'Dati non validi' USING ERRCODE='P3703'; END IF;
  UPDATE public.tesseramenti SET numero_tessera=nullif(btrim(p_numero),''),emessa_il=p_emessa,scade_il=p_scade,stato=p_stato,note=p_note
  WHERE id=p_id AND revisione=p_revisione RETURNING id INTO v;
  IF v IS NULL THEN RAISE EXCEPTION 'Revisione non corrente' USING ERRCODE='P3701'; END IF;
@@ -298,5 +299,34 @@ BEGIN
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
 END $;
+
+
+-- Include new tables in the pre-existing account-erasure plan, not just cascade:
+-- preserve other members' revision snapshots and anonymize only their erased actor.
+DO $privacy$
+DECLARE d text; a text;
+BEGIN
+ SELECT pg_get_functiondef('public.admin_piano_eliminazione_0016(uuid)'::regprocedure) INTO d;
+ a:='(''tesseramenti'',''adesione_id=ANY($5)''),';
+ IF strpos(d,a)=0 THEN RAISE EXCEPTION 'Account plan changed: review'; END IF;
+ d:=replace(d,a,a||E'\n  (''tesseramenti_revisioni'',''adesione_id=ANY($5)''),\n  (''tesseramenti_richieste_p321'',''adesione_id=ANY($5) OR attore_id=$1''),');
+ a:='raw_plan:=jsonb_build_object(';
+ IF strpos(d,a)=0 THEN RAISE EXCEPTION 'Account plan fingerprint changed: review'; END IF;
+ d:=replace(d,a,
+ 'extra:=jsonb_set(extra,''{riferimenti_anonimizzati}'',to_jsonb(coalesce((extra->>''riferimenti_anonimizzati'')::bigint,0)+(SELECT count(*) FROM public.tesseramenti_revisioni WHERE attore_id=p_utente AND NOT(adesione_id=ANY(v_adesioni))))); '||
+ 'impronta:=impronta||jsonb_build_object(''tess_attore_storico'',(SELECT coalesce(jsonb_agg(md5(to_jsonb(h)::text) ORDER BY h.id),''[]''::jsonb) FROM public.tesseramenti_revisioni h WHERE h.attore_id=p_utente AND NOT(h.adesione_id=ANY(v_adesioni)))); '||a);
+ EXECUTE d;
+ SELECT pg_get_functiondef('public.admin_avvia_eliminazione_account(uuid,text,text)'::regprocedure) INTO d;
+ a:='PERFORM 1 FROM auth.users WHERE id=p_utente FOR UPDATE;';
+ IF strpos(d,a)=0 THEN RAISE EXCEPTION 'Account erase lock changed: review'; END IF;
+ d:=replace(d,a,'PERFORM public.blocco_tess_p321(); '||a);
+ a:='public.tesseramenti IN SHARE ROW EXCLUSIVE MODE;';
+ IF strpos(d,a)=0 THEN RAISE EXCEPTION 'Account erase table lock changed: review'; END IF;
+ d:=replace(d,a,'public.tesseramenti,public.tesseramenti_revisioni,public.tesseramenti_richieste_p321 IN SHARE ROW EXCLUSIVE MODE;');
+ a:='IF EXISTS(SELECT 1 FROM public.admin_fk_dipendenze(''auth'',''users'',p_utente))';
+ IF strpos(d,a)=0 THEN RAISE EXCEPTION 'Account erase residual FK check changed: review'; END IF;
+ d:=replace(d,a,'UPDATE public.tesseramenti_revisioni SET attore_id=NULL WHERE attore_id=p_utente; DELETE FROM public.tesseramenti_richieste_p321 WHERE attore_id=p_utente; '||a);
+ EXECUTE d;
+END $privacy$;
 
 COMMIT;

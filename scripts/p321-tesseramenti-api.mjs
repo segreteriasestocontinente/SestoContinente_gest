@@ -27,12 +27,15 @@ const register=(api,rows)=>api.rpc('registra_tesseramenti_p321',{p_ente:issuer.i
 await denied(admin.api.from('tesseramenti').insert(payload).select('id'));
 await denied(register(admin.api,[{...row,numero:null}]));
 await denied(register(member.api,[row]));
-const race=await Promise.all([register(admin.api,[row]),register(sec.api,[{...row,richiesta_id:randomUUID()}])]);
+const secRow={...row,richiesta_id:randomUUID()};
+const race=await Promise.all([register(admin.api,[row]),register(sec.api,[secRow])]);
 assert.equal(race.filter(r=>!r.error).length,1);assert.equal(race.filter(r=>r.error?.code==='23505').length,1);
 const id=race.find(r=>!r.error).data[0];
 const t=await ok(db.from('tesseramenti').select('*').eq('id',id).single());
 assert.equal(t.numero_tessera,'00125');assert.equal(t.revisione,1);
-if(!race[0].error){assert.deepEqual(await ok(register(admin.api,[row])),[id]);await denied(register(admin.api,[{...row,numero:'changed'}]));}
+const winningActor=race[0].error?sec:admin,winningRow=race[0].error?secRow:row;
+assert.deepEqual(await ok(register(winningActor.api,[winningRow])),[id]);await denied(register(winningActor.api,[{...winningRow,numero:'changed'}]));
+await denied(register(race[0].error?admin.api:sec.api,[winningRow]));
 await denied(register(admin.api,[{...row,richiesta_id:randomUUID(),adesione_id:b.id}]));
 const c=await adhesion(sec.person);
 await denied(register(admin.api,[{...row,richiesta_id:randomUUID(),adesione_id:b.id,numero:'00999'},{...row,richiesta_id:randomUUID(),adesione_id:c.id,numero:'00125'}]));
@@ -61,3 +64,33 @@ const revisions=await ok(admin.api.from('tesseramenti_revisioni').select('tipo,r
 await denied(admin.api.from('enti_tesseramento_p321').update({ambito_numero:'non_univoco'}).eq('id',issuer.id).select('id'));
 for(const x of [guest,...Object.values(accounts).map(a=>a.api)])await denied(x.rpc('genera_promemoria_tessere'));
 console.log('PASS TESS: issuer policy, atomic batch rollback, direct API ACL, immutable parent, revision race, renewal history, reminder ACL');
+
+const romeToday=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const plus=n=>{const d=new Date(romeToday+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const second={...row,richiesta_id:randomUUID(),adesione_id:b.id,numero:'QA-B',emessa:romeToday,scade:plus(10)};
+const same=await Promise.all([register(admin.api,[second]),register(admin.api,[second])]);assert.deepEqual(same.map(x=>x.error),[null,null]);assert.deepEqual(same[0].data,same[1].data);
+const bid=same[0].data[0];
+await denied(register(admin.api,[{...row,richiesta_id:randomUUID(),adesione_id:c.id,numero:'qa-b'}]));
+const third={...row,richiesta_id:randomUUID(),adesione_id:c.id,numero:'QA-C',emessa:romeToday,scade:plus(10),stato:'sospesa'};
+const [cid]=await ok(register(sec.api,[third]));
+const getNotices=async card=>ok(db.from('notifiche').select('riferimento').eq('tipo','tesseramento').like('riferimento',card+':%'));
+await ok(db.rpc('genera_promemoria_tessere'));assert.equal((await getNotices(bid)).length,1);assert.equal((await getNotices(cid)).length,0);
+await ok(db.rpc('genera_promemoria_tessere'));assert.equal((await getNotices(bid)).length,1);
+await ok(admin.api.rpc('aggiorna_tesseramento_p321',{p_id:bid,p_revisione:1,p_adesione:b.id,p_ente:issuer.nome,p_numero:'QA-B',p_emessa:romeToday,p_scade:plus(15),p_stato:'attiva',p_note:null}));
+await ok(db.rpc('genera_promemoria_tessere'));assert.equal((await getNotices(bid)).length,2);
+assert.equal((await ok(admin.api.from('gest_elenco_tesseramenti').select('stato_effettivo').eq('id',cid).single())).stato_effettivo,'sospesa');
+await ok(db.auth.admin.updateUserById(sec.user,{ban_duration:'1h'}));
+await denied(register(sec.api,[{...row,richiesta_id:randomUUID(),numero:'DISABLED'}]));
+await denied(sec.api.rpc('aggiorna_tesseramento_p321',{...args,p_revisione:3}));
+await ok(db.auth.admin.updateUserById(sec.user,{ban_duration:'none'}));
+// Actual account-erasure preview and start, on synthetic secretary only.
+// Their own card is removed, other members' history must survive.
+const preview=await ok(admin.api.rpc('admin_anteprima_eliminazione_account',{p_utente:sec.user}));
+assert.equal(preview.blocchi.length,0,JSON.stringify(preview.blocchi));
+assert.ok(preview.conteggi.tesseramenti_revisioni>=0);
+await ok(admin.api.rpc('admin_avvia_eliminazione_account',{p_utente:sec.user,p_hash:preview.hash,p_conferma:'ELIMINA DEFINITIVAMENTE'}));
+assert.equal((await ok(db.from('tesseramenti').select('id').eq('id',cid))).length,0);
+assert.equal((await ok(admin.api.from('tesseramenti_revisioni').select('id').eq('tessera_id',id))).length,2);
+assert.equal((await ok(admin.api.from('tesseramenti_revisioni').select('id').eq('attore_id',sec.user))).length,0);
+console.log('PASS repeated registration, configured case-insensitive uniqueness, reminder catch-up and dedup, disabled account and actual synthetic account erasure');
+

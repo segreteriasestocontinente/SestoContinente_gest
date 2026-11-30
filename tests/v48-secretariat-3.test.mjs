@@ -33,7 +33,7 @@ test('F3: anagrafica mantiene gruppi, obbligatorietà originaria e assistenza fi
 test('F3: modifica anagrafica diretta, tesseramento per adesione attiva e quattro gruppi di campi',()=>{
  const s=read('app/gestionale/soci/[id]/page.tsx');
  assert.match(s,/\?tab=anagrafica&modifica=1/);assert.match(s,/initialOpen=\{modifica==='1'&&!msg\}/);
- assert.match(s,/from\('tesseramenti'\).select\('id,ente,scade_il,stato'\).eq\('adesione_id',active.id\)/);
+ assert.match(s,/from\('tesseramenti'\).select\('id,ente,emessa_il,scade_il,stato'\).eq\('adesione_id',active.id\)/);
  const editor=s.slice(s.indexOf('<EditForm action={updateMemberProfile}'),s.indexOf('</EditForm>',s.indexOf('<EditForm action={updateMemberProfile}')));
  for(const name of ['nome','cognome','data_nascita','stato_nascita','indirizzo','cap','stato_residenza','telefono','email','codice_fiscale','sesso_cf','cf_omocodia_verificata','cf_override_motivo'])assert.ok(editor.includes('name="'+name+'"'),name);
  const comune=read('components/ComuneProvincia.tsx');
@@ -43,3 +43,4 @@ test('F3: modifica anagrafica diretta, tesseramento per adesione attiva e quattr
  assert.match(comune,/name=\{townName\}/);assert.match(comune,/name=\{provinceName\}/);
  assert.equal((editor.match(/<input\b[^>]*\srequired(?:\s|=|>)/g)||[]).length,2);assert.match(editor,/<CodiceFiscaleAssist\/>/);
 });
+
