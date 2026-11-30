@@ -1,4 +1,7 @@
 import CourseLegacyAnchor from '@/components/CourseLegacyAnchor';
+import {latestMedicalDocuments} from '@/lib/medical-roster';
+import {tesseraValida} from '@/lib/tesseramenti-validita';
+import {historicalAttendance} from '@/lib/historical-attendance';
 import {PageHeader,ButtonLink,StatusBadge,Alert,MetricCard,QuickActionLink} from '@/components/ui/Primitives';
 import {DataTable,Pagination} from '@/components/ui/DataTable';
 import SearchableSelect from '@/components/ui/SearchableSelect';
@@ -28,7 +31,7 @@ type Person={id:string;nome:string;cognome:string};
 type Enrollment={id:string;persona_id:string;edizione_id:string;stato:string;iscritta_il:string;sort_cognome:string;sort_nome:string;riserva_autorizzata_il:string|null};
 type Assignment={id:string;persona_id:string;ruolo:string;sort_cognome:string;sort_nome:string};
 type Lesson={id:string;titolo:string;inizio:string;fine:string;piscina_id:string|null;esercizi:string|null;materiale:string|null};
-type Certificate={stato_certificato:string;persona_id:string;scade_il:string;idoneita_verificata:boolean};
+type Certificate={id:string;documento_id:string|null;creato_il:string;stato_certificato:string;persona_id:string;scade_il:string;idoneita_verificata:boolean};
 type Qualification={persona_id:string;titolo:string;scade_il:string|null};
 const message:Record<string,string>={
  direttore:'L’istruttore responsabile non può essere iscritto come allievo dello stesso corso.',gia_iscritto:'Questo allievo ha già un’iscrizione a questa edizione.',
@@ -105,9 +108,9 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
  const teacherCandidates=tab==='istruttori'?people.filter(person=>qualified.has(person.id)&&!assignedIds.has(person.id)&&!incompatibleLearnerIds.has(person.id)):[];
  const confirmed=enrollments.filter(x=>x.stato==='iscritto');
  const [certResult,membershipResult,cardResult,emergencyResult,programResult,versionDetail,patentResult,documentResult]=await Promise.all([
- tab==='allievi'?readCourseChunks(enrollments.map(x=>x.persona_id),(ids,da,a)=>supabase.from('stato_certificati').select('persona_id,scade_il,idoneita_verificata,stato_certificato').in('persona_id',ids).order('creato_il',{ascending:false}).order('id').range(da,a)):{data:[],error:null},
+ tab==='allievi'?readCourseChunks(enrollments.map(x=>x.persona_id),(ids,da,a)=>supabase.from('stato_certificati').select('id,persona_id,documento_id,creato_il,scade_il,idoneita_verificata,stato_certificato').in('persona_id',ids).order('creato_il',{ascending:false}).order('id').range(da,a)):{data:[],error:null},
  tab==='allievi'?tutteLePagine((da,a)=>supabase.from('adesioni').select('id,persona_id,stato').eq('stagione_id',ed.stagione_id).order('id').range(da,a)):{data:[],error:null},
- tab==='allievi'?tutteLePagine((da,a)=>supabase.from('tesseramenti').select('id,adesione_id,stato,scade_il,emessa_il,adesioni!inner(stagione_id)').eq('adesioni.stagione_id',ed.stagione_id).order('id').range(da,a)):{data:[],error:null},
+ tab==='allievi'?tutteLePagine((da,a)=>supabase.from('tesseramenti').select('id,adesione_id,stato,scade_il,emessa_il,numero_tessera,numero_obbligatorio_snapshot,adesioni!inner(stagione_id)').eq('adesioni.stagione_id',ed.stagione_id).order('id').range(da,a)):{data:[],error:null},
  tab==='allievi'?readCourseChunks([...enrollments.map(x=>x.persona_id),...eligiblePeople.map(x=>x.id)],(ids,da,a)=>supabase.from('contatti_emergenza').select('persona_id,nominativo,telefono').in('persona_id',ids).order('persona_id').range(da,a)):{data:[],error:null},
  tab==='didattica'?tutteLePagine((da,a)=>supabase.from('programmi_didattici').select('id,titolo,tipo').order('id').range(da,a)):{data:[],error:null},
  tab==='didattica'&&ed.programma_versione_id?supabase.from('versioni_programmi').select('id,programma_id,versione,stato,obiettivi,teoria,pratica,sequenza_lezioni,durata_ore,verifiche').eq('id',ed.programma_versione_id).maybeSingle():Promise.resolve({data:null,error:null}),
@@ -115,15 +118,14 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
  tab==='stampe'?supabase.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('edizione_id',id).order('caricato_il',{ascending:false}).order('id').range((page-1)*size,page*size-1):{data:[],error:null,count:null},
  ]);
  const certificateList=(certResult.data??[]) as Certificate[];
- const certificateByPerson=new Map<string,Certificate>();
- for(const cert of certificateList)if(!certificateByPerson.has(cert.persona_id))certificateByPerson.set(cert.persona_id,cert);
+ const certificateByPerson=latestMedicalDocuments(certificateList);
  const membershipByPerson=new Map((membershipResult.data??[]).map(x=>[x.persona_id,x]));
- const validCard=new Set((cardResult.data??[]).filter(c=>c.stato==='attiva'&&c.scade_il>=today&&(!c.emessa_il||c.emessa_il<=today)).map(c=>c.adesione_id));
+ const validCard=new Set((cardResult.data??[]).filter(c=>tesseraValida(c,today)).map(c=>c.adesione_id));
  const emergencyByPerson=new Map((emergencyResult.data??[]).map(x=>[x.persona_id,x]));
  const requirementError=Boolean(eligibilityError||membershipResult.error||cardResult.error);
  const candidateRows=tab==='allievi'?people.map(person=>{const membership=membershipByPerson.get(person.id),emergency=emergencyByPerson.get(person.id);return {id:person.id,name:person.cognome+' '+person.nome,membership:membership?.stato??null,hasValidCard:Boolean(membership&&validCard.has(membership.id)),eligible:activeIds.has(person.id),alreadyEnrolled:currentIds.has(person.id),isDirector:person.id===ed.direttore_id,isInstructor:qualified.has(person.id),assignedToEdition:assignedIds.has(person.id),unavailable:requirementError||Boolean(enrollError||emergencyResult.error||qualError||teacherError),emergencyLoaded:activeIds.has(person.id)||currentIds.has(person.id),emergencyName:emergency?.nominativo,emergencyPhone:emergency?.telefono};}):[];
  const selected=p.lezione?lessons.find(l=>l.id===p.lezione):lessons[0];
- const attendanceResult=tab==='presenze'&&selected?await tutteLePagine((da,a)=>supabase.from('presenze').select('persona_id,presente').eq('lezione_id',selected.id).order('id').range(da,a)):{data:[],error:null};
+ const attendanceResult=tab==='presenze'&&selected?await tutteLePagine((da,a)=>supabase.from('presenze').select('id,persona_id,presente').eq('lezione_id',selected.id).order('id').range(da,a)):{data:[],error:null};
  const registered=new Map((attendanceResult.data??[]).map(a=>[a.persona_id,a.presente]));
  const programNames=programResult.data;
  const matchingPrograms=(programVersions??[]).filter(v=>programNames?.some(q=>q.id===v.programma_id&&q.tipo===cat?.tipo));
@@ -134,6 +136,7 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
  const lessonPage=tab==='lezioni'&&lessonIndex>=0&&!p.p?Math.floor(lessonIndex/size)+1:page;
  const visibleLessons=lessons.slice((lessonPage-1)*size,lessonPage*size);
  const activeLearners=enrollments.filter(x=>['iscritto','concluso'].includes(x.stato));
+ const historicalPresences=historicalAttendance(attendanceResult.data??[],activeLearners);
  const responsible=assignments.find(a=>a.ruolo==='responsabile');
  const mismatch=Boolean(responsible&&responsible.persona_id!==ed.direttore_id);
  const currentResponsibleId=responsible?.persona_id??ed.direttore_id??'';
@@ -231,7 +234,7 @@ export default async function EditionDetail({params,searchParams}:{params:Promis
         <option value="" disabled={typeof registered.get(e.persona_id)==='boolean'}>Da registrare</option><option value="si" disabled={Boolean(reservationInfo(e)&&!['idonea','storica'].includes(reservationInfo(e)!.state)&&registered.get(e.persona_id)!==true)}>Presente</option><option value="no">Assente</option></select>{reservationInfo(e)&&reservationInfo(e)!.state!=='idonea'&&reservationInfo(e)!.state!=='storica'&&<p className="tiny muted">{reservationInfo(e)!.label}</p>}</td></tr>)}
        {!activeLearners.length&&<tr><td colSpan={2} className="empty-cell">Nessun allievo confermato.</td></tr>}
       </tbody></table></div><button className="button" disabled={Boolean(attendanceResult.error||enrollError)}>Salva presenze</button>
-     </EditForm><Pagination page={page} size={size} count={enrollError?null:activeLearners.length} label="allievi" href={next=>courseViewHref(id,'presenze',undefined,selected.id)+'&p='+next}/></>}
+     </EditForm><Pagination page={page} size={size} count={enrollError?null:activeLearners.length} label="allievi" href={next=>courseViewHref(id,'presenze',undefined,selected.id)+'&p='+next}/>{historicalPresences.length>0&&<div className="panel stack"><h3>Presenze storiche · sola lettura</h3>{historicalPresences.map(h=><p key={h.id}>{displayPerson(h.persona_id,personById)} · {h.presente===true?'Presente':h.presente===false?'Assente':'Non registrata'}</p>)}</div>}</>}
     <p className="tiny muted">Solo gli allievi iscritti o che hanno concluso il corso possono essere registrati. Salva ogni pagina del registro prima di cambiare pagina. Le presenze già registrate possono essere corrette; una scelta vuota non cancella i dati. Le note individuali sono disponibili nel modulo presenze avanzato.</p>
    </Section>}
   </div>

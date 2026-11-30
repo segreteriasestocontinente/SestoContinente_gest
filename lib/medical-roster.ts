@@ -11,8 +11,8 @@ export function medicalDates(now=new Date()){
  const end=new Date(today+'T12:00:00Z');end.setUTCDate(end.getUTCDate()+30);
  return {today,limit:end.toISOString().slice(0,10)};
 }
-export function selectMedicalRoster(people:MedicalPerson[],certificates:MedicalRow[],today:string,limit:string){
- const latest=new Map<string,MedicalRow>();
+export function latestMedicalDocuments<T extends {id:string;persona_id:string;documento_id:string|null;creato_il?:unknown}>(certificates:T[]){
+ const latest=new Map<string,T>();
  // Ultimo documento effettivamente caricato; una registrazione senza file non nasconde un documento esistente.
  for(const row of certificates){
   const old=latest.get(row.persona_id);
@@ -21,6 +21,10 @@ export function selectMedicalRoster(people:MedicalPerson[],certificates:MedicalR
     (String(row.creato_il??'')>String(old.creato_il??'')||
     (row.creato_il===old.creato_il&&row.id>old.id))))latest.set(row.persona_id,row);
  }
+ return latest;
+}
+export function selectMedicalRoster(people:MedicalPerson[],certificates:MedicalRow[],today:string,limit:string){
+ const latest=latestMedicalDocuments(certificates);
  return people.map(person=>{
   const cert=latest.get(person.id);
   if(cert)return {...cert,sort_nome:person.nome,sort_cognome:person.cognome,stato_certificato:medicalDisplayState(cert,today,limit)};
