@@ -43,18 +43,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          baseline=0637b259612e05f779d2f8820590395fefe48d4a
+          baseline=8bf891f0886893e98ef3b97a956ab71e5ca0b4e5
           if git diff --name-only "$baseline" HEAD | grep -Ev '^(docs/release/COURSE_RESERVATION_PHASE[12]_CANDIDATE\.sql|\.github/workflows/course-reservation-qa\.yml)$'; then
             echo 'app_changed=true' >> "$GITHUB_OUTPUT"
           else
             echo 'app_changed=false' >> "$GITHUB_OUTPUT"
-            echo 'Application tests and global typecheck already passed on unchanged source in run 46448088540.'
+            echo 'Application tests and global typecheck already passed on unchanged source in run 46449857894.'
           fi
       - if: steps.scope.outputs.app_changed == 'true'
         run: |
-          node --test --test-name-pattern='Riserva Fase 1|Azioni: direttore' tests/v31-course-redesign.test.mjs
+          node --test --test-name-pattern='Riserva Fase 1|Azioni: direttore|Presenze:' tests/v31-course-redesign.test.mjs
       - if: steps.scope.outputs.app_changed == 'true'
-        run: node --test tests/continuita-storico-personale.test.mjs tests/continuita-catalogo-corsi.test.mjs
+        run: node --test tests/continuita-concorrenza-presenze.test.mjs
       - if: steps.scope.outputs.app_changed == 'true'
         run: npm run typecheck
       - name: Recreate canonical isolated database
@@ -73,17 +73,32 @@ jobs:
           work=$(mktemp -d "$RUNNER_TEMP/sesto-riserva.XXXXXX")
           chmod 700 "$work"
           python3 scripts/qa-local-status.py "$status" "$work"
-      - name: Apply candidates and test authenticated local API
+      - name: Apply candidates to isolated database
         shell: bash
         run: |
           set -euo pipefail
           case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) echo "Non-local DB forbidden"; exit 1 ;; esac
           test "$QA_ISOLATED_ENV" = true
-          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql P322_AUDIT_OPERATIVO.sql P322_TESSERAMENTI_DIFFERENZIALE.sql COURSE_RESPONSIBLE_CANDIDATE.sql COURSE_RESERVATION_PHASE1_CANDIDATE.sql COURSE_RESERVATION_PHASE2_CANDIDATE.sql; do
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql P322_AUDIT_OPERATIVO.sql P322_TESSERAMENTI_DIFFERENZIALE.sql COURSE_RESPONSIBLE_CANDIDATE.sql COURSE_RESERVATION_PHASE1_CANDIDATE.sql COURSE_RESERVATION_PHASE2_CANDIDATE.sql CONT013_PRESENZE_CAS_CANDIDATE.sql; do
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate"
           done
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
-          node scripts/course-reservation-api.mjs
+      - name: Install browser engines
+        run: npx playwright install --with-deps chromium webkit
+      - name: Test authenticated API and affected screens on local database
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) exit 1 ;; esac
+          npm exec -- next dev --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/riserva-next.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          QA_RESERVATION_BROWSER=true node scripts/course-reservation-api.mjs
       - name: Stop isolated database
         if: always()
         run: supabase stop --no-backup || true

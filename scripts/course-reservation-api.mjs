@@ -20,7 +20,7 @@ try{
   await root.query("insert into public.persone(id,nome,cognome,data_nascita) values($1,'QA',$2,'1990-01-01')",[person,role+' '+person]);
   await root.query("insert into public.ruoli_utente(utente_id,ruolo) values($1,$2)",[user.id,role]);
   await root.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'titolare')",[user.id,person]);
-  const api=client(anon);await ok(api.auth.signInWithPassword({email,password}));accounts[role]={api,person,user:user.id};
+  const api=client(anon);await ok(api.auth.signInWithPassword({email,password}));accounts[role]={api,person,user:user.id,email,password};
  }
  const admin=accounts.amministratore,staff=accounts.segreteria,member=accounts.socio,teacher=accounts.istruttore;
  await root.query("update public.stagioni set attiva=false where attiva");
@@ -74,6 +74,19 @@ try{
  assert.equal(await scalar("select count(*)::int from public.notifiche where utente_id=$1 and tipo='riserva_corso' and riferimento like $2",[member.user,request+':riserva:%']),1);
  const lesson=await scalar("insert into public.lezioni(edizione_id,titolo,inizio,fine) values($1,'QA futura',($2::date+time '12:00') AT TIME ZONE 'Europe/Rome',($2::date+time '13:00') AT TIME ZONE 'Europe/Rome') returning id",[edition.id,start]);
  await denied(teacher.api.from('presenze').insert({lezione_id:lesson,persona_id:member.person,presente:true}).select('id'));
+ // Gate CAS integrato: una scrittura concorrente non supera il controllo di idoneità.
+ const emptySnapshot={id:null,presente:null,nota_didattica:null};
+ const cas=(client,attesa,presente,nota,change=true)=>client.rpc('salva_presenze_confrontate',{p_lezione:lesson,p_righe:[{persona_id:member.person,attesa,presente,modifica_nota:change,nota_didattica:nota}]});
+ await denied(cas(member.api,emptySnapshot,false,'QA'));
+ await denied(cas(teacher.api,emptySnapshot,true,'QA'));
+ await ok(cas(teacher.api,emptySnapshot,false,'QA iniziale'));
+ const saved=await ok(staff.api.from('presenze').select('id,presente,nota_didattica').eq('lezione_id',lesson).eq('persona_id',member.person).single());
+ await ok(cas(staff.api,saved,false,'QA aggiornata'));
+ await denied(cas(teacher.api,saved,false,'QA obsoleta'));
+ assert.equal((await ok(staff.api.from('presenze').select('nota_didattica').eq('id',saved.id).single())).nota_didattica,'QA aggiornata');
+ await denied(cas(teacher.api,{...saved,nota_didattica:'QA aggiornata'},true,'QA'));
+ console.log('PASS CAS: concorrenza, ACL e blocco presenza non idonea');
+
  await denied(staff.api.from('brevetti_allievi').insert({edizione_id:edition.id,persona_id:member.person,titolo:'QA brevetto',origine:'interno',ottenuto_il:today}).select('id'));
  await root.query("update public.tesseramenti set stato='sospesa' where id=$1",[cardId]);
  assert.equal((await status(member.api)).stato,'sospesa');
@@ -220,4 +233,46 @@ try{
  assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[booking.id]),'iscritto');
  console.log('PASS rinnovi futuri e tessere esterne: ACL, programmazione, applicazione idempotente, revisione, storico, attestazione atomica e regolarizzazione');
 
+
+ // Browser autenticato sulle sole schermate modificate. Account e dati sintetici
+ // rimangono in memoria e non vengono scritti in artefatti o nei log.
+ if(process.env.QA_RESERVATION_BROWSER==='true'){
+  const {chromium,webkit,devices,expect}=await import('@playwright/test');
+  const origin='http://127.0.0.1:3314';
+  const configurations=[
+   ['desktop',chromium,{viewport:{width:1440,height:1000}}],
+   ['tablet',webkit,{...devices['iPad Mini']}],
+   ['mobile',webkit,{...devices['iPhone 13']}]
+  ];
+  for(const [label,engine,options] of configurations){
+   const browser=await engine.launch({headless:true});
+   try{
+    for(const [account,path,heading] of [
+     [staff,'/gestionale/corsi/'+edition.id+'?tab=allievi','Iscrivi allievo'],
+     [staff,'/gestionale/moduli/tesseramenti?stagione='+season+'&persona='+outsider,'Tesseramenti'],
+     [teacher,'/istruttore?tab=allievi&edizione='+edition.id,'Allievi confermati e storico'],
+     [member,'/area-personale/corsi?tab=iscrizioni','Iscrizioni attuali e storiche']
+    ]){
+     const context=await browser.newContext(options);
+     try{
+      const page=await context.newPage(),errors=[];
+      page.on('pageerror',err=>errors.push(err.message));
+      await page.goto(origin+'/accedi');
+      await page.locator('input[name=email]').first().fill(account.email);
+      await page.locator('input[name=password]').fill(account.password);
+      await page.getByRole('button',{name:'Accedi',exact:true}).click();
+      await page.waitForURL(u=>!['/accedi','/smista'].includes(u.pathname),{timeout:30000});
+      const response=await page.goto(origin+path);
+      assert.ok(response?.ok(),'Errore HTTP '+path);
+      assert.equal(new URL(page.url()).pathname,path.split('?')[0],'Redirect inatteso');
+      await expect(page.getByText(heading,{exact:true}).first()).toBeVisible({timeout:30000});
+      if(path.includes('/tesseramenti'))await expect(page.getByText('Tessera esterna verificata',{exact:true}).first()).toBeVisible();
+      if(path.includes('/area-personale/corsi'))await expect(page.getByText('Sospesa · frequenza non abilitata',{exact:true}).first()).toBeVisible();
+      assert.deepEqual(errors,[],'Eccezioni browser in '+path);
+     }finally{await context.close();}
+    }
+    console.log('PASS browser '+label+': segreteria, registro, istruttore, socio');
+   }finally{await browser.close();}
+  }
+ }
 }finally{await root.end();}
