@@ -41,7 +41,7 @@ const req=await ok(member.api.rpc('richiedi_iscrizione_corso',{p_edizione:editio
 const states=await Promise.all(['iscritto','respinto'].map(stato=>staff.from('iscrizioni_corsi').update({stato}).eq('id',req).eq('stato','in_attesa').select('id')));
 assert.ok(states.every(r=>!r.error));assert.equal(states.reduce((n,r)=>n+r.data.length,0),1);
 console.log('PASS AUD-019 compare-and-set concurrent enrollment');
-const item=await create('attrezzature',{codice:'QA-'+randomUUID(),tipo:'Altro',stato:'disponibile'});
+const item=await create('attrezzature',{codice:'QA-'+randomUUID(),categoria:'Altro',stato:'disponibile'});
 const loan=await create('assegnazioni_attrezzature',{attrezzatura_id:item,persona_id:member.person,assegnata_il:date(0)});
 await fail(staff.from('assegnazioni_attrezzature').update({persona_id:admin.person}).eq('id',loan),'23514');
 await fail(staff.from('assegnazioni_attrezzature').update({restituita_il:date(1)}).eq('id',loan),'23514');
