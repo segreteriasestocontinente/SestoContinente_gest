@@ -1,7 +1,7 @@
-name: 3.2.1 isolated recovery ACL and E2E
+name: 3.2.2 consolidated isolated ACL and E2E
 on:
   push:
-    branches: ['fix/3.2.1-audit-documenti','fix/3.2.1-tesseramenti']
+    branches: ['integration/3.2.2-consolidated-rc']
   pull_request:
     branches: ['release/3.2-consolidated-rc']
   workflow_dispatch:
@@ -9,13 +9,13 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti' }}
+  cancel-in-progress: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc' }}
 jobs:
   member-qa:
-    name: 3.2.1 recovery ACL and full E2E gate
+    name: 3.2.2 consolidated ACL and full E2E gate
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'fix/3.2.1-audit-documenti' || github.base_ref == 'release/3.2-consolidated-rc'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
@@ -135,7 +135,7 @@ jobs:
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Apply Tesseramenti security candidate locally only
-        if: (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti'
+        if: (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc'
         run: |
           set -euo pipefail
           case "$QA_DB_URL" in *127.0.0.1*|*localhost*) ;; *) exit 1 ;; esac
@@ -153,7 +153,30 @@ jobs:
           mv "$RUNNER_TEMP/rc-original-tess" supabase/migrations
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
-          node scripts/p321-tesseramenti-api.mjs
+      - name: Apply 3.2.2 candidate locally only
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1*|*localhost*) ;; *) exit 1 ;; esac
+          test "$QA_ISOLATED_ENV" = true
+          mv supabase/migrations "$RUNNER_TEMP/rc-original-p322"
+          cp -a "$RUNNER_TEMP/rc-tess-applied" supabase/migrations
+          supabase migration new audit_operativo_p322
+          generated=$(find supabase/migrations -maxdepth 1 -name '*_audit_operativo_p322.sql')
+          test -n "$generated"
+          cp docs/release/P322_AUDIT_OPERATIVO.sql "$generated"
+          supabase migration up --local
+          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/tess.manifest.json"));a.push({source:"docs/release/P322_AUDIT_OPERATIVO.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(process.env.RUNNER_TEMP+"/p322.manifest.json",JSON.stringify(a));' "$generated"
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/p322.manifest.json"
+          mv supabase/migrations "$RUNNER_TEMP/rc-p322-applied"
+          mv "$RUNNER_TEMP/rc-original-p322" supabase/migrations
+          node scripts/verify-sql-privilege-boundary.cjs
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: P322 deterministic CDA upload and recovery tests
+        run: node --experimental-strip-types --test scripts/p322-cda-recovery.test.mjs
+      - name: P322 direct API and concurrency gate
+        run: node --experimental-strip-types scripts/p322-operational-api.mjs
+      - name: Tesseramenti direct API and concurrency after all migrations
+        run: node scripts/p321-tesseramenti-api.mjs
       - name: Upload interruption and concurrency unit tests
         run: node --experimental-strip-types --test scripts/p321-upload-recovery.test.mjs
       - name: Direct API recovery and six-role authorization
@@ -181,6 +204,9 @@ jobs:
       - name: Collaudo approvazione anagrafica unica su tre dispositivi
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         run: node scripts/duplicate-approval-e2e.mjs
+      - name: Historical member inline and cross-candidate lifecycle
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: node scripts/historical-member-inline-e2e.mjs
       - name: Collaudo PR 15 certificati, notifiche e schermi
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         run: node scripts/medical-e2e.mjs
@@ -196,6 +222,10 @@ jobs:
             artifacts/member-patch-e2e
             artifacts/medical-e2e
             artifacts/duplicate-approval-e2e
+            artifacts/historical-member-inline-e2e
+            ${{ runner.temp }}/p321.manifest.json
+            ${{ runner.temp }}/tess.manifest.json
+            ${{ runner.temp }}/p322.manifest.json
             /tmp/member-next.log
             ${{ runner.temp }}/rc-final.manifest.json
           if-no-files-found: warn
@@ -205,7 +235,7 @@ jobs:
         run: supabase stop --no-backup || true
 
   benchmark-off:
-    name: 3.2.1 benchmark OFF/OFF after functional gate
+    name: 3.2.2 consolidated benchmark OFF/OFF after functional gate
     needs: member-qa
-    if: (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti'
+    if: (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc'
     uses: ./.github/workflows/rc-benchmark-off.yml

@@ -12,7 +12,7 @@ import Link from 'next/link';
 import {notFound} from 'next/navigation';
 import {requireStaff,formatDate,statoLabel,type Stato,queryMessage} from '@/lib/security';
 import {takeApplicationAction} from '@/app/actions';
-import ApplicationReviewForm from '@/components/ApplicationReviewForm';
+import ApplicationReviewForm, {type ExistingPersonMatch} from '@/components/ApplicationReviewForm';
 import {declarationCheck,seasonCheck,duplicateCheck,escapeReviewPattern,type ReviewCheck} from '@/lib/application-review';
 function Row({label,value}:{label:string,value:React.ReactNode}){
   return <div className="info-row"><span className="k">{label}</span><strong>{value || '—'}</strong></div>;
@@ -26,7 +26,7 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
   if(!r) notFound();
   const testMode=isTestApplication(r);
   const checks:ReviewCheck[]=[];
-  let existingPerson:string|undefined;
+  let existingPerson:ExistingPersonMatch|undefined;
   if(r.stato==='in_verifica'){
     const [season,cf,identity]=await Promise.all([
       supabase.from('stagioni').select('id',{count:'exact',head:true}).eq('attiva',true),
@@ -35,8 +35,8 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     ]);
     const duplicate=duplicateCheck([cf.count,identity.count],Boolean(cf.error||identity.error));
     if(!cf.error&&!identity.error&&cf.count===1&&identity.count===1&&r.codice_fiscale&&r.nome&&r.cognome&&r.data_nascita){
-      const match=await supabase.from('persone').select('id').ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita).maybeSingle();
-      if(!match.error&&match.data){existingPerson=match.data.id;duplicate.status='ok';duplicate.detail=minorAge(r.data_nascita)?'Anagrafica del minore individuata. Il database richiede un tutore già collegato all’account e una relazione di tutela registrata.':'Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
+      const match=await supabase.from('persone').select('id,nome,cognome,data_nascita,codice_fiscale,luogo_nascita').ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita).maybeSingle();
+      if(!match.error&&match.data){existingPerson=match.data;duplicate.status='ok';duplicate.detail=minorAge(r.data_nascita)?'Anagrafica del minore individuata. Il database richiede un tutore già collegato all’account e una relazione di tutela registrata.':'Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
     }
     checks.push(declarationCheck(r),seasonCheck(season.count,Boolean(season.error)),duplicate);
   }

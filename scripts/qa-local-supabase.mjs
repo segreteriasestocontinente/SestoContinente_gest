@@ -39,6 +39,8 @@ async function seed(){
     await db.query("insert into collegamenti_persone values($1,$2,'titolare')",[user.id,person]);
    }
   }
+  // P322 requires a verified adult tutor, even for the local synthetic fixture.
+  await db.query("update persone set data_nascita=(current_date-interval '35 years')::date where id=$1",[accounts.guardian.person]);
   const represented=randomUUID();
   await db.query("insert into persone(id,nome,cognome,data_nascita) values($1,'Minore','Sintetico',(current_date-interval '12 years')::date)",[represented]);
   await db.query("insert into collegamenti_persone values($1,$2,'tutore')",[accounts.guardian.id,represented]);

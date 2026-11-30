@@ -18,10 +18,11 @@ export async function linkPersonToAccount(form:FormData){
  const {data}=await supabase.from('ruoli_utente').select('ruolo').eq('utente_id',user.id).eq('ruolo','amministratore').maybeSingle();
  if(!data)redirect('/gestionale?msg=permessi');
  const p_email=String(form.get('email')??'').trim().toLowerCase();
+ const p_utente=String(form.get('back_account')??'');
  const p_persona=String(form.get('persona_id')??'');
  const p_relazione=String(form.get('relazione')??'');
- if(form.get('conferma')!=='on'||!p_email.includes('@')||!/^[0-9a-f-]{36}$/i.test(p_persona)||!['titolare','tutore'].includes(p_relazione))redirect('/gestionale/utenti?msg=dati');
- const {error}=await supabase.rpc('collega_account_a_persona',{p_email,p_persona,p_relazione});
+ if(form.get('conferma')!=='on'||!accountUuid.test(p_utente)||!p_email.includes('@')||!/^[0-9a-f-]{36}$/i.test(p_persona)||!['titolare','tutore'].includes(p_relazione))redirect('/gestionale/utenti?msg=dati');
+ const {error}=await supabase.rpc('collega_account_uuid_p322',{p_utente,p_email_attesa:p_email,p_persona,p_relazione});
  redirect(accountBack(form,error?'errore':'collegato'));
 }
 

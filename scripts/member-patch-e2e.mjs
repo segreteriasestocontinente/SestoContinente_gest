@@ -79,6 +79,20 @@ try{
  }
  const p=rolePages.get('socio'),s=rolePages.get('segreteria'),ad=rolePages.get('amministratore');
  const errors=[];for(const x of [p,s,ad])x.on('pageerror',e=>errors.push(e.message));
+ // Real authenticated HTTP exports, not a mock of the query builder.
+ const exportBase=origin+'/gestionale/esporta/adesioni';
+ const filteredExport=await s.request.get(exportBase+'?'+new URLSearchParams({ambito:'filtrato',persona:student.id,stagione:season,filtro_modulo:'stato:da_perfezionare'}));
+ check(filteredExport.ok(),'AUD-022 CSV filtrato risponde correttamente');
+ const csv=await filteredExport.text();
+ check(csv.includes(adhesion)&&csv.includes(student.id)&&!csv.includes(child.id)&&!csv.includes(unrelated.id)&&csv.trim().split(/\r?\n/).length===2,'AUD-022 CSV filtrato contiene esclusivamente la riga attesa');
+ const allExport=await s.request.get(exportBase+'?ambito=archivio');
+ const fullCsv=await allExport.text();
+ check(allExport.ok()&&fullCsv.includes(student.id)&&fullCsv.includes(child.id)&&fullCsv.includes(unrelated.id),'AUD-022 CSV archivio completo distinto');
+ const invalidExport=await s.request.get(exportBase+'?ambito=filtrato&persona=invalid');
+ check(invalidExport.status()===400,'AUD-022 filtro UUID invalido rifiutato');
+ const memberExport=await p.request.get(exportBase+'?ambito=filtrato&persona='+student.id,{maxRedirects:0});
+ check(!memberExport.ok(),'AUD-022 socio non autorizzato al CSV staff');
+
  const legalPath='/gestionale/amministrazione-dati/statuto-privacy';
  await ad.goto(origin+legalPath);await ad.getByRole('heading',{name:'Statuto e privacy',exact:true}).waitFor();
  const originalPrivacy=await ad.locator('textarea[name=testo]').inputValue();

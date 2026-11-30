@@ -345,7 +345,8 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
  <label>Ordina per<select name="ordine" defaultValue={selectedSort??''}><option value="">Ordine predefinito</option>{sortable.map(field=><option key={field.name} value={field.name}>{field.label}</option>)}</select></label>
  <label>Direzione<select name="dir" defaultValue={dir==='desc'?'desc':'asc'}><option value="asc">Crescente</option><option value="desc">Decrescente</option></select></label>
  </SearchBar>
- <a className="button ghost" href={'/gestionale/esporta/'+modulo}>Esporta archivio CSV</a>
+ {!error&&!scopeError&&<a className="button ghost" href={'/gestionale/esporta/'+modulo+href(1)+'&ambito=filtrato'+(editId?'&edit='+editId:'')}>{medical?'Esporta certificati registrati filtrati CSV':'Esporta risultati filtrati CSV'}</a>}
+ <a className="button ghost" href={'/gestionale/esporta/'+modulo+'?ambito=archivio'}>Esporta intero archivio CSV</a>
  </FilterBar>
  {editId&&<p><Link href={href(1)}>Torna all’elenco completo</Link></p>}
  {error||scopeError?<div className="notice error" role="alert">Impossibile leggere i dati. Riprova o contatta l’amministratore.</div>:<DataTable label={module.label} mobileCards><thead role="rowgroup"><tr role="row">

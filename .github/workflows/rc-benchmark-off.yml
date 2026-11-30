@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compare:
-    if: github.ref == 'refs/heads/release/3.2-consolidated-rc' || (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti'
+    if: github.ref == 'refs/heads/release/3.2-consolidated-rc' || (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -25,9 +25,9 @@ jobs:
       SC_STRUCTURAL_RPC: 'false'
       SC_STRUCTURAL_RPC_RELEASE: 'false'
       QA_RPC_MODE: OFF/OFF
-      QA_BASELINE_SHA: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti' && 'b28a1b1324f06b7207f61c8de44aa7367ede6d74' || '4576ef70d83d5f4452ac7bf8c99a62c318a34fa2' }}
+      QA_BASELINE_SHA: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc' && '81e08759242d53ce6e78bc96e3aa3f32223fd428' || '4576ef70d83d5f4452ac7bf8c99a62c318a34fa2' }}
       QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      QA_TESS_COMPARISON: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'fix/3.2.1-tesseramenti' && 'true' || 'false' }}
+      QA_TESS_COMPARISON: ${{ (github.event.pull_request.head.ref || github.ref_name) == 'integration/3.2.2-consolidated-rc' && 'true' || 'false' }}
       QA_DB_LATENCY_MS: '40'
     steps:
       - uses: actions/checkout@v4
@@ -74,6 +74,7 @@ jobs:
             case "$QA_DB_URL" in *127.0.0.1*|*localhost*) ;; *) exit 1 ;; esac
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P321_TESSERAMENTI_INTEGRITA.sql
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/P322_AUDIT_OPERATIVO.sql
             node scripts/verify-sql-privilege-boundary.cjs
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
           fi

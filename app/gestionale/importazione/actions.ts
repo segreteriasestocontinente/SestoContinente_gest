@@ -25,7 +25,7 @@ export async function stageImport(form:FormData){
  const okEd=new Set<string>();
  // Keep PostgREST GET URLs bounded even for files containing 1000 distinct editions.
  for(let i=0;i<editions.length;i+=100){
-  const {data,error}=await supabase.from('edizioni_corsi').select('id').in('id',editions.slice(i,i+100));
+  const {data,error}=await supabase.from('edizioni_corsi').select('id').eq('stato','concluso').lte('fine',new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())).in('id',editions.slice(i,i+100));
   if(error)q('database');
   for(const row of data??[])okEd.add(row.id);
  }
@@ -36,7 +36,7 @@ export async function stageImport(form:FormData){
   seen.add(r.codice_fiscale+(tipo==='corsi'?`/${r.edizione_id}`:''));
   if(tipo==='soci'&&have.has(r.codice_fiscale))errors.push('CF già presente in anagrafica');
   if(tipo==='corsi'&&!have.has(r.codice_fiscale))errors.push('CF allievo non presente in anagrafica');
-  if(tipo==='corsi'&&!okEd.has(r.edizione_id))errors.push('Edizione corso non trovata');
+  if(tipo==='corsi'&&!okEd.has(r.edizione_id))errors.push('Edizione storica non trovata o non conclusa');
   if(tipo==='corsi'&&r.brevetto)errors.push('Brevetto storico: verificare il rilascio originale con la segreteria prima della registrazione.');
   return {dati:r,errori:errors};
  });
