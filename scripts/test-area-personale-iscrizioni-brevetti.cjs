@@ -26,7 +26,7 @@ async function main(){
   const adhesionA=await scalar(root,"insert into public.adesioni(stagione_id,persona_id,stato) values($1,$2,'da_perfezionare') returning id",[season,a]);
   for(const person of [b,c,dir]){
    const ad=await scalar(root,"insert into public.adesioni(stagione_id,persona_id,stato) values($1,$2,'attiva') returning id",[season,person]);
-   await root.query("insert into public.tesseramenti(adesione_id,ente,stato,scade_il) values($1,'QA','attiva',current_date+100)",[ad]);
+   await root.query("insert into public.tesseramenti(adesione_id,ente,stato,scade_il,numero_tessera,emessa_il) values($1,'QA','attiva',current_date+100,$1::text,current_date)",[ad]);
   }
   const catalog=await scalar(ss,"insert into public.corsi(nome,tipo) values($1,'APNEA') returning id",['QA '+randomUUID()]);
   const edition=await scalar(ss,"insert into public.edizioni_corsi(corso_id,stagione_id,nome,inizio,fine,direttore_id,massimo_partecipanti) values($1,$2,$3,current_date,current_date+30,$4,1) returning id",[catalog,season,'QA '+randomUUID(),dir]);
@@ -51,7 +51,7 @@ async function main(){
   const verbale=randomUUID();
   await root.query("insert into public.cda_verbali(id,data_consiglio,oggetto,tipo,stato,percorso_docx,percorso_pdf,approvato_il,creato_da) values($1,current_date,'Delibera QA','Approvazione Adesioni Soci','approvato',$2,$3,now(),$4)",[verbale,verbale+'/bozza.docx',verbale+'/delibera.pdf',users[4]]);
   await root.query("update public.adesioni set stato='attiva',verbale_cda_id=$2 where id=$1",[adhesionA,verbale]);
-  await root.query("insert into public.tesseramenti(adesione_id,ente,stato,scade_il) values($1,'QA','attiva',current_date+100)",[adhesionA]);
+  await root.query("insert into public.tesseramenti(adesione_id,ente,stato,scade_il,numero_tessera,emessa_il) values($1,'QA','attiva',current_date+100,$1::text,current_date)",[adhesionA]);
   await ss.query("update public.iscrizioni_corsi set stato='iscritto' where id=$1",[request]);
   assert.equal(await scalar(ss,"select count(*)::int from public.iscrizioni_corsi where edizione_id=$1 and stato='iscritto'",[edition]),3);
   assert.equal(await scalar(root,"select massimo_partecipanti from public.edizioni_corsi where id=$1",[edition]),1);

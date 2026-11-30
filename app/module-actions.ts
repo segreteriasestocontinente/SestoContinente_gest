@@ -107,6 +107,11 @@ export async function saveModuleRecord(form:FormData) {
    redirect(errorPath(key,'salvato'));
   }
  }
+ if(key==='tesseramenti'&&changes.stato==='attiva'){
+  if(!changes.numero_tessera)return {field:'numero_tessera',error:'Indica il numero della tessera attiva.'};
+  if(!changes.emessa_il||String(changes.emessa_il)>todayRome())return {field:'emessa_il',error:'Indica la data effettiva di emissione, non futura.'};
+ }
+ if(key==='iscrizioni'&&id&&!['in_attesa','iscritto','ritirato','concluso','respinto'].includes(text(form,'stato_atteso')))return {error:'Riapri l’iscrizione prima di modificare lo stato.'};
  if(key==='consegne'){
   if(id)return {error:'Usa il pulsante Registra restituzione. I dati storici del prestito non sono riscrivibili da questo modulo.'};
   if(!changes.persona_id&&!changes.edizione_id)return {error:'Seleziona almeno una persona o un corso.'};
@@ -210,6 +215,7 @@ export async function saveModuleRecord(form:FormData) {
    update=expectedNext?update.eq('prossimo_intervento',expectedNext):update.is('prossimo_intervento',null);
   }
   if(key==='contabilita')update=update.is('pagamento_id',null);
+  if(key==='iscrizioni')update=update.eq('stato',text(form,'stato_atteso'));
   if(key==='attrezzature'&&equipmentBefore){update=update.eq('stato',equipmentBefore.stato);for(const field of ['ultima_revisione','prossima_revisione'] as const){const value=equipmentBefore[field];update=value?update.eq(field,value):update.is(field,null);}}
   if(key==='certificati'){
    const expected=text(form,'documento_atteso');
@@ -223,6 +229,9 @@ export async function saveModuleRecord(form:FormData) {
  if(error) {
   if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Attivazione senza delibera'))return {error:'La nuova procedura di attivazione non è ancora disponibile. Contatta l’amministratore.'};
   if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Delibera non valida'))return {field:'verbale_cda_id',error:'La delibera facoltativa selezionata non è approvata per l’ammissione soci.'};
+  if(key==='iscrizioni'&&error.code==='PGRST116')return {error:'Iscrizione modificata da un altro operatore. Riapri la scheda.'};
+  if(key==='quote'&&error.code==='P3412')return {error:'Socio e stagione della quota non possono essere modificati.'};
+  if(key==='tesseramenti'&&error.code==='23505')return {field:'ente',error:'Esiste già una tessera di questo ente per l’adesione. Modifica quella esistente.'};
   if(key==='adesioni'&&error.code==='23505')return {field:'stagione_id',error:'Esiste già un’adesione per questa persona e stagione.'};
   if(key==='revisioni'&&error.code==='P3504')return {field:'data_intervento',error:'La correzione cambierebbe una scadenza di origine incerta. Verifica le date nello storico.'};
   if(key==='revisioni'&&error.code==='PGRST116')return {error:'La revisione è cambiata. Riapri la scheda prima di riprovare.'};

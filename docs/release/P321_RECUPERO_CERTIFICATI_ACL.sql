@@ -74,4 +74,69 @@ BEGIN
  THEN RAISE EXCEPTION 'Usare il caricamento dedicato ai certificati medici' USING ERRCODE='42501'; END IF;
  RETURN new;
 END $$;
+
+-- AUD-013: identical active lessons cannot be inserted twice, even without lanes.
+CREATE UNIQUE INDEX lezioni_identita_attiva_p321 ON public.lezioni
+ (edizione_id,lower(btrim(titolo)),inizio,fine,piscina_id) NULLS NOT DISTINCT
+ WHERE annullata_il IS NULL;
+-- AUD-014: canonical identity for one issuer per membership.
+CREATE UNIQUE INDEX tesseramenti_ente_normalizzato_p321 ON public.tesseramenti
+ (adesione_id,lower(btrim(ente)));
+-- AUD-015: new active cards require actual issue information; no historical rewrite.
+CREATE FUNCTION public.valida_tessera_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $
+BEGIN
+ IF nullif(btrim(NEW.ente),'') IS NULL THEN RAISE EXCEPTION 'Ente obbligatorio' USING ERRCODE='23514'; END IF;
+ IF NEW.stato='attiva' AND (nullif(btrim(NEW.numero_tessera),'') IS NULL OR NEW.emessa_il IS NULL OR NEW.emessa_il>(now() AT TIME ZONE 'Europe/Rome')::date)
+ THEN RAISE EXCEPTION 'Numero e data di emissione effettiva obbligatori' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION public.valida_tessera_p321() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER valida_tessera_p321 BEFORE INSERT OR UPDATE OF ente,stato,numero_tessera,emessa_il,scade_il ON public.tesseramenti FOR EACH ROW EXECUTE FUNCTION public.valida_tessera_p321();
+CREATE OR REPLACE VIEW public.gest_soci_iscrivibili WITH (security_invoker=true) AS
+ SELECT a.persona_id,a.stagione_id,p.cognome,p.nome FROM public.adesioni a JOIN public.persone p ON p.id=a.persona_id
+ WHERE a.stato='attiva' AND EXISTS(SELECT 1 FROM public.tesseramenti t WHERE t.adesione_id=a.id AND t.stato='attiva'
+ AND t.scade_il >= (now() AT TIME ZONE 'Europe/Rome')::date AND t.emessa_il <= (now() AT TIME ZONE 'Europe/Rome')::date
+ AND nullif(btrim(t.numero_tessera),'') IS NOT NULL);
+-- AUD-016: historical assignment identity and completed return immutable.
+CREATE FUNCTION public.proteggi_prestito_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $
+BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF (NEW.attrezzatura_id,NEW.persona_id,NEW.edizione_id,NEW.assegnata_il) IS DISTINCT FROM (OLD.attrezzatura_id,OLD.persona_id,OLD.edizione_id,OLD.assegnata_il)
+   OR (OLD.restituita_il IS NOT NULL AND NEW.restituita_il IS DISTINCT FROM OLD.restituita_il)
+  THEN RAISE EXCEPTION 'Storico prestito immutabile' USING ERRCODE='23514'; END IF;
+ END IF;
+ IF NEW.assegnata_il>(now() AT TIME ZONE 'Europe/Rome')::date OR NEW.restituita_il>(now() AT TIME ZONE 'Europe/Rome')::date
+ THEN RAISE EXCEPTION 'Data prestito futura' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION public.proteggi_prestito_p321() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER proteggi_prestito_p321 BEFORE INSERT OR UPDATE ON public.assegnazioni_attrezzature FOR EACH ROW EXECUTE FUNCTION public.proteggi_prestito_p321();
+-- AUD-017: a debt cannot move to another person or season; corrections use a distinct debt.
+CREATE FUNCTION public.proteggi_intestatario_quota_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $
+BEGIN
+ IF (NEW.persona_id,NEW.stagione_id) IS DISTINCT FROM (OLD.persona_id,OLD.stagione_id)
+ THEN RAISE EXCEPTION 'Intestatario e stagione della quota immutabili' USING ERRCODE='P3412'; END IF;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION public.proteggi_intestatario_quota_p321() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER proteggi_intestatario_quota_p321 BEFORE UPDATE OF persona_id,stagione_id ON public.quote_associative FOR EACH ROW EXECUTE FUNCTION public.proteggi_intestatario_quota_p321();
+-- AUD-018: all configured offsets; cycle-specific reference; legacy same-cycle notification retained.
+CREATE OR REPLACE FUNCTION public.genera_promemoria_tessere() RETURNS integer
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+DECLARE v_count integer; v_days int[]; v_today date:=(now() AT TIME ZONE 'Europe/Rome')::date;
+BEGIN
+ IF NOT coalesce(auth.role()='service_role' OR public.is_admin(),false) THEN RAISE EXCEPTION 'Accesso negato' USING ERRCODE='42501'; END IF;
+ SELECT giorni_anticipo INTO v_days FROM public.impostazioni_promemoria WHERE tipo='tesseramento' AND attivo;
+ IF v_days IS NULL THEN RETURN 0; END IF;
+ INSERT INTO public.notifiche(utente_id,tipo,riferimento,titolo,messaggio)
+ SELECT DISTINCT cp.utente_id,'tesseramento',t.id::text||':'||t.scade_il::text||':'||(t.scade_il-v_today)::text,
+  'Scadenza tesseramento','Controlla il rinnovo della tessera con la segreteria.'
+ FROM public.tesseramenti t JOIN public.adesioni a ON a.id=t.adesione_id JOIN public.collegamenti_persone cp ON cp.persona_id=a.persona_id
+ WHERE t.scade_il-v_today=ANY(v_days) AND t.scade_il>=v_today
+ AND NOT EXISTS(SELECT 1 FROM public.notifiche n WHERE n.utente_id=cp.utente_id AND n.tipo='tesseramento'
+ AND n.riferimento=t.id::text||':'||(t.scade_il-v_today)::text AND (n.creata_il AT TIME ZONE 'Europe/Rome')::date=v_today)
+ ON CONFLICT(utente_id,tipo,riferimento) DO NOTHING;
+ GET DIAGNOSTICS v_count=ROW_COUNT;
+ RETURN v_count;
+END $;
 COMMIT;
