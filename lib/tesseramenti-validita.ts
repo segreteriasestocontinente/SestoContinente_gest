@@ -1,10 +1,11 @@
-export type TesseraValidita={stato:string;emessa_il?:string|null;scade_il?:string|null};
+export type TesseraValidita={stato:string;emessa_il?:string|null;scade_il?:string|null;numero_tessera?:string|null;numero_obbligatorio_snapshot?:boolean|null};
 export function statoTessera(t:TesseraValidita,oggi:string):string{
  if(t.stato==='sospesa'||t.stato==='da_emettere')return t.stato;
  if(!t.scade_il)return 'non_verificabile';
  if(t.stato==='scaduta'||t.scade_il<oggi)return 'scaduta';
  if(t.stato!=='attiva')return 'non_verificabile';
- if(t.emessa_il&&t.emessa_il>oggi)return 'non_ancora_valida';
+ if(!t.emessa_il||(t.numero_obbligatorio_snapshot!==false&&!t.numero_tessera?.trim()))return 'non_verificabile';
+ if(t.emessa_il>oggi)return 'non_ancora_valida';
  const limite=new Date(oggi+'T12:00:00Z');limite.setUTCDate(limite.getUTCDate()+30);
  return t.scade_il<=limite.toISOString().slice(0,10)?'in_scadenza':'valida';
 }

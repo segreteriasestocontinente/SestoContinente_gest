@@ -33,7 +33,7 @@ const season=(await ok(db.from('stagioni').insert({nome:'QA '+run,dal:date(-30),
 const adhesion=(await ok(db.from('adesioni').insert({persona_id:student.id,stagione_id:season,stato:'da_perfezionare'}).select('id').single())).id;
 for(const p of [child,unrelated,director]){
  const ad=(await ok(db.from('adesioni').insert({persona_id:p.id,stagione_id:season,stato:'attiva'}).select('id').single())).id;
- await ok(db.from('tesseramenti').insert({adesione_id:ad,ente:'QA',stato:'attiva',scade_il:date(100)}));
+ await ok(db.from('tesseramenti').insert({adesione_id:ad,ente:'QA',stato:'attiva',scade_il:date(100),numero_tessera:ad,emessa_il:date(0)}));
 }
 const catalog=(await ok(db.from('corsi').insert({nome:'QA Apnea '+run,tipo:'APNEA'}).select('id').single())).id;
 const editionName='QA Corso '+run;
@@ -218,6 +218,7 @@ try{
  await studentCard.locator('input[name=ente]').fill('QA');
  await studentCard.locator('input[name=numero_tessera]').fill('QA-'+run);
  await studentCard.locator('input[name=scade_il]').fill(date(100));
+ await studentCard.locator('input[name=emessa_il]').fill(date(0));
  await studentCard.locator('select[name=stato]').selectOption('attiva');
  await studentCard.getByRole('button',{name:'Salva tesseramento',exact:true}).click();
  await s.waitForURL(u=>u.searchParams.get('msg')==='salvato'||u.searchParams.get('msg')==='elemento_salvato');

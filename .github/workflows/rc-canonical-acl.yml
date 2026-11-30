@@ -158,6 +158,8 @@ jobs:
         run: node --experimental-strip-types --test scripts/p321-upload-recovery.test.mjs
       - name: Direct API recovery and six-role authorization
         run: node scripts/p321-recovery-api.mjs
+      - name: AUD-013-019 isolated direct API and concurrency
+        run: node scripts/p321-operational-api.mjs
       - name: Six-role PostgREST privilege matrix
         run: node scripts/minimum-privileges-api.mjs
       - name: PostgreSQL e RLS

@@ -28,7 +28,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 type Person={id:string;nome:string;cognome:string;data_nascita:string|null;luogo_nascita:string|null;codice_fiscale:string|null;indirizzo:string|null;cap:string|null;comune:string|null;email:string|null;telefono:string|null};
 type Membership={id:string;stagione_id:string;stato:string;data_approvazione:string;note:string|null};
 type Season={id:string;nome:string;attiva:boolean};
-type Card={id:string;adesione_id:string;ente:string;numero_tessera:string|null;emessa_il:string|null;scade_il:string;stato:string};
+type Card={id:string;adesione_id:string;ente:string;numero_tessera:string|null;emessa_il:string|null;scade_il:string;stato:string;numero_obbligatorio_snapshot:boolean};
 type Payment={id:string;quota_id:string|null;addebito_corso_id:string|null;importo:number;data_pagamento:string;metodo:string};
 type Balance={id:string;stagione_id:string;importo_dovuto:number;versato:number;residuo:number;stato:string};
 type Enrollment={id:string;edizione_id:string;stato:string;iscritta_il:string};
@@ -117,7 +117,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const [{data:editionsData,error:editionsError},cardResult,{data:equipmentNamesData,error:equipmentNamesError},{data:boardMinutes,error:boardError}]=await Promise.all([
   
   editionIds.length?supabase.from('edizioni_corsi').select('id,nome,corso_id,inizio,fine').in('id',editionIds):Promise.resolve({data:[],error:null}),
-  (overview||tab==='tesseramenti')?supabase.from('tesseramenti').select('id,adesione_id,ente,numero_tessera,emessa_il,scade_il,stato,adesioni!inner(persona_id,stagione_id)',{count:'exact'}).eq('adesioni.persona_id',id).order('scade_il',{ascending:false}).order('id').range(...range('tesseramenti')):Promise.resolve(skip),
+  (overview||tab==='tesseramenti')?supabase.from('tesseramenti').select('id,adesione_id,ente,numero_tessera,emessa_il,scade_il,stato,numero_obbligatorio_snapshot,adesioni!inner(persona_id,stagione_id)',{count:'exact'}).eq('adesioni.persona_id',id).order('scade_il',{ascending:false}).order('id').range(...range('tesseramenti')):Promise.resolve(skip),
   equipment.length?supabase.from('attrezzature').select('id,codice,categoria').in('id',equipment.map(x=>x.attrezzatura_id)):Promise.resolve({data:[],error:null}),
   boardPromise,
  ]);
@@ -141,7 +141,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const newSeasons=memberError?[]:seasons.filter(s=>!allMembershipRows.some(m=>m.stagione_id===s.id));
  const active=allMembershipRows.find(m=>seasons.find(s=>s.id===m.stagione_id)?.attiva);
  const currentSeason=seasons.find(s=>s.attiva);
- const currentCard=overview&&!memberError&&active?await supabase.from('tesseramenti').select('id,ente,emessa_il,scade_il,stato').eq('adesione_id',active.id).order('scade_il',{ascending:false,nullsFirst:false}).order('id').limit(1).maybeSingle():{data:null,error:null};
+ const currentCard=overview&&!memberError&&active?await supabase.from('tesseramenti').select('id,ente,emessa_il,scade_il,stato,numero_tessera,numero_obbligatorio_snapshot').eq('adesione_id',active.id).order('scade_il',{ascending:false,nullsFirst:false}).order('id').limit(1).maybeSingle():{data:null,error:null};
  const {data:corrections,error:correctionError}=tab==='anagrafica'?await supabase.from('rettifiche_anagrafiche').select('id,nome,cognome,data_nascita,luogo_nascita,provincia_nascita,stato_nascita,sesso_cf,codice_fiscale,creata_il,revisione').eq('persona_id',id).eq('stato','in_attesa'):{data:[],error:null};
  const {data:emergenza,error:emergencyError}=tab==='anagrafica'?await supabase.from('contatti_emergenza').select('nominativo,telefono').eq('persona_id',id).maybeSingle():{data:null,error:null};
  const {data:domanda,error:applicationError}=tab==='adesioni'?await supabase.from('richieste').select('id,utente_id,flag_privacy,versione_privacy,data_accettazione,immagini_scelta,immagini_versione,immagini_il,flag_immagini,versione_statuto,flag_statuto').eq('persona_id',id).order('modificato_il',{ascending:false}).limit(1).maybeSingle():{data:null,error:null};

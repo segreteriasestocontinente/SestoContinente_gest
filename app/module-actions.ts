@@ -107,6 +107,8 @@ export async function saveModuleRecord(form:FormData) {
    redirect(errorPath(key,'salvato'));
   }
  }
+ if(key==='tesseramenti'&&changes.stato==='attiva'&&(!changes.emessa_il||String(changes.emessa_il)>todayRome()))return {field:'emessa_il',error:'Indica la data effettiva di emissione, non futura.'};
+ if(key==='iscrizioni'&&id&&!['in_attesa','iscritto','ritirato','concluso','respinto'].includes(text(form,'stato_atteso')))return {error:'Riapri l’iscrizione prima di modificare lo stato.'};
  if(key==='consegne'){
   if(id)return {error:'Usa il pulsante Registra restituzione. I dati storici del prestito non sono riscrivibili da questo modulo.'};
   if(!changes.persona_id&&!changes.edizione_id)return {error:'Seleziona almeno una persona o un corso.'};
@@ -222,6 +224,7 @@ export async function saveModuleRecord(form:FormData) {
    update=expectedNext?update.eq('prossimo_intervento',expectedNext):update.is('prossimo_intervento',null);
   }
   if(key==='contabilita')update=update.is('pagamento_id',null);
+  if(key==='iscrizioni')update=update.eq('stato',text(form,'stato_atteso'));
   if(key==='attrezzature'&&equipmentBefore){update=update.eq('stato',equipmentBefore.stato);for(const field of ['ultima_revisione','prossima_revisione'] as const){const value=equipmentBefore[field];update=value?update.eq(field,value):update.is(field,null);}}
   if(key==='certificati'){
    const expected=text(form,'documento_atteso');
@@ -243,6 +246,7 @@ export async function saveModuleRecord(form:FormData) {
   if(key==='adesioni'&&error.code==='P0001'&&error.message.includes('Delibera non valida'))return {field:'verbale_cda_id',error:'La delibera facoltativa selezionata non è approvata per l’ammissione soci.'};
   if(key==='adesioni'&&error.code==='23505')return {field:'stagione_id',error:'Esiste già un’adesione per questa persona e stagione.'};
   if(key==='revisioni'&&error.code==='P3504')return {field:'data_intervento',error:'La correzione cambierebbe una scadenza di origine incerta. Verifica le date nello storico.'};
+  if(key==='iscrizioni'&&error.code==='PGRST116')return {error:'Iscrizione modificata da un altro operatore. Riapri la scheda.'};
   if(key==='revisioni'&&error.code==='PGRST116')return {error:'La revisione è cambiata. Riapri la scheda prima di riprovare.'};
   if(key==='edizioni'||key==='corsi'){const dup=await courseDuplicate(supabase,module.table,changes,error);if(dup)return dup;}
   if(error.code==='P3510')return {error:'Direttore e responsabile devono coincidere. Apri la scheda del corso e usa Allinea direttore e responsabile.',field:key==='edizioni'?'direttore_id':'persona_id'};

@@ -74,4 +74,34 @@ BEGIN
  THEN RAISE EXCEPTION 'Usare il caricamento dedicato ai certificati medici' USING ERRCODE='42501'; END IF;
  RETURN new;
 END $$;
+
+-- AUD-013: identical active lessons cannot be inserted twice, even without lanes.
+CREATE UNIQUE INDEX lezioni_identita_attiva_p321 ON public.lezioni
+ (edizione_id,lower(btrim(titolo)),inizio,fine,piscina_id) NULLS NOT DISTINCT
+ WHERE annullata_il IS NULL;
+-- AUD-014/015 consolidated in P321_TESSERAMENTI_INTEGRITA.sql, after issuer configuration.
+-- AUD-016: historical assignment identity and completed return immutable.
+CREATE FUNCTION public.proteggi_prestito_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $$
+BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF (NEW.attrezzatura_id,NEW.persona_id,NEW.edizione_id,NEW.assegnata_il) IS DISTINCT FROM (OLD.attrezzatura_id,OLD.persona_id,OLD.edizione_id,OLD.assegnata_il)
+   OR (OLD.restituita_il IS NOT NULL AND NEW.restituita_il IS DISTINCT FROM OLD.restituita_il)
+  THEN RAISE EXCEPTION 'Storico prestito immutabile' USING ERRCODE='23514'; END IF;
+ END IF;
+ IF NEW.assegnata_il>(now() AT TIME ZONE 'Europe/Rome')::date OR NEW.restituita_il>(now() AT TIME ZONE 'Europe/Rome')::date
+ THEN RAISE EXCEPTION 'Data prestito futura' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.proteggi_prestito_p321() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER proteggi_prestito_p321 BEFORE INSERT OR UPDATE ON public.assegnazioni_attrezzature FOR EACH ROW EXECUTE FUNCTION public.proteggi_prestito_p321();
+-- AUD-017: a debt cannot move to another person or season; corrections use a distinct debt.
+CREATE FUNCTION public.proteggi_intestatario_quota_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $$
+BEGIN
+ IF (NEW.persona_id,NEW.stagione_id) IS DISTINCT FROM (OLD.persona_id,OLD.stagione_id)
+ THEN RAISE EXCEPTION 'Intestatario e stagione della quota immutabili' USING ERRCODE='P3412'; END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.proteggi_intestatario_quota_p321() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER proteggi_intestatario_quota_p321 BEFORE UPDATE OF persona_id,stagione_id ON public.quote_associative FOR EACH ROW EXECUTE FUNCTION public.proteggi_intestatario_quota_p321();
+-- AUD-018 consolidated in TESS-006; one reminder function, service_role only.
 COMMIT;

@@ -107,10 +107,11 @@ BEGIN
  JOIN auth.users u ON u.id=c.utente_id
  JOIN public.impostazioni_promemoria i ON i.tipo='tesseramento' AND i.attivo
  CROSS JOIN LATERAL (SELECT min(x) AS soglia FROM unnest(i.giorni_anticipo) x WHERE x>=t.scade_il-v_today AND x BETWEEN 0 AND 365) d
- WHERE t.stato='attiva' AND t.scade_il>=v_today AND (t.emessa_il IS NULL OR t.emessa_il<=v_today)
+ WHERE t.stato='attiva' AND t.scade_il>=v_today AND t.emessa_il<=v_today AND (NOT t.numero_obbligatorio_snapshot OR nullif(btrim(t.numero_tessera),'') IS NOT NULL)
  AND a.stato IN ('attiva','da_perfezionare') AND d.soglia IS NOT NULL
  AND u.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
  AND NOT EXISTS(SELECT 1 FROM public.eliminazioni_account_pendenti e WHERE e.utente_id=c.utente_id)
+ AND NOT EXISTS(SELECT 1 FROM public.notifiche n WHERE n.utente_id=c.utente_id AND n.tipo='tesseramento' AND n.riferimento=t.id::text||':'||d.soglia::text AND (n.creata_il AT TIME ZONE 'Europe/Rome')::date=v_today)
  ON CONFLICT(utente_id,tipo,riferimento) DO NOTHING;
  GET DIAGNOSTICS v_count=ROW_COUNT;
  RETURN v_count;
@@ -141,6 +142,7 @@ CREATE POLICY enti_tesseramento_staff_read ON public.enti_tesseramento_p321 FOR 
 CREATE POLICY enti_tesseramento_admin_insert ON public.enti_tesseramento_p321 FOR INSERT TO authenticated WITH CHECK ((SELECT public.is_admin()) AND (SELECT public.account_corrente_abilitato()));
 CREATE POLICY enti_tesseramento_admin_update ON public.enti_tesseramento_p321 FOR UPDATE TO authenticated USING ((SELECT public.is_admin()) AND (SELECT public.account_corrente_abilitato())) WITH CHECK ((SELECT public.is_admin()) AND (SELECT public.account_corrente_abilitato()));
 ALTER TABLE public.tesseramenti ADD COLUMN ente_id uuid REFERENCES public.enti_tesseramento_p321(id) ON DELETE RESTRICT;
+ALTER TABLE public.tesseramenti ADD COLUMN numero_obbligatorio_snapshot boolean NOT NULL DEFAULT true;
 ALTER TABLE public.tesseramenti_revisioni ADD COLUMN tipo text NOT NULL DEFAULT 'rettifica' CHECK(tipo IN ('rettifica','rinnovo','eliminazione'));
 ALTER TABLE public.tesseramenti_revisioni ADD CONSTRAINT tess_revisioni_attore_fk FOREIGN KEY(attore_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 -- Keys per operation, no raw personal payload and cascade with lawful deletion.
@@ -178,7 +180,7 @@ BEGIN
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  IF TG_OP='UPDATE' THEN
   IF NEW.id IS DISTINCT FROM OLD.id OR NEW.adesione_id IS DISTINCT FROM OLD.adesione_id
-   OR NEW.ente IS DISTINCT FROM OLD.ente OR NEW.ente_id IS DISTINCT FROM OLD.ente_id THEN
+   OR NEW.ente IS DISTINCT FROM OLD.ente OR NEW.ente_id IS DISTINCT FROM OLD.ente_id OR NEW.numero_obbligatorio_snapshot IS DISTINCT FROM OLD.numero_obbligatorio_snapshot THEN
     RAISE EXCEPTION 'Identità della tessera immutabile' USING ERRCODE='P3702';
   END IF;
   NEW.revisione:=OLD.revisione+1;
@@ -186,11 +188,15 @@ BEGIN
   NEW.revisione:=1;
  END IF;
  NEW.numero_tessera:=nullif(btrim(NEW.numero_tessera),'');
+ IF NEW.stato='attiva' AND (NEW.emessa_il IS NULL OR NEW.emessa_il>(now() AT TIME ZONE 'Europe/Rome')::date) THEN
+  RAISE EXCEPTION 'Data di emissione effettiva obbligatoria' USING ERRCODE='P3703';
+ END IF;
  IF NEW.ente_id IS NOT NULL THEN
   SELECT * INTO e FROM public.enti_tesseramento_p321 WHERE id=NEW.ente_id;
   IF NOT FOUND OR NEW.ente IS DISTINCT FROM e.nome OR (TG_OP='INSERT' AND NOT e.attivo) THEN
    RAISE EXCEPTION 'Ente non configurato o non attivo' USING ERRCODE='P3703';
   END IF;
+  NEW.numero_obbligatorio_snapshot:=e.numero_obbligatorio;
   IF NEW.stato<>'da_emettere' AND e.numero_obbligatorio AND NEW.numero_tessera IS NULL THEN
    RAISE EXCEPTION 'Numero tessera obbligatorio per l’ente' USING ERRCODE='P3703';
   END IF;
@@ -205,6 +211,9 @@ BEGIN
     RAISE EXCEPTION 'Numero tessera già assegnato nell’ambito configurato' USING ERRCODE='23505';
    END IF;
   END IF;
+ ELSE
+  NEW.numero_obbligatorio_snapshot:=true;
+  IF NEW.stato='attiva' AND NEW.numero_tessera IS NULL THEN RAISE EXCEPTION 'Numero obbligatorio per tessera senza ente configurato' USING ERRCODE='P3703'; END IF;
  END IF;
  RETURN NEW;
 END $$;
@@ -242,7 +251,8 @@ END $guard$;
 -- No direct authenticated insert or patch. Create through bounded atomic RPC.
 REVOKE INSERT ON public.tesseramenti FROM PUBLIC,anon,authenticated;
 REVOKE INSERT(id,adesione_id,ente,numero_tessera,emessa_il,scade_il,stato,note,revisione,ente_id) ON public.tesseramenti FROM PUBLIC,anon,authenticated;
-REVOKE UPDATE(ente_id) ON public.tesseramenti FROM PUBLIC,anon,authenticated;
+REVOKE INSERT(numero_obbligatorio_snapshot) ON public.tesseramenti FROM PUBLIC,anon,authenticated;
+REVOKE UPDATE(ente_id,numero_obbligatorio_snapshot) ON public.tesseramenti FROM PUBLIC,anon,authenticated;
 CREATE FUNCTION public.registra_tesseramenti_p321(p_ente uuid,p_righe jsonb) RETURNS uuid[]
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE e public.enti_tesseramento_p321%ROWTYPE; a public.adesioni%ROWTYPE; x record; prior public.tesseramenti_richieste_p321%ROWTYPE;
@@ -347,5 +357,23 @@ CREATE TRIGGER aaa_tess_statement_lock BEFORE INSERT OR UPDATE OR DELETE ON publ
  FOR EACH STATEMENT EXECUTE FUNCTION public.serializza_scrittura_tess_p321();
 CREATE TRIGGER aaa_tess_statement_lock BEFORE INSERT OR UPDATE OR DELETE ON public.iscrizioni_corsi
  FOR EACH STATEMENT EXECUTE FUNCTION public.serializza_scrittura_tess_p321();
+
+-- Shared AUD-015/TESS-002 eligibility: no implicit validity for incomplete legacy cards.
+CREATE OR REPLACE VIEW public.gest_soci_iscrivibili WITH (security_invoker=true) AS
+ SELECT a.persona_id,a.stagione_id,p.cognome,p.nome FROM public.adesioni a JOIN public.persone p ON p.id=a.persona_id
+ WHERE a.stato='attiva' AND EXISTS(SELECT 1 FROM public.tesseramenti t WHERE t.adesione_id=a.id AND t.stato='attiva'
+ AND t.scade_il >= (now() AT TIME ZONE 'Europe/Rome')::date AND t.emessa_il <= (now() AT TIME ZONE 'Europe/Rome')::date
+ AND (NOT t.numero_obbligatorio_snapshot OR nullif(btrim(t.numero_tessera),'') IS NOT NULL));
+CREATE OR REPLACE VIEW public.gest_elenco_tesseramenti WITH (security_invoker=true) AS
+ SELECT t.id,t.adesione_id,t.ente,t.numero_tessera,t.emessa_il,t.scade_il,t.stato,t.note,
+ p.cognome AS sort_cognome,p.nome AS sort_nome,t.revisione,
+ CASE WHEN t.stato='sospesa' THEN 'sospesa'
+ WHEN t.stato='da_emettere' THEN 'da_emettere'
+ WHEN t.stato='scaduta' OR t.scade_il < (now() AT TIME ZONE 'Europe/Rome')::date THEN 'scaduta'
+ WHEN t.emessa_il IS NULL OR (t.numero_obbligatorio_snapshot AND nullif(btrim(t.numero_tessera),'') IS NULL) THEN 'non_verificabile'
+ WHEN t.emessa_il > (now() AT TIME ZONE 'Europe/Rome')::date THEN 'non_ancora_valida'
+ WHEN t.scade_il <= (now() AT TIME ZONE 'Europe/Rome')::date+30 THEN 'in_scadenza'
+ ELSE 'valida' END AS stato_effettivo,t.ente_id,t.numero_obbligatorio_snapshot
+ FROM public.tesseramenti t JOIN public.adesioni a ON a.id=t.adesione_id JOIN public.persone p ON p.id=a.persona_id;
 
 COMMIT;
