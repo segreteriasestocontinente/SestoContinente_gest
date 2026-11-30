@@ -83,13 +83,13 @@ CREATE UNIQUE INDEX lezioni_identita_attiva_p321 ON public.lezioni
 CREATE UNIQUE INDEX tesseramenti_ente_normalizzato_p321 ON public.tesseramenti
  (adesione_id,lower(btrim(ente)));
 -- AUD-015: new active cards require actual issue information; no historical rewrite.
-CREATE FUNCTION public.valida_tessera_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $
+CREATE FUNCTION public.valida_tessera_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $$
 BEGIN
  IF nullif(btrim(NEW.ente),'') IS NULL THEN RAISE EXCEPTION 'Ente obbligatorio' USING ERRCODE='23514'; END IF;
  IF NEW.stato='attiva' AND (nullif(btrim(NEW.numero_tessera),'') IS NULL OR NEW.emessa_il IS NULL OR NEW.emessa_il>(now() AT TIME ZONE 'Europe/Rome')::date)
  THEN RAISE EXCEPTION 'Numero e data di emissione effettiva obbligatori' USING ERRCODE='23514'; END IF;
  RETURN NEW;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.valida_tessera_p321() FROM PUBLIC,anon,authenticated;
 CREATE TRIGGER valida_tessera_p321 BEFORE INSERT OR UPDATE OF ente,stato,numero_tessera,emessa_il,scade_il ON public.tesseramenti FOR EACH ROW EXECUTE FUNCTION public.valida_tessera_p321();
 CREATE OR REPLACE VIEW public.gest_soci_iscrivibili WITH (security_invoker=true) AS
@@ -98,7 +98,7 @@ CREATE OR REPLACE VIEW public.gest_soci_iscrivibili WITH (security_invoker=true)
  AND t.scade_il >= (now() AT TIME ZONE 'Europe/Rome')::date AND t.emessa_il <= (now() AT TIME ZONE 'Europe/Rome')::date
  AND nullif(btrim(t.numero_tessera),'') IS NOT NULL);
 -- AUD-016: historical assignment identity and completed return immutable.
-CREATE FUNCTION public.proteggi_prestito_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $
+CREATE FUNCTION public.proteggi_prestito_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $$
 BEGIN
  IF TG_OP='UPDATE' THEN
   IF (NEW.attrezzatura_id,NEW.persona_id,NEW.edizione_id,NEW.assegnata_il) IS DISTINCT FROM (OLD.attrezzatura_id,OLD.persona_id,OLD.edizione_id,OLD.assegnata_il)
@@ -108,21 +108,21 @@ BEGIN
  IF NEW.assegnata_il>(now() AT TIME ZONE 'Europe/Rome')::date OR NEW.restituita_il>(now() AT TIME ZONE 'Europe/Rome')::date
  THEN RAISE EXCEPTION 'Data prestito futura' USING ERRCODE='23514'; END IF;
  RETURN NEW;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.proteggi_prestito_p321() FROM PUBLIC,anon,authenticated;
 CREATE TRIGGER proteggi_prestito_p321 BEFORE INSERT OR UPDATE ON public.assegnazioni_attrezzature FOR EACH ROW EXECUTE FUNCTION public.proteggi_prestito_p321();
 -- AUD-017: a debt cannot move to another person or season; corrections use a distinct debt.
-CREATE FUNCTION public.proteggi_intestatario_quota_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $
+CREATE FUNCTION public.proteggi_intestatario_quota_p321() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $$
 BEGIN
  IF (NEW.persona_id,NEW.stagione_id) IS DISTINCT FROM (OLD.persona_id,OLD.stagione_id)
  THEN RAISE EXCEPTION 'Intestatario e stagione della quota immutabili' USING ERRCODE='P3412'; END IF;
  RETURN NEW;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.proteggi_intestatario_quota_p321() FROM PUBLIC,anon,authenticated;
 CREATE TRIGGER proteggi_intestatario_quota_p321 BEFORE UPDATE OF persona_id,stagione_id ON public.quote_associative FOR EACH ROW EXECUTE FUNCTION public.proteggi_intestatario_quota_p321();
 -- AUD-018: all configured offsets; cycle-specific reference; legacy same-cycle notification retained.
 CREATE OR REPLACE FUNCTION public.genera_promemoria_tessere() RETURNS integer
- LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE v_count integer; v_days int[]; v_today date:=(now() AT TIME ZONE 'Europe/Rome')::date;
 BEGIN
  IF NOT coalesce(auth.role()='service_role' OR public.is_admin(),false) THEN RAISE EXCEPTION 'Accesso negato' USING ERRCODE='42501'; END IF;
@@ -138,5 +138,5 @@ BEGIN
  ON CONFLICT(utente_id,tipo,riferimento) DO NOTHING;
  GET DIAGNOSTICS v_count=ROW_COUNT;
  RETURN v_count;
-END $;
+END $$;
 COMMIT;
