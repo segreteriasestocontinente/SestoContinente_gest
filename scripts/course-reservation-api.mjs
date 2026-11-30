@@ -78,8 +78,19 @@ try{
  await root.query("update public.tesseramenti set stato='sospesa' where id=$1",[cardId]);
  assert.equal((await status(member.api)).stato,'sospesa');
  assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[request]),'iscritto');
+ const countEvent=(id,prefix,user=member.user)=>scalar("select count(*)::int from public.notifiche where utente_id=$1 and tipo='riserva_corso' and riferimento like $2",[user,id+':'+prefix+':%']);
+ await ok(db.rpc('genera_promemoria_riserve'));await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await countEvent(request,'sospensione'),1);
  await root.query("update public.tesseramenti set stato='attiva' where id=$1",[cardId]);
  assert.equal((await status(member.api)).stato,'idonea');
+ await ok(db.rpc('genera_promemoria_riserve'));await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await countEvent(request,'ripristino'),1);
+ await root.query("update public.tesseramenti set stato='sospesa' where id=$1",[cardId]);
+ await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await countEvent(request,'sospensione'),2);
+ await root.query("update public.tesseramenti set stato='attiva' where id=$1",[cardId]);
+ await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await countEvent(request,'ripristino'),2);
  // Stesso gate per conferma ordinaria, richiesta già presente e tentativi di bypass.
  const newEdition=async()=>ok(admin.api.from('edizioni_corsi').insert({corso_id:catalog,stagione_id:season,nome:'QA ordinaria '+randomUUID(),inizio:start,fine:end,direttore_id:teacher.person,stato:'programmato'}).select('id').single());
  const normal=await newEdition(),args={p_edizione:normal.id,p_persona:member.person,p_requisiti_specifici:true,p_tutore:false};
@@ -108,6 +119,46 @@ try{
  assert.equal(await scalar("select iscritta_il::text from public.iscrizioni_corsi where id=$1",[pending]),originalDate);
  assert.equal(await scalar("select modalita_ordinaria_verificata from public.iscrizioni_corsi where id=$1",[pending]),true);
  console.log('PASS ordinaria: stesso motore, rollback su prova mancante, ACL, blocco API legacy, richiesta originale preservata');
+ // Simula un'iscrizione ordinaria anteriore alla migrazione, esclusivamente nel DB locale.
+ const legacyEdition=await newEdition(),legacyId=randomUUID();
+ await root.query('BEGIN');
+ try{
+  await root.query('ALTER TABLE public.iscrizioni_corsi DISABLE TRIGGER aab_proteggi_iscrizione_riserva');
+  await root.query("insert into public.iscrizioni_corsi(id,edizione_id,persona_id,stato) values($1,$2,$3,'iscritto')",[legacyId,legacyEdition.id,member.person]);
+  await root.query('ALTER TABLE public.iscrizioni_corsi ENABLE TRIGGER aab_proteggi_iscrizione_riserva');
+  await root.query('COMMIT');
+ }catch(error){await root.query('ROLLBACK');throw error;}
+ const legacyDate=await scalar("select iscritta_il::text from public.iscrizioni_corsi where id=$1",[legacyId]);
+ const legacyStatus=async()=>(await ok(member.api.from('gest_idoneita_riserva').select('esito').eq('id',legacyId).single())).esito;
+ assert.equal((await legacyStatus()).stato,'da_verificare');
+ await denied(staff.api.from('iscrizioni_corsi').update({stato:'concluso'}).eq('id',legacyId).select('id'));
+ await ok(admin.api.from('regole_riserva_corso').insert({...rules,edizione_id:legacyEdition.id}));
+ await denied(member.api.from('verifiche_riserva_corso').insert({...proof,iscrizione_id:legacyId}));
+ await ok(staff.api.from('verifiche_riserva_corso').insert({...proof,iscrizione_id:legacyId}));
+ assert.equal((await legacyStatus()).stato,'idonea');
+ assert.equal((await legacyStatus()).modalita,'ordinaria');
+ assert.equal(await scalar("select iscritta_il::text from public.iscrizioni_corsi where id=$1",[legacyId]),legacyDate);
+ assert.equal(await scalar("select riserva_autorizzata_il from public.iscrizioni_corsi where id=$1",[legacyId]),null);
+ await root.query("update public.tesseramenti set stato='sospesa' where id=$1",[cardId]);
+ assert.equal((await legacyStatus()).stato,'sospesa');
+ await root.query("update public.tesseramenti set stato='attiva' where id=$1",[cardId]);
+ assert.equal((await legacyStatus()).stato,'idonea');
+ // Avvisi preventivi: prima alla segreteria, poi anche al corsista, senza duplicati.
+ await root.query("update public.edizioni_corsi set fine=$2 where id=$1",[legacyEdition.id,await date(45)]);
+ await ok(db.rpc('genera_promemoria_riserve'));await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await countEvent(legacyId,'scadenza',staff.user),1);
+ assert.equal(await countEvent(legacyId,'scadenza'),0);
+ await root.query("update public.tesseramenti set scade_il=$2 where id=$1",[cardId,start]);
+ await root.query("update public.impostazioni_promemoria set attivo=false where tipo='riserva_corso'");
+ await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await countEvent(legacyId,'scadenza'),0);
+ await root.query("update public.impostazioni_promemoria set attivo=true where tipo='riserva_corso'");
+ await ok(db.rpc('genera_promemoria_riserve'));await ok(db.rpc('genera_promemoria_riserve'));
+ assert.equal(await countEvent(legacyId,'scadenza'),1);
+ assert.equal(await countEvent(legacyId,'scadenza',staff.user),2);
+ await root.query("update public.tesseramenti set scade_il=$2 where id=$1",[cardId,end]);
+ console.log('PASS iscrizioni ordinarie preesistenti: verifica senza riscrittura, sospensione e avvisi configurabili');
+
  await ok(staff.api.from('iscrizioni_corsi').update({stato:'ritirato'}).eq('id',request).select('id').single());
  await ok(db.rpc('genera_promemoria_riserve'));
  assert.equal(await scalar("select stato from public.iscrizioni_corsi where id=$1",[request]),'ritirato');
