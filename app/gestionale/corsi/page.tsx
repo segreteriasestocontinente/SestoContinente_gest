@@ -4,6 +4,7 @@ import {DataTable,FilterBar,SearchBar,Pagination} from '@/components/ui/DataTabl
 import {statusTone,searchTerms} from '@/lib/secretariat';
 import {validDiscipline,validLevel,courseListView,courseDisciplineIcon} from '@/lib/course-ui';
 import {tutteLePagine} from '@/lib/pagine';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import Link from 'next/link';
 import {Icon} from '@/components/ui/Icon';
 import {requireStaffForRender as requireStaff} from '@/lib/security';
@@ -16,13 +17,14 @@ const pageSize=25;
 export default async function Courses({searchParams}:{searchParams:Promise<{q?:string;stato?:string;stagione?:string;p?:string;msg?:string;area?:string;disciplina?:string;livello?:string;ordine?:string;vista_corsi?:string}>}){
  const {supabase}=await requireStaff();const p=singleSearchParams(await searchParams);
  const iscrizioni=p.area==='iscrizioni';const base=iscrizioni?'/gestionale/moduli/iscrizioni':'/gestionale/corsi';
- const q=(p.q??'').normalize('NFC').replace(/[^\p{L}\p{N} .-]/gu,'').trim().slice(0,70);
+ const q=(p.q??'').normalize('NFC').replace(/[^\p{L}\p{N} .’'-]/gu,' ').trim().slice(0,70);
  const stato=COURSE_STATES.find(x=>x===p.stato)??'';
  const disciplina=validDiscipline(p.disciplina),livello=validLevel(p.livello),ordine=['inizio','fine','nome_desc'].includes(p.ordine??'')?p.ordine:'nome';
  const view=courseListView(p.vista_corsi);
  const requested=Math.min(10000,Math.max(1,Number.parseInt(p.p??'1',10)||1));
 
- const candidate=readCoursesPage(await structuralRpc(supabase,'sc_perf_courses_page',{p_season:p.stagione??'',p_terms:searchTerms(q),p_status:stato,p_discipline:disciplina,p_level:livello,p_order:ordine??'nome',p_page:requested}));
+ const terms=localSearchTerms(searchTerms(q).join(' '));
+ const candidate=terms.length?null:readCoursesPage(await structuralRpc(supabase,'sc_perf_courses_page',{p_season:p.stagione??'',p_terms:searchTerms(q),p_status:stato,p_discipline:disciplina,p_level:livello,p_order:ordine??'nome',p_page:requested}));
  // PostgREST rejects out-of-range noninitial pages; retain its existing recovery/error semantics.
  const snapshot=requested>1&&candidate?.rows.length===0?null:candidate;
  const readLegacy=async()=>{
@@ -33,11 +35,17 @@ export default async function Courses({searchParams}:{searchParams:Promise<{q?:s
  let query=supabase.from('edizioni_corsi').select('id,nome,corso_id,stagione_id,inizio,fine,stato,direttore_id,corsi!inner(nome,tipo,livello)',{count:'exact'});
  if(stagione)query=query.eq('stagione_id',stagione);
  if(stato)query=query.eq('stato',stato);
- for(const term of searchTerms(q))query=query.ilike('nome','%'+term+'%');
  if(disciplina)query=query.eq('corsi.tipo',disciplina);
  if(livello!==null)query=query.eq('corsi.livello',livello);
  if(ordine==='inizio'||ordine==='fine')query=query.order(ordine,{ascending:false});else query=query.order('nome',{ascending:ordine!=='nome_desc'});
- const {data,error,count}=await query.order('id').range((requested-1)*pageSize,requested*pageSize-1);
+ query=query.order('id');
+ const readEditions=async()=>{
+  if(!terms.length)return query.range((requested-1)*pageSize,requested*pageSize-1);
+  const archive=await tutteLePagine((da,a)=>query.range(da,a));
+  const matching=(archive.data??[]).filter(row=>matchesLocalSearch(row.nome,terms));
+  return {data:archive.error?null:matching.slice((requested-1)*pageSize,requested*pageSize),error:archive.error,count:archive.error?null:matching.length};
+ };
+ const {data,error,count}=await readEditions();
  const rows=(data??[]) as unknown as Edition[];const ids=rows.map(x=>x.id);
  const directorIds=[...new Set(rows.map(e=>e.direttore_id).filter((x):x is string=>Boolean(x)))];
  const [{data:enrollments,error:enrollmentError},directors,{data:staff,error:staffError},storiciCatalogo,storicheEdizioni]=await Promise.all([
