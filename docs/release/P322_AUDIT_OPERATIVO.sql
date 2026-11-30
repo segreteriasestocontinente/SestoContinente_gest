@@ -175,4 +175,37 @@ BEGIN
 END $p322$;
 REVOKE ALL ON FUNCTION public.valida_legame_tutore_p322() FROM PUBLIC,anon,authenticated;
 CREATE TRIGGER valida_legame_tutore_p322 BEFORE INSERT OR UPDATE OF minore_id,tutore_id ON public.relazioni_tutori FOR EACH ROW EXECUTE FUNCTION public.valida_legame_tutore_p322();
+
+-- AUD-023: durable staff-only reservation before Storage write; preserve historical versions.
+CREATE TABLE public.cda_caricamenti_p322 (
+ id text PRIMARY KEY CHECK (id ~ '^[0-9a-f]{64}$'),
+ verbale_id uuid NOT NULL, percorso_docx text NOT NULL UNIQUE,
+ operazione text NOT NULL CHECK (operazione IN ('nuovo','modifica','sostituzione')),
+ creato_da uuid NOT NULL, creato_il timestamptz NOT NULL DEFAULT now(), concluso_il timestamptz,
+ CHECK (split_part(percorso_docx,'/',1)=verbale_id::text AND
+  ((operazione='modifica' AND split_part(percorso_docx,'/',2) ~ '^revisione-[0-9a-f-]{36}[.]docx$') OR
+   (operazione IN ('nuovo','sostituzione') AND split_part(percorso_docx,'/',2)='bozza.docx')) AND
+  split_part(percorso_docx,'/',3)='')
+);
+ALTER TABLE public.cda_caricamenti_p322 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cda_caricamenti_p322 FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.cda_caricamenti_p322 TO authenticated;
+GRANT INSERT(id,verbale_id,percorso_docx,operazione,creato_da) ON public.cda_caricamenti_p322 TO authenticated;
+CREATE POLICY cda_caricamenti_staff_read_p322 ON public.cda_caricamenti_p322 FOR SELECT TO authenticated USING (public.is_staff() AND public.account_corrente_abilitato());
+CREATE POLICY cda_caricamenti_staff_insert_p322 ON public.cda_caricamenti_p322 FOR INSERT TO authenticated WITH CHECK (public.is_staff() AND public.account_corrente_abilitato() AND creato_da=auth.uid() AND concluso_il IS NULL);
+CREATE FUNCTION public.conferma_caricamento_cda_p322(p_id text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $p322$
+DECLARE r public.cda_caricamenti_p322%ROWTYPE;
+BEGIN
+ IF NOT public.is_staff() OR NOT public.account_corrente_abilitato() THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
+ SELECT * INTO r FROM public.cda_caricamenti_p322 WHERE id=p_id AND creato_da=auth.uid() FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Prenotazione non disponibile' USING ERRCODE='42501'; END IF;
+ IF r.concluso_il IS NOT NULL THEN RETURN; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.cda_verbali v WHERE v.id=r.verbale_id AND v.percorso_docx=r.percorso_docx)
+ OR (SELECT count(*) FROM storage.objects o WHERE o.bucket_id='sesto-cda' AND o.name IN (r.percorso_docx,regexp_replace(r.percorso_docx,'[.]docx$','.anteprima.pdf'),regexp_replace(r.percorso_docx,'[.]docx$','.deliberato.pdf')))<>3
+ THEN RAISE EXCEPTION 'Registrazione o file incompleti' USING ERRCODE='22023'; END IF;
+ UPDATE public.cda_caricamenti_p322 SET concluso_il=now() WHERE id=p_id;
+END $p322$;
+REVOKE ALL ON FUNCTION public.conferma_caricamento_cda_p322(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.conferma_caricamento_cda_p322(text) TO authenticated;
 COMMIT;

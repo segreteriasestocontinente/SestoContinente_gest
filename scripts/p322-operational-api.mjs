@@ -45,3 +45,14 @@ const child=await create('persone',{nome:'QA',cognome:'Minore',data_nascita:date
 await fail(admin.api.from('relazioni_tutori').insert({minore_id:guardian,tutore_id:child,parentela:'Genitore'}),'23514');
 await ok(admin.api.from('relazioni_tutori').insert({minore_id:child,tutore_id:guardian,parentela:'Genitore'}));
 console.log('PASS AUD-026 legitimate family link; reversed ages denied');
+
+const cdaId=randomUUID(),cdaKey=randomUUID().replaceAll('-','')+randomUUID().replaceAll('-',''),cdaPath=cdaId+'/bozza.docx';
+const reservation={id:cdaKey,verbale_id:cdaId,percorso_docx:cdaPath,operazione:'nuovo',creato_da:staff.user};
+const resRace=await Promise.all([staff.api.from('cda_caricamenti_p322').insert(reservation),staff.api.from('cda_caricamenti_p322').insert(reservation)]);
+assert.equal(resRace.filter(x=>!x.error).length,1);assert.equal(resRace.filter(x=>x.error?.code==='23505').length,1);
+await fail(member.api.rpc('conferma_caricamento_cda_p322',{p_id:cdaKey}),'42501');
+await fail(staff.api.rpc('conferma_caricamento_cda_p322',{p_id:cdaKey}),'22023');
+await fail(admin.api.rpc('conferma_caricamento_cda_p322',{p_id:cdaKey}),'42501');
+assert.equal((await ok(staff.api.from('cda_caricamenti_p322').select('concluso_il').eq('id',cdaKey).single())).concluso_il,null);
+assert.equal((await ok(member.api.from('cda_caricamenti_p322').select('id').eq('id',cdaKey))).length,0);
+console.log('PASS AUD-023 durable reservation, concurrency, premature finalization and unauthorized access');

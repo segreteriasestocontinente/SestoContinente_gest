@@ -147,6 +147,8 @@ jobs:
           mv "$RUNNER_TEMP/rc-original-p322" supabase/migrations
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: P322 deterministic CDA upload and recovery tests
+        run: node --experimental-strip-types --test scripts/p322-cda-recovery.test.mjs
       - name: P322 direct API and concurrency gate
         run: node scripts/p322-operational-api.mjs
       - name: Upload interruption and concurrency unit tests

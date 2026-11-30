@@ -91,7 +91,7 @@ test('Importazione corsi: lookup in blocchi, nessuna query UUID invalida',async(
   throw Error('unexpected RPC '+name);
  },from(table){
   assert.equal(table,'edizioni_corsi');
-  return {select:()=>({in:async(field,values)=>{assert.equal(field,'id');reads.push(values);return {data:values.map(id=>({id}))};}})};
+  return {select:()=>({eq:(field,value)=>{assert.equal(field,'stato');assert.equal(value,'concluso');return {lte:(f,day)=>{assert.equal(f,'fine');assert.match(day,/^\d{4}-\d{2}-\d{2}$/);return {in:async(field,values)=>{assert.equal(field,'id');reads.push(values);return {data:values.map(id=>({id}))};}};}};}})};
  }};
  const deps={'next/navigation':{redirect:where=>{throw Error('REDIRECT '+where);}},'next/cache':{revalidatePath:()=>{}},'@/lib/import-file':{parseHistoricalFile:async()=>({rows:parsed,error:null})},'@/lib/security':{requireStaff:async()=>({supabase})},'@/lib/importazione':{headings:()=>columns,normalizzaRiga:r=>r,erroriRiga:()=>[],IMPORT_EDITION_UUID:/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i}};
  const exported={};new Function('exports','require',code)(exported,id=>deps[id]??require(id));
@@ -99,7 +99,7 @@ test('Importazione corsi: lookup in blocchi, nessuna query UUID invalida',async(
  await assert.rejects(exported.stageImport(form),/REDIRECT \/gestionale\/importazione\?batch=/);
  assert.deepEqual(reads.map(r=>r.length),[100,100,1]);assert.deepEqual(reads.flat(),ids);
  assert.equal(writes.length,1);assert.equal(writes[0].p_righe.length,202);
- assert.deepEqual(writes[0].p_righe[0].errori,[]);assert.ok(writes[0].p_righe.at(-1).errori.includes('Edizione corso non trovata'));
+ assert.deepEqual(writes[0].p_righe[0].errori,[]);assert.ok(writes[0].p_righe.at(-1).errori.includes('Edizione storica non trovata o non conclusa'));
 });
 
 test('Conferma importazione: successo solo con lotto importato e ogni riga registrata',async()=>{

@@ -4,6 +4,8 @@ import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireBoard,requireStaff} from '@/lib/security';
 import {convertVerbaleDocx} from '@/lib/cda-pdf';
+import {cdaReservation} from '@/lib/cda-upload-recovery';
+import {medicalUploadReady} from '@/lib/medical-upload-recovery';
 import {percorsoAnteprima,tipiVerbale} from '@/lib/cda-documenti';
 const root='/organi-sociali';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -41,31 +43,41 @@ async function leggiDocx(doc:unknown){
  if(!(doc instanceof File)||!doc.name.toLowerCase().endsWith('.docx')||doc.size>3_000_000||doc.size<100)return null;
  const buffer=Buffer.from(await doc.arrayBuffer());return buffer.subarray(0,2).toString()==='PK'?buffer:null;
 }
-async function salvaVersione(supabase:Awaited<ReturnType<typeof requireStaff>>['supabase'],path:string,buffer:Buffer,info:{data:string;oggetto:string}){
- let pdf:Buffer;
- try{pdf=await convertVerbaleDocx(buffer,{...info,bozza:true});}catch{return 'conversione';}
+type StaffClient=Awaited<ReturnType<typeof requireStaff>>['supabase'];
+type Reservation=ReturnType<typeof cdaReservation>;
+async function reserveCda(supabase:StaffClient,r:Reservation){
+ const {error}=await supabase.from('cda_caricamenti_p322').insert(r);
+ if(!error)return true;
+ const {data, error:read}=await supabase.from('cda_caricamenti_p322').select('id,verbale_id,percorso_docx,operazione,creato_da').eq('id',r.id).maybeSingle();
+ return !read&&data&&Object.entries(r).every(([k,v])=>data[k as keyof typeof data]===v);
+}
+async function confirmCda(supabase:StaffClient,r:Reservation){
+ const {error}=await supabase.rpc('conferma_caricamento_cda_p322',{p_id:r.id});
+ if(!error)return true;
+ const {data,error:read}=await supabase.from('cda_caricamenti_p322').select('concluso_il').eq('id',r.id).maybeSingle();
+ return !read&&Boolean(data?.concluso_il);
+}
+async function salvaVersione(supabase:StaffClient,path:string,buffer:Buffer,info:{data:string;oggetto:string}){
+ let pdf:Buffer,finale:Buffer;
+ try{pdf=await convertVerbaleDocx(buffer,{...info,bozza:true});finale=await convertVerbaleDocx(buffer,info);}catch{return 'conversione';}
  const bucket=supabase.storage.from('sesto-cda');
- const {error:docErr}=await bucket.upload(path,buffer,{contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',upsert:false});
- if(docErr)return 'storage';
- const {error:pdfErr}=await bucket.upload(percorsoAnteprima(path),pdf,{contentType:'application/pdf',upsert:false});
- if(pdfErr)return 'storage';
- try{
-  const finale=await convertVerbaleDocx(buffer,info);
-  const {error}=await bucket.upload(path.replace(/[.]docx$/,'.deliberato.pdf'),finale,{contentType:'application/pdf',upsert:false});
-  return error?'storage':null;
- }catch{return 'conversione';}
+ const files=[{path,bytes:buffer,contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'},{path:percorsoAnteprima(path),bytes:pdf,contentType:'application/pdf'},{path:path.replace(/[.]docx$/,'.deliberato.pdf'),bytes:finale,contentType:'application/pdf'}];
+ for(const f of files){if(!await medicalUploadReady(f.bytes,()=>bucket.upload(f.path,f.bytes,{contentType:f.contentType,upsert:false}),()=>bucket.download(f.path)))return 'storage';}
+ return null;
 }
 export async function caricaBozza(form:FormData){
  const {supabase,user}=await requireStaff();
  const info=metadati(form),buffer=await leggiDocx(form.get('documento'));
  if(!info||!buffer)return {error:'Controlla data, oggetto, tipologia e Word (massimo 3 MB).'};
- const id=crypto.randomUUID(),percorso_docx=`${id}/bozza.docx`;
+ const r=cdaReservation(user.id,'nuovo','','',info,buffer),id=r.verbale_id,percorso_docx=r.percorso_docx;
+ if(!await reserveCda(supabase,r))return {error:'Prenotazione non confermata. Riprova con lo stesso documento.'};
  const upload=await salvaVersione(supabase,percorso_docx,buffer,info);if(upload)return {error:'Caricamento o conversione non riusciti.',field:'documento'};
  const {error}=await supabase.from('cda_verbali').insert({id,data_consiglio:info.data,oggetto:info.oggetto,tipo:info.tipo,percorso_docx,creato_da:user.id});
- if(error)return {error:'Bozza non registrata. Verifica le autorizzazioni e contatta la segreteria se il problema persiste.'};revalidatePath(root);revalidatePath(`${root}/archivio`);redirect(`${root}/archivio?msg=bozza_ok`);
+ if(error){const {data:existing,error:read}=await supabase.from('cda_verbali').select('percorso_docx,data_consiglio,oggetto,tipo,creato_da').eq('id',id).maybeSingle();if(read||!existing||existing.percorso_docx!==percorso_docx||existing.data_consiglio!==info.data||existing.oggetto!==info.oggetto||existing.tipo!==info.tipo||existing.creato_da!==user.id)return {error:'Bozza non confermata. Riprova con lo stesso documento, senza modificarlo.'};}
+ if(!await confirmCda(supabase,r))return {error:'Bozza registrata ma conferma tecnica non acquisita. Verifica l’archivio prima di riprovare.'};revalidatePath(root);revalidatePath(`${root}/archivio`);redirect(`${root}/archivio?msg=bozza_ok`);
 }
 export async function modificaBozza(form:FormData){
- const {supabase}=await requireStaff();const id=val(form,'verbale_id'),previous=val(form,'percorso_docx');
+ const {supabase,user}=await requireStaff();const id=val(form,'verbale_id'),previous=val(form,'percorso_docx');
  const info=metadati(form);if(!uuid.test(id)||!info)return {error:'Controlla data, oggetto e tipologia.'};
  const {data:row,error}=await supabase.from('cda_verbali').select('stato,percorso_docx').eq('id',id).single();
  if(error||!row||row.stato!=='bozza'||row.percorso_docx!==previous)return {error:'La bozza è cambiata. Riapri la versione corrente.'};
@@ -73,11 +85,13 @@ export async function modificaBozza(form:FormData){
  if(doc instanceof File&&doc.size>0){buffer=await leggiDocx(doc);}
  else{const {data,error:load}=await supabase.storage.from('sesto-cda').download(row.percorso_docx);buffer=!load&&data?Buffer.from(await data.arrayBuffer()):null;}
  if(!buffer)return {error:'Seleziona un documento Word valido di massimo 3 MB.',field:'documento'};
- const path=`${id}/revisione-${crypto.randomUUID()}.docx`;
+ const r=cdaReservation(user.id,'modifica',id,previous,info,buffer),path=r.percorso_docx;
+ if(!await reserveCda(supabase,r))return {error:'Prenotazione non confermata. Riprova con lo stesso documento.'};
  const upload=await salvaVersione(supabase,path,buffer,info);
  if(upload)return {error:'Non è stato possibile salvare o convertire il documento.',field:'documento'};
  const {error:update}=await supabase.rpc('modifica_bozza_cda',{p_verbale:id,p_docx_precedente:previous,p_data:info.data,p_oggetto:info.oggetto,p_tipo:info.tipo,p_docx:path});
- if(update)return {error:'La bozza è stata modificata. Riapri la versione corrente.'};
+ if(update){const {data:current,error:read}=await supabase.from('cda_verbali').select('percorso_docx,data_consiglio,oggetto,tipo').eq('id',id).maybeSingle();if(read||!current||current.percorso_docx!==path||current.data_consiglio!==info.data||current.oggetto!==info.oggetto||current.tipo!==info.tipo)return {error:'La bozza è stata modificata. Riapri la versione corrente.'};}
+ if(!await confirmCda(supabase,r))return {error:'Modifica registrata ma conferma tecnica non acquisita. Riapri l’archivio.'};
  revalidatePath(root);revalidatePath(`${root}/archivio`);redirect(`${root}/archivio?msg=modificata&edit=${id}`);
 }
 export async function avviaApprovazione(form:FormData){
@@ -108,16 +122,18 @@ export async function approvaVerbale(form:FormData){
  revalidatePath(root);revalidatePath(`${root}/archivio`);redirect(`${root}?msg=${ready?'approvato':'voto_ok'}`);
 }
 export async function sostituisciVerbale(form:FormData){
- const {supabase}=await requireStaff(),id=val(form,'verbale_id');
+ const {supabase,user}=await requireStaff(),id=val(form,'verbale_id');
  if(!uuid.test(id))fail('dati');
  const {data:v}=await supabase.from('cda_verbali').select('percorso_docx,data_consiglio,oggetto').eq('id',id).single();
  const buffer=await leggiDocx(form.get('documento'));
  if(!v||!buffer||v.percorso_docx!==val(form,'versione'))return {field:'documento',error:'Seleziona il nuovo documento e verifica la versione.'};
- const nuovo=crypto.randomUUID();const path=nuovo+'/bozza.docx';
+ const r=cdaReservation(user.id,'sostituzione',id,v.percorso_docx,{data:v.data_consiglio,oggetto:v.oggetto},buffer),nuovo=r.verbale_id,path=r.percorso_docx;
+ if(!await reserveCda(supabase,r))return {error:'Prenotazione non confermata. Riprova con lo stesso documento.'};
  const errore=await salvaVersione(supabase,path,buffer,{data:v.data_consiglio,oggetto:v.oggetto});
  if(errore)return {field:'documento',error:'Caricamento del documento non riuscito.'};
  const {error}=await supabase.rpc('sostituisci_verbale',{p_vecchio:id,p_docx:v.percorso_docx,p_nuovo:nuovo});
- if(error)return {error:'Revisione non salvata. Controlla il quorum e che il verbale sia ancora corrente.'};
+ if(error){const {data:existing,error:read}=await supabase.from('cda_verbali').select('precedente_id,percorso_docx').eq('id',nuovo).maybeSingle();if(read||!existing||existing.precedente_id!==id||existing.percorso_docx!==path)return {error:'Revisione non confermata. Controlla il quorum e la versione corrente.'};}
+ if(!await confirmCda(supabase,r))return {error:'Revisione registrata ma conferma tecnica non acquisita. Riapri l’archivio.'};
  revalidatePath(root);revalidatePath(root+'/archivio');redirect(root+'?msg=avviata');
 }
 export async function riprovaFinalizzazione(form:FormData){

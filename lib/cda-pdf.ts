@@ -4,7 +4,7 @@ function compatible(text:string){return text.replace(/[\u2018\u2019]/g,"'").repl
 export async function convertVerbaleDocx(file:Buffer,info:{data:string;oggetto:string;bozza?:boolean}){
  const result=await mammoth.extractRawText({buffer:file});
  if(!result.value.trim())throw Error('Documento vuoto o non leggibile');
- const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),titleFont=await pdf.embedFont(StandardFonts.HelveticaBold);
+ const pdf=await PDFDocument.create({updateMetadata:false}),font=await pdf.embedFont(StandardFonts.Helvetica),titleFont=await pdf.embedFont(StandardFonts.HelveticaBold);
  let page=pdf.addPage([595.28,841.89]),y=796;
  const draw=(value:string,bold=false,size=10)=>{
   if(y<62){page=pdf.addPage([595.28,841.89]);y=796;}
