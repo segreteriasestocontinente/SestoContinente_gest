@@ -1,13 +1,14 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {canListCourseStudent,enrollmentEligibility} from '@/lib/course-ui';
 type Candidate={id:string;name:string;membership:string|null;hasValidCard:boolean;eligible:boolean;alreadyEnrolled:boolean;isDirector:boolean;isInstructor?:boolean;assignedToEdition?:boolean;unavailable:boolean;emergencyLoaded:boolean;emergencyName?:string;emergencyPhone?:string};
 export default function CourseStudentPicker({people}:{people:Candidate[]}){
  const root=useRef<HTMLDivElement>(null),[search,setSearch]=useState(''),[id,setId]=useState('');
  const [deroga,setDeroga]=useState(false),[motivo,setMotivo]=useState('');
  useEffect(()=>{const form=root.current?.closest('form');const reset=()=>{setSearch('');setId('');setDeroga(false);setMotivo('');};form?.addEventListener('reset',reset);return()=>form?.removeEventListener('reset',reset);},[]);
- const norm=(x:string)=>x.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLocaleLowerCase('it');
- const visible=people.filter(p=>canListCourseStudent(p,deroga)&&(p.id===id||norm(search).split(/\s+/).every(t=>norm(p.name).includes(t))));
+ const terms=localSearchTerms(search);
+ const visible=people.filter(p=>canListCourseStudent(p,deroga)&&(p.id===id||matchesLocalSearch(p.name,terms)));
  const selected=visible.find(p=>p.id===id),reason=selected?enrollmentEligibility(selected):'';
  return <div ref={root} className="stack">
  <label className="check-label"><input type="checkbox" name="deroga_istruttore" checked={deroga} onChange={e=>{setDeroga(e.target.checked);setId('');setMotivo('');}}/>Consenti iscrizione di un istruttore in deroga</label>
