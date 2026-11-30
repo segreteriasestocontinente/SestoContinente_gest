@@ -35,7 +35,10 @@ try{
  await ok(staffApi.auth.signInWithPassword({email:staff.email,password}));
  const studentApi=createClient(api.href,e.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
  await ok(studentApi.auth.signInWithPassword({email:student.email,password}));
- const season=await val("insert into public.stagioni(nome,dal,al,attiva) values($1,current_date-30,current_date+120,false) returning id",['QA Browser '+run]);
+ // Only the disposable loopback database; never change hosted seasons.
+ await db.query('update public.stagioni set attiva=false where attiva');
+ const season=await val("insert into public.stagioni(nome,dal,al,attiva) values($1,current_date-30,current_date+120,true) returning id",['QA Browser '+run]);
+ check(await val('select attiva from public.stagioni where id=$1',[season])===true,'fixture active season');
  for(const person of [student.person,director.person]){
   const ad=await val("insert into public.adesioni(stagione_id,persona_id,stato) values($1,$2,'attiva') returning id",[season,person]);
   await db.query("insert into public.tesseramenti(adesione_id,ente,stato,scade_il,numero_tessera,emessa_il) values($1::uuid,'QA','attiva',current_date+100,$1::uuid::text,(now() AT TIME ZONE 'Europe/Rome')::date)",[ad]);

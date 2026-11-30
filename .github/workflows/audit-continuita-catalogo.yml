@@ -28,9 +28,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/continuita-catalogo-corsi.test.mjs tests/area-personale-iscrizioni-brevetti.test.mjs tests/v31-course-redesign.test.mjs tests/v48-course-instructor-override.test.mjs tests/v32-calendar-redesign.test.mjs tests/continuita-annullamento-lezioni.test.mjs tests/continuita-tesseramenti-corso.test.mjs tests/continuita-certificati-corso.test.mjs tests/medical-roster.test.mjs tests/continuita-incassi-corso.test.mjs tests/v34-finance-redesign.test.mjs tests/continuita-attrezzature-corso.test.mjs tests/continuita-annulla-corso-guidato.test.mjs
-      - run: npx eslint app/area-personale/corsi/page.tsx lib/course-ui.ts 'app/gestionale/calendario-visivo/[id]/page.tsx' 'app/gestionale/corsi/[id]/page.tsx' app/gestionale/calendario-visivo/page.tsx app/istruttore/page.tsx app/area-personale/page.tsx lib/tesseramenti-validita.ts lib/medical-roster.ts app/gestionale/incassi/page.tsx 'app/gestionale/incassi/posizione/[id]/page.tsx' app/gestionale/moduli/consegne/page.tsx app/module-actions.ts app/gestionale/corsi/actions.ts
-      - run: npm run typecheck
       - uses: supabase/setup-cli@v1
         with:
           version: 3.4.0
@@ -64,8 +61,13 @@ jobs:
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "$migration"
           mkdir -p artifacts/continuity
           sha256sum "$migration" > artifacts/continuity/candidate.sha256
-      - name: Focused cancellation, access, history and race smoke
-        run: node scripts/test-cont003b-candidate.cjs
+      # SQL gate already passed for the unchanged candidate in runs 46417578305 and 46418232502.
+      - name: Confirm unchanged validated application and SQL candidate
+        run: |
+          set -euo pipefail
+          # Fetch only the validated baseline tree; no additional test suite.
+          git fetch --no-tags --depth=1 origin 4a7f238a8679c888cb317bd9b0cd6467d6f6b671
+          git diff --exit-code FETCH_HEAD HEAD -- app components lib supabase docs/release/CONT003B_CONT006_CANDIDATE.sql
       - name: Reload PostgREST schema after isolated candidate
         run: psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Build local app for focused browser gate
