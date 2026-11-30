@@ -1,16 +1,16 @@
-name: RC canonical registry ACL and full E2E
+name: 3.2.1 isolated recovery ACL and E2E
 on:
   push:
-    branches: ['release/3.2-consolidated-rc']
+    branches: ['fix/3.2.1-audit-documenti']
   pull_request:
-    branches: ['release/3.2-consolidated-rc','fix/continuita-work-registrazioni-province']
+    branches: ['release/3.2-consolidated-rc']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   member-qa:
-    name: RC canonical ACL and full E2E gate
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'release/3.2-consolidated-rc' || github.base_ref == 'release/3.2-consolidated-rc'))
+    name: 3.2.1 recovery ACL and full E2E gate
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'fix/3.2.1-audit-documenti' || github.base_ref == 'release/3.2-consolidated-rc'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -115,6 +115,28 @@ jobs:
           node scripts/test-minimum-privileges.cjs
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Apply 3.2.1 candidate locally only
+        run: |
+          set -euo pipefail
+          mv supabase/migrations "$RUNNER_TEMP/rc-original-p321"
+          cp -a "$RUNNER_TEMP/rc-applied" supabase/migrations
+          supabase migration new recupero_certificati_acl
+          generated=$(find supabase/migrations -maxdepth 1 -name '*_recupero_certificati_acl.sql')
+          test -n "$generated"
+          cp docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql "$generated"
+          supabase migration up --local
+          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1],out=process.argv[2];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/rc-final.manifest.json"));a.push({source:"docs/release/P321_RECUPERO_CERTIFICATI_ACL.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(out,JSON.stringify(a));' "$generated" "$RUNNER_TEMP/p321.manifest.json"
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/p321.manifest.json"
+          mv supabase/migrations "$RUNNER_TEMP/rc-p321-applied"
+          mv "$RUNNER_TEMP/rc-original-p321" supabase/migrations
+          node scripts/verify-sql-privilege-boundary.cjs
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Upload interruption and concurrency unit tests
+        run: node --experimental-strip-types --test scripts/p321-upload-recovery.test.mjs
+      - name: Direct API recovery and six-role authorization
+        run: node scripts/p321-recovery-api.mjs
+      - name: AUD-013-019 isolated direct API and concurrency
+        run: node scripts/p321-operational-api.mjs
       - name: Six-role PostgREST privilege matrix
         run: node scripts/minimum-privileges-api.mjs
       - name: PostgreSQL e RLS

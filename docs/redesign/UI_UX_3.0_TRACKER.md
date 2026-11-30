@@ -32,6 +32,7 @@ Ruoli indicativi dal codice di navigazione e dalle guardie 2.0. Al checkpoint fi
 | `app/comunicazioni/corsi/[id]/page.tsx` | `/comunicazioni/corsi/[id]` | Autorizzazione contestuale | 5 | Verificato scenario visuale extra corso; gate F7 | V/V/NV/NV |
 | `app/comunicazioni/soci/[id]/page.tsx` | `/comunicazioni/soci/[id]` | Autorizzazione contestuale | 5 | Verificato scenario visuale extra socio; gate F7 | V/V/NV/NV |
 | `app/documenti/page.tsx` | `/documenti` | Account autorizzato, RLS | 5 | Verificato scenario visuale 12; gate F7 | V/V/NV/NV |
+| `app/documenti/recupero/page.tsx` | `/documenti/recupero` | Solo amministratore, RLS | 3.2.1 | Implementata, collaudo dedicato in corso | NV/NV/NV/NV |
 | `app/gestionale/amministrazione-dati/dipendenze/[tabella]/[id]/page.tsx` | `/gestionale/amministrazione-dati/dipendenze/[tabella]/[id]` | Staff; admin-only/contestuale ove previsto | 5 | Implementato; verifica specifica di tutti gli stati non attestata | I/I/NV/NV |
 | `app/gestionale/amministrazione-dati/page.tsx` | `/gestionale/amministrazione-dati` | Staff; admin-only/contestuale ove previsto | 5 | Implementato; verifica specifica di tutti gli stati non attestata | I/I/NV/NV |
 | `app/gestionale/archivio-incassi/page.tsx` | `/gestionale/archivio-incassi` | Staff; admin-only/contestuale ove previsto | 5 | Implementato; verifica specifica di tutti gli stati non attestata | I/I/NV/NV |

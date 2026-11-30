@@ -20,7 +20,7 @@ for(const [path,kind,args] of [
   const idx=source.indexOf("error?.code==='23505'");
   assert.ok(idx>source.indexOf('const fingerprint='));
   assert.ok(idx<source.indexOf('.upload(path,'));
-  assert.match(source.slice(idx,idx+250),/return \{error:/);
+  if(kind==='medical-v1'){assert.match(source,/riprendi_certificato_p321/);assert.match(source,/medicalUploadReady/);assert.doesNotMatch(source,/storage\.remove\(\[path\]\)/);}else assert.match(source.slice(idx,idx+250),/return \{error:/);
   assert.match(source,/upsert:false/);
  });
 }

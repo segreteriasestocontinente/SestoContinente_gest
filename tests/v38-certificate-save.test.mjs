@@ -6,6 +6,8 @@ const require=createRequire(import.meta.url);
 const ts=require('typescript');
 const courseTools={};
 new Function('exports','require',ts.transpileModule(readFileSync(new URL('../lib/course-tools.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(courseTools,require);
+const recovery={};
+new Function('exports','require',ts.transpileModule(readFileSync(new URL('../lib/medical-upload-recovery.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(recovery,require);
 const fixedToday=()=>courseTools.todayRome(new Date('2026-11-26T12:00:00Z'));
 const source=readFileSync(new URL('../app/area-personale/certificato/actions.ts',import.meta.url),'utf8');
 const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
@@ -23,6 +25,7 @@ test('Il certificato originale è conservato quando la conferma del database è 
     rpc:async name=>name==='registra_certificato_personale'?{error:{code:responseCode}}:{data:true,error:null},
   };
   const dependencies={
+    '@/lib/medical-upload-recovery':recovery,
     '@/lib/security':{requireUser:async()=>({supabase,user:{id:'account'}})},
     '@/lib/course-tools':{...courseTools,UUID_RE:/^persona$/,todayRome:fixedToday},
     '@/lib/supabase/admin':{createAuthAdmin:()=>({rpc:async(name,payload)=>{assert.equal(name,'riserva_documento_verificato_p0');assert.ok(payload.p_dati.impronta_invii_p0);return {data:'documento',error:null};},storage:{from:()=>storage}})},
@@ -41,6 +44,6 @@ test('Il certificato originale è conservato quando la conferma del database è 
   assert.equal((await actions.caricaCertificato(data)).error,null);
   assert.equal(removed.length,0);
   linked=null;
-  assert.match((await actions.caricaCertificato(data)).error,/non salvato/);
-  assert.equal(removed.length,1);
+  assert.match((await actions.caricaCertificato(data)).error,/verificare/);
+  assert.equal(removed.length,0,'a definitive failure must also preserve the recoverable reservation and bytes');
 });
