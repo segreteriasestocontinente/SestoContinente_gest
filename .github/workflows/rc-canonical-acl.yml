@@ -150,7 +150,7 @@ jobs:
       - name: P322 deterministic CDA upload and recovery tests
         run: node --experimental-strip-types --test scripts/p322-cda-recovery.test.mjs
       - name: P322 direct API and concurrency gate
-        run: node scripts/p322-operational-api.mjs
+        run: node --experimental-strip-types scripts/p322-operational-api.mjs
       - name: Upload interruption and concurrency unit tests
         run: node --experimental-strip-types --test scripts/p321-upload-recovery.test.mjs
       - name: Direct API recovery and six-role authorization

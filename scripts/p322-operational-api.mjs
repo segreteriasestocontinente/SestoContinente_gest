@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
+import {convertVerbaleDocx} from '../lib/cda-pdf.ts';
+import {medicalUploadReady} from '../lib/medical-upload-recovery.ts';
 const url=process.env.NEXT_PUBLIC_SUPABASE_URL,anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,service=process.env.SUPABASE_SERVICE_ROLE_KEY;
 assert.ok(process.env.QA_ISOLATED_ENV==='true'&&process.env.MEMBER_QA_LOCAL_ONLY==='1'&&url&&['localhost','127.0.0.1'].includes(new URL(url).hostname)&&anon&&service);
 const make=key=>createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}}),db=make(service);
@@ -56,3 +58,25 @@ await fail(admin.api.rpc('conferma_caricamento_cda_p322',{p_id:cdaKey}),'42501')
 assert.equal((await ok(staff.api.from('cda_caricamenti_p322').select('concluso_il').eq('id',cdaKey).single())).concluso_il,null);
 assert.equal((await ok(member.api.from('cda_caricamenti_p322').select('id').eq('id',cdaKey))).length,0);
 console.log('PASS AUD-023 durable reservation, concurrency, premature finalization and unauthorized access');
+
+const word=Buffer.from('UEsDBBQAAAAIAJpTfl3mdcR+0gAAAIsBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2QvVLDMAzHX8XnlasVGBh6SToAKzD0BXSOkvjw11luad++Sls6cIVR+n/8ZLebQ/BqT4Vdip1+NI3e9O32mImVKJE7Pdea1wBsZwrIJmWKooypBKwylgky2i+cCJ6a5hlsipViXdWlQ/ftK42481W9HWR9oRTyrNXLxbiwOo05e2exig77OPyirK4EI8mzh2eX+UEMGu4SFuVvwDX3Ic8ubiD1iaW+YxAXfKcywJDsLkjS/F9z5840js7SLb+05ZIsMbs4BW9uSkAXf+6H83f3J1BLAwQUAAAACACaU35dXzOVUpUAAAAHAQAACwAAAF9yZWxzLy5yZWxzjc87DsIwDAbgq0Q+QJ0yMKCmXVi6Ii4QJW5T0TzkhNftycBAEQOjf//6LHfDw6/iRpyXGBS0jYSh70606lKD7JaURW2ErMCVkg6I2TjyOjcxUaibKbLXpY48Y9LmomfCnZR75E8DtqYYrQIebQvi/Ez0jx2naTF0jObqKZQfJ74aVdY8U1Fwj2zRvuOmsoB9h5sX+xdQSwMEFAAAAAgAmlN+XYMLEMKSAAAAwQAAABEAAAB3b3JkL2RvY3VtZW50LnhtbEWOQQ6CMBBFr9L0AAxi4oIAxhvoxn0pIzShnWY6it7eFhdu3uTnZX5+d377Vb2Qk6PQ60NV6/PQbe1E9ukxiMo6pHbr9SISW4BkF/QmVRQxZPcg9kZy5Bk24ikyWUzJhdmv0NT1CbxxQZfKkaZPubGAC2S4I49mRZUfBMVZUreLuh6bpuqg+ELeGXf+OuC/b/gCUEsBAhQDFAAAAAgAmlN+XeZ1xH7SAAAAiwEAABMAAAAAAAAAAAAAAIABAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAMUAAAACACaU35dXzOVUpUAAAAHAQAACwAAAAAAAAAAAAAAgAEDAQAAX3JlbHMvLnJlbHNQSwECFAMUAAAACACaU35dgwsQwpIAAADBAAAAEQAAAAAAAAAAAAAAgAHBAQAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAMAAwC5AAAAggIAAAAA','base64');
+const info={data:date(0),oggetto:'QA recupero '+randomUUID()};
+const preview=await convertVerbaleDocx(word,{...info,bozza:true}),final=await convertVerbaleDocx(word,info);
+assert.deepEqual(await convertVerbaleDocx(word,{...info,bozza:true}),preview);
+assert.deepEqual(await convertVerbaleDocx(word,info),final);
+const bucket=staff.api.storage.from('sesto-cda'),files=[
+ {path:cdaPath,bytes:word,mime:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'},
+ {path:cdaId+'/bozza.anteprima.pdf',bytes:preview,mime:'application/pdf'},
+ {path:cdaId+'/bozza.deliberato.pdf',bytes:final,mime:'application/pdf'}
+];
+const put=f=>bucket.upload(f.path,f.bytes,{contentType:f.mime,upsert:false});
+await ok(put(files[0]));
+await fail(staff.api.rpc('conferma_caricamento_cda_p322',{p_id:cdaKey}),'22023');
+for(const f of files)assert.equal(await medicalUploadReady(f.bytes,()=>put(f),()=>bucket.download(f.path)),true);
+assert.equal(await medicalUploadReady(Buffer.from('different'),()=>put(files[0]),()=>bucket.download(cdaPath)),false);
+await ok(staff.api.from('cda_verbali').insert({id:cdaId,data_consiglio:info.data,oggetto:info.oggetto,tipo:'Misto',percorso_docx:cdaPath,creato_da:staff.user}));
+const confirmations=await Promise.all([staff.api.rpc('conferma_caricamento_cda_p322',{p_id:cdaKey}),staff.api.rpc('conferma_caricamento_cda_p322',{p_id:cdaKey})]);
+assert.ok(confirmations.every(r=>!r.error),JSON.stringify(confirmations));
+assert.ok((await ok(staff.api.from('cda_caricamenti_p322').select('concluso_il').eq('id',cdaKey).single())).concluso_il);
+for(const f of files){const stored=await ok(bucket.download(f.path));assert.deepEqual(Buffer.from(await stored.arrayBuffer()),f.bytes);assert.ok((await member.api.storage.from('sesto-cda').download(f.path)).error);}
+console.log('PASS AUD-023 real local Storage: deterministic PDFs, interrupted upload recovery, immutable bytes, concurrent confirmation and denied member');
