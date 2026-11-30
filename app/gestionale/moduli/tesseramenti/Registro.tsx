@@ -6,6 +6,7 @@ import {Button,ButtonLink,StatusBadge,Alert} from '@/components/ui/Primitives';
 import {DataTable} from '@/components/ui/DataTable';
 import {Drawer} from '@/components/ui/Drawer';
 import {markFormSaved,requestDiscard} from '@/lib/dirty-navigation';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {statoTessera,tesseraLabel,tesseraTone} from '@/lib/tesseramenti-validita';
 import {registra,modifica,leggiStorico,salvaEnte} from './actions';
 import {categoria,registrabile,nominativo,scadenzaSuggerita,csvCell,stessaTessera,type RegistroInput,type Adesione,type Tessera,type Ente,type Stagione,type Revisione} from './types';
@@ -94,8 +95,8 @@ export default function Registro(props:RegistroInput){
  const active=enti.filter(e=>e.attivo),scope=enti.find(e=>e.id===issuer);
  const match=(a:Adesione)=>categoria(a,oggi,scope);
  const counts=Object.fromEntries(Object.keys(statuses).map(k=>[k,righe.filter(a=>match(a)===k).length]));
- const q=query.trim().toLocaleLowerCase('it');
- const filtered=righe.filter(a=>(!person||a.persona_id===person)&&(!q||[nominativo(a),a.nome+' '+a.cognome,...a.tesseramenti.flatMap(t=>[t.ente,t.numero_tessera??''])].some(s=>s.toLocaleLowerCase('it').includes(q)))&&(filter==='tutti'||filter==='da_gestire'?! (filter==='da_gestire'&&['valida','altro'].includes(match(a))):match(a)===filter));
+ const terms=localSearchTerms(query);
+ const filtered=righe.filter(a=>(!person||a.persona_id===person)&&(matchesLocalSearch(nominativo(a),terms)||a.tesseramenti.some(t=>(!scope||stessaTessera(t,scope))&&matchesLocalSearch([nominativo(a),t.ente,t.numero_tessera??''].join(' '),terms)))&&(filter==='tutti'||filter==='da_gestire'?! (filter==='da_gestire'&&['valida','altro'].includes(match(a))):match(a)===filter));
  const pages=Math.max(1,Math.ceil(filtered.length/25)),shown=filtered.slice((Math.min(page,pages)-1)*25,Math.min(page,pages)*25);
  const canRegister=(a:Adesione)=>scope?registrabile(a,scope):active.some(e=>registrabile(a,e));
  const chosenRows=righe.filter(a=>selected.includes(a.id)&&canRegister(a));
