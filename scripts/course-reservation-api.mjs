@@ -249,7 +249,7 @@ try{
    try{
     for(const [account,path,heading] of [
      [staff,'/gestionale/corsi/'+edition.id+'?tab=allievi','Iscrivi allievo'],
-     [staff,'/gestionale/moduli/tesseramenti?stagione='+season+'&persona='+outsider,'Tesseramenti'],
+     [staff,'/gestionale/moduli/tesseramenti?stagione='+season+'&persona='+outsider,'Elenco soci'],
      [teacher,'/istruttore?tab=allievi&edizione='+edition.id,'Allievi confermati e storico'],
      [member,'/area-personale/corsi?tab=iscrizioni','Iscrizioni attuali e storiche']
     ]){
@@ -265,7 +265,8 @@ try{
       const response=await page.goto(origin+path);
       assert.ok(response?.ok(),'Errore HTTP '+path);
       assert.equal(new URL(page.url()).pathname,path.split('?')[0],'Redirect inatteso');
-      await expect(page.getByText(heading,{exact:true}).first()).toBeVisible({timeout:30000});
+      if(path.includes('/tesseramenti'))await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible({timeout:30000});
+      else await expect(page.getByText(heading,{exact:true}).first()).toBeVisible({timeout:30000});
       if(path.includes('/tesseramenti'))await expect(page.getByText('Tessera esterna verificata',{exact:true}).first()).toBeVisible();
       if(path.includes('/area-personale/corsi'))await expect(page.getByText('Sospesa · frequenza non abilitata',{exact:true}).first()).toBeVisible();
       assert.deepEqual(errors,[],'Eccezioni browser in '+path);
