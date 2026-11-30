@@ -28,8 +28,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/continuita-concorrenza-presenze.test.mjs tests/v31-course-redesign.test.mjs
-      - run: npx eslint 'app/gestionale/corsi/[id]/page.tsx' app/gestionale/corsi/actions.ts app/istruttore/page.tsx app/istruttore/actions.ts 'app/gestionale/moduli/[modulo]/page.tsx' app/module-actions.ts lib/course-tools.ts
+      - run: node --test tests/continuita-storico-personale.test.mjs
+      - run: npx eslint app/area-personale/corsi/page.tsx lib/historical-attendance.ts
       - run: npm run typecheck
       - uses: supabase/setup-cli@v1
         with:
@@ -81,7 +81,7 @@ jobs:
           NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
         run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Start local app and reproduce legacy attendance race then verify guarded writes
+      - name: Start local app and verify personal attendance after withdrawal
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -98,7 +98,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/cont013-browser.mjs
+          node scripts/cont014-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
