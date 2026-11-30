@@ -12,7 +12,6 @@ import {requireUser} from '@/lib/security';
 import {formatValue} from '@/lib/format';
 import {tutteLePagine} from '@/lib/pagine';
 import {askForCourse} from '../actions';
-import {personalAttendanceHistory} from '@/lib/historical-attendance';
 export default async function MyCourses({searchParams}:{searchParams:Promise<{msg?:string;tab?:string;p?:string}>}){
  const {supabase,user}=await requireUser();
  const {msg,tab:rawTab,p}=singleSearchParams(await searchParams);const tabs=['iscrizioni','catalogo','lezioni','materiali','presenze'] as const;const tab=tabs.find(t=>t===rawTab)??(msg==='inviata'?'iscrizioni':'iscrizioni'),page=pageNumber(p),size=20;const href=(n:number)=>'?tab='+tab+'&p='+n;

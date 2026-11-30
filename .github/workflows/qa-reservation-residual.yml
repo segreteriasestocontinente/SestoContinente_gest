@@ -1,0 +1,120 @@
+name: Gate residuo riserve consolidate OFF-OFF
+on:
+  push:
+    branches: ['integration/3.2.2-riserva-rc']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: reservation-residual-integrated
+  cancel-in-progress: false
+jobs:
+  residual:
+    if: github.ref == 'refs/heads/integration/3.2.2-riserva-rc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      SESTO_TEST_MODE: 'true'
+      QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      NEXT_TELEMETRY_DISABLED: '1'
+      QA_DB_LATENCY_MS: '40'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - run: npm ci --no-audit --no-fund
+      - name: Check newly merged contracts only
+        run: |
+          npm run typecheck
+          node --test tests/continuita-annulla-corso-guidato.test.mjs tests/continuita-concorrenza-presenze.test.mjs
+      - name: Recreate local schema from integrated baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/riserva-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/riserva-historical"
+          cp -a "$RUNNER_TEMP/riserva-canonical" supabase/migrations
+          if [ ! -f supabase/config.toml ]; then supabase init; fi
+          supabase start > "$RUNNER_TEMP/riserva-start.log" 2>&1 || { echo "Local Supabase startup failed"; exit 1; }
+          status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-riserva.XXXXXX")
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Active course preservation and combined schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*) ;; *) exit 1 ;; esac
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE CONT003B_CONT006_CANDIDATE CONT016_EVENTI_CAS_CANDIDATE COURSE_RESPONSIBLE_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          node scripts/qa-reservation-residual.mjs seed
+          for candidate in COURSE_RESERVATION_PHASE1_CANDIDATE COURSE_RESERVATION_PHASE2_CANDIDATE CONT013_PRESENZE_CAS_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          node scripts/qa-reservation-residual.mjs verify
+          rm -r supabase/migrations
+          mv "$RUNNER_TEMP/riserva-historical" supabase/migrations
+      - name: Build exact candidate and comparison releases sequentially
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run build
+          git worktree add --detach "$RUNNER_TEMP/riserva-baseline" 4b9ac4779dbad6f9ed33d41c6fd7bf48168548ec
+          git worktree add --detach "$RUNNER_TEMP/riserva-fallback" 60890a4bb43661c0169d146bb0f7694a98be492f
+          for app in "$RUNNER_TEMP/riserva-baseline" "$RUNNER_TEMP/riserva-fallback"; do
+            (cd "$app"; npm ci --no-audit --no-fund; npm run build)
+          done
+          npx playwright install --with-deps chromium
+      - name: Compare changed screens and schema-compatible fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          export NODE_OPTIONS="--require=$GITHUB_WORKSPACE/scripts/qa-latency.cjs"
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/reservation-candidate.log" 2>&1 &
+          candidate=$!
+          (cd "$RUNNER_TEMP/riserva-baseline"; npm run start -- --hostname 127.0.0.1 --port 3315) > "$RUNNER_TEMP/reservation-baseline.log" 2>&1 &
+          baseline=$!
+          (cd "$RUNNER_TEMP/riserva-fallback"; npm run start -- --hostname 127.0.0.1 --port 3316) > "$RUNNER_TEMP/reservation-fallback.log" 2>&1 &
+          fallback=$!
+          trap 'kill "$candidate" "$baseline" "$fallback" 2>/dev/null || true' EXIT
+          for port in 3314 3315 3316; do
+            for i in $(seq 1 60); do
+              if curl -fsS "http://127.0.0.1:$port/accedi" >/dev/null; then break; fi
+              sleep 2
+            done
+            curl -fsS "http://127.0.0.1:$port/accedi" >/dev/null
+          done
+          node scripts/qa-reservation-residual.mjs benchmark
+          for version in candidate baseline fallback; do
+            grep -q 'QA_LATENCY_ACTIVE 40ms' "$RUNNER_TEMP/reservation-$version.log"
+            if grep -q QA_STRUCTURAL_RPC_USED "$RUNNER_TEMP/reservation-$version.log"; then exit 1; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reservation-residual-performance
+          path: ${{ env.QA_WORK_DIR }}/reservation-performance.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable environment
+        if: always()
+        run: supabase stop --no-backup || true

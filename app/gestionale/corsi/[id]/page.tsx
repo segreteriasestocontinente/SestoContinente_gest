@@ -14,8 +14,6 @@ import {pageNumber,singleSearchParams} from '@/lib/module-ui';
 import {Drawer,ConfirmDialog} from '@/components/ui/Drawer';
 import ActionForm from '@/components/ui/ActionForm';
 import {statoSingolo} from '@/lib/certificati';
-import {latestMedicalDocuments} from '@/lib/medical-roster';
-import {tesseraValida} from '@/lib/tesseramenti-validita';
 import CancelEditButton from '@/components/CancelEditButton';
 import EditForm from '@/components/EditForm';
 import Cronologia from '@/components/Cronologia';
