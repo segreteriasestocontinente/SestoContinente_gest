@@ -4,6 +4,7 @@ import {tutteLePagine} from '@/lib/pagine';
 import {UUID_RE} from '@/lib/course-tools';
 import {pageNumber,listHref} from '@/lib/module-ui';
 import {searchTerms} from '@/lib/secretariat';
+import {localSearchTerms,matchesLocalSearch} from '@/lib/search-match';
 import {PageHeader,ButtonLink,Alert,EmptyState} from '@/components/ui/Primitives';
 import {DataTable,FilterBar,SearchBar,Pagination} from '@/components/ui/DataTable';
 import {Drawer} from '@/components/ui/Drawer';
@@ -27,8 +28,16 @@ export default async function PoolsPage({searchParams}:{searchParams:Promise<{q?
  const {supabase}=await requireStaff();
  const s=await searchParams,edit=s.edit&&UUID_RE.test(s.edit)?s.edit:'',page=edit?1:pageNumber(s.p),size=30,order=s.ordine==='desc'?'desc':'asc';
  let query=supabase.from('piscine').select('id,nome,indirizzo,orari_disponibili,limitazioni,note',{count:'exact'});
- if(edit)query=query.eq('id',edit);else for(const term of searchTerms(s.q??''))query=query.or('nome.ilike.%'+term+'%,indirizzo.ilike.%'+term+'%');
- const result=await query.order('nome',{ascending:order==='asc'}).order('id').range((page-1)*size,page*size-1);
+ if(edit)query=query.eq('id',edit);
+ const terms=edit?[]:localSearchTerms(searchTerms(s.q??'').join(' '));
+ query=query.order('nome',{ascending:order==='asc'}).order('id');
+ const readPools=async()=>{
+  if(!terms.length)return query.range((page-1)*size,page*size-1);
+  const archive=await tutteLePagine((da,a)=>query.range(da,a));
+  const matching=(archive.data??[]).filter(row=>matchesLocalSearch([row.nome,row.indirizzo].filter(Boolean).join(' '),terms));
+  return {data:archive.error?null:matching.slice((page-1)*size,page*size),error:archive.error,count:archive.error?null:matching.length};
+ };
+ const result=await readPools();
  const pools=(result.data??[]) as Pool[],ids=pools.map(p=>p.id);
  const lanes=ids.length?await tutteLePagine((da,a)=>supabase.from('corsie').select('id,piscina_id,numero,note').in('piscina_id',ids).order('numero').order('id').range(da,a)):{data:[],error:null};
  const msg:Record<string,string>={salvato:'Piscina salvata.',eliminato:'Piscina rimossa.',elimina_collegati:'Rimozione non consentita: sono presenti corsie, lezioni o altri dati collegati.',database:'Operazione non riuscita.',elimina_conferma:'Conferma la rimozione.'};
