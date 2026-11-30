@@ -1,7 +1,7 @@
-name: 3.2.1 isolated recovery ACL and E2E
+name: 3.2.2 isolated operational audit
 on:
   push:
-    branches: ['fix/3.2.1-audit-documenti']
+    branches: ['fix/3.2.2-audit-operativo']
   pull_request:
     branches: ['release/3.2-consolidated-rc']
   workflow_dispatch:
@@ -131,6 +131,24 @@ jobs:
           mv "$RUNNER_TEMP/rc-original-p321" supabase/migrations
           node scripts/verify-sql-privilege-boundary.cjs
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Apply 3.2.2 candidate locally only
+        run: |
+          set -euo pipefail
+          mv supabase/migrations "$RUNNER_TEMP/rc-original-p322"
+          cp -a "$RUNNER_TEMP/rc-p321-applied" supabase/migrations
+          supabase migration new audit_operativo_p322
+          generated=$(find supabase/migrations -maxdepth 1 -name '*_audit_operativo_p322.sql')
+          test -n "$generated"
+          cp docs/release/P322_AUDIT_OPERATIVO.sql "$generated"
+          supabase migration up --local
+          node -e 'const fs=require("fs"),crypto=require("crypto"),p=process.argv[1];const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/p321.manifest.json"));a.push({source:"docs/release/P322_AUDIT_OPERATIVO.sql",target:p.split("/").pop(),sha256:crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")});fs.writeFileSync(process.env.RUNNER_TEMP+"/p322.manifest.json",JSON.stringify(a));' "$generated"
+          node scripts/verify-rc-registry.cjs "$RUNNER_TEMP/p322.manifest.json"
+          mv supabase/migrations "$RUNNER_TEMP/rc-p322-applied"
+          mv "$RUNNER_TEMP/rc-original-p322" supabase/migrations
+          node scripts/verify-sql-privilege-boundary.cjs
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: P322 direct API and concurrency gate
+        run: node scripts/p322-operational-api.mjs
       - name: Upload interruption and concurrency unit tests
         run: node --experimental-strip-types --test scripts/p321-upload-recovery.test.mjs
       - name: Direct API recovery and six-role authorization
