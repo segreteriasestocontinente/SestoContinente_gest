@@ -99,7 +99,7 @@ CREATE TRIGGER timbra_verifiche_riserva BEFORE INSERT OR UPDATE ON public.verifi
 CREATE TRIGGER timbra_approvazioni_riserva BEFORE INSERT OR UPDATE ON public.approvazioni_didattiche_riserva FOR EACH ROW EXECUTE FUNCTION sesto_riserva_privata.timbra_verifica();
 -- Lettura interna: esporre solo esiti minimi, mai documenti o diagnosi agli istruttori.
 CREATE FUNCTION sesto_riserva_privata.blocchi(p_id uuid,p_data date DEFAULT NULL,p_finale boolean DEFAULT false) RETURNS text[]
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE i public.iscrizioni_corsi%ROWTYPE; e public.edizioni_corsi%ROWTYPE; r public.regole_riserva_corso%ROWTYPE; v public.verifiche_riserva_corso%ROWTYPE;
  d public.approvazioni_didattiche_riserva%ROWTYPE; b text[]:='{}'; oggi date:=(now() AT TIME ZONE 'Europe/Rome')::date;
  inizio date; riferimento date; nascita date; anni integer; valido boolean;
@@ -112,6 +112,8 @@ BEGIN
  FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL;
  riferimento:=coalesce(p_data,greatest(inizio,oggi));
  IF e.stato NOT IN ('programmato','attivo') AND NOT (p_finale AND e.stato='concluso') THEN b:=array_append(b,'corso_non_operativo'); END IF;
+ IF e.direttore_id=i.persona_id OR EXISTS(SELECT 1 FROM public.assegnazioni_istruttori a WHERE a.edizione_id=e.id AND a.persona_id=i.persona_id)
+ OR (EXISTS(SELECT 1 FROM public.qualifiche_istruttori q WHERE q.persona_id=i.persona_id) AND NOT EXISTS(SELECT 1 FROM public.deroghe_iscrizioni_corsi d WHERE d.iscrizione_id=i.id)) THEN b:=array_append(b,'incompatibilita_istruttore'); END IF;
  IF NOT EXISTS(SELECT 1 FROM public.adesioni a WHERE a.persona_id=i.persona_id AND a.stagione_id=e.stagione_id AND a.stato='attiva') THEN b:=array_append(b,'adesione'); END IF;
  SELECT * INTO r FROM public.regole_riserva_corso WHERE edizione_id=e.id;
  IF NOT FOUND THEN RETURN array_append(b,'regole_non_configurate'); END IF;
@@ -167,6 +169,12 @@ BEGIN
  IF NEW.riserva_abilitata_il IS DISTINCT FROM OLD.riserva_abilitata_il THEN RAISE EXCEPTION 'Attivazione non modificabile' USING ERRCODE='P3801'; END IF;
  IF NEW.riserva_autorizzata_il IS DISTINCT FROM OLD.riserva_autorizzata_il THEN
   IF NOT staff OR OLD.riserva_autorizzata_il IS NOT NULL OR NEW.riserva_autorizzata_il IS NULL OR OLD.stato<>'in_attesa' OR NEW.stato<>'in_attesa' THEN RAISE EXCEPTION 'Autorizzazione immutabile' USING ERRCODE='P3801'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.edizioni_corsi e JOIN public.adesioni a ON a.stagione_id=e.stagione_id
+   WHERE e.id=OLD.edizione_id AND a.persona_id=OLD.persona_id AND a.stato IN ('attiva','da_perfezionare') AND e.stato IN ('programmato','attivo')
+   AND e.direttore_id IS DISTINCT FROM OLD.persona_id)
+   OR EXISTS(SELECT 1 FROM public.assegnazioni_istruttori a WHERE a.edizione_id=OLD.edizione_id AND a.persona_id=OLD.persona_id)
+   OR (EXISTS(SELECT 1 FROM public.qualifiche_istruttori q WHERE q.persona_id=OLD.persona_id) AND NOT EXISTS(SELECT 1 FROM public.deroghe_iscrizioni_corsi d WHERE d.iscrizione_id=OLD.id))
+  THEN RAISE EXCEPTION 'Richiesta non autorizzabile' USING ERRCODE='P3802'; END IF;
   NEW.riserva_autorizzata_il:=clock_timestamp(); -- conserva la data della richiesta originaria
  END IF;
  IF NEW.riserva_autorizzata_il IS NULL THEN RETURN NEW; END IF;
@@ -174,7 +182,7 @@ BEGIN
  IF NEW.stato=OLD.stato THEN RETURN NEW; END IF;
  IF NEW.stato IN ('ritirato','respinto') THEN RETURN NEW; END IF;
  IF OLD.stato='in_attesa' AND NEW.stato='iscritto' AND OLD.riserva_abilitata_il IS NULL
- AND (staff OR coalesce(auth.role(),'')='service_role') THEN
+ THEN -- La scrittura resta soggetta alla RLS; la promozione interna richiede tutti i requisiti.
   PERFORM public.blocco_tess_p321();
   IF cardinality(sesto_riserva_privata.blocchi(OLD.id,NULL,false))<>0 THEN RAISE EXCEPTION 'Requisiti da perfezionare' USING ERRCODE='P3802'; END IF;
   NEW.riserva_abilitata_il:=clock_timestamp(); RETURN NEW;
@@ -191,7 +199,7 @@ REVOKE ALL ON FUNCTION public.proteggi_iscrizione_riserva() FROM PUBLIC,anon,aut
 DO $locks$
 DECLARE t text;
 BEGIN
- FOREACH t IN ARRAY ARRAY['regole_riserva_corso','verifiche_riserva_corso','approvazioni_didattiche_riserva','certificati_medici','brevetti_allievi','persone','relazioni_tutori','edizioni_corsi','lezioni','richieste','provenienza_accettazioni_storiche','presenze','enti_tesseramento_p321','assegnazioni_istruttori','collegamenti_persone'] LOOP
+ FOREACH t IN ARRAY ARRAY['regole_riserva_corso','verifiche_riserva_corso','approvazioni_didattiche_riserva','certificati_medici','brevetti_allievi','persone','relazioni_tutori','edizioni_corsi','lezioni','richieste','provenienza_accettazioni_storiche','presenze','enti_tesseramento_p321','assegnazioni_istruttori','collegamenti_persone','qualifiche_istruttori','deroghe_iscrizioni_corsi'] LOOP
   EXECUTE format('CREATE TRIGGER aaa_riserva_statement_lock BEFORE INSERT OR UPDATE OR DELETE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION public.serializza_scrittura_tess_p321()',t);
  END LOOP;
 END;
@@ -232,7 +240,7 @@ REVOKE ALL ON FUNCTION sesto_riserva_privata.verifica_brevetto_riserva() FROM PU
 CREATE TRIGGER zz_verifica_brevetto_riserva BEFORE INSERT OR UPDATE ON public.brevetti_allievi FOR EACH ROW EXECUTE FUNCTION sesto_riserva_privata.verifica_brevetto_riserva();
 -- Esito dinamico, senza divulgare il contenuto sanitario. Nessun aggiornamento dello storico.
 CREATE FUNCTION sesto_riserva_privata.esito(p_id uuid) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE i public.iscrizioni_corsi%ROWTYPE; b text[]; stato text; dettagli boolean;
 BEGIN
  SELECT * INTO i FROM public.iscrizioni_corsi WHERE id=p_id;
@@ -254,6 +262,65 @@ CREATE VIEW public.gest_idoneita_riserva WITH(security_invoker=true) AS
  FROM public.iscrizioni_corsi i WHERE i.riserva_autorizzata_il IS NOT NULL;
 REVOKE ALL ON public.gest_idoneita_riserva FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.gest_idoneita_riserva TO authenticated,service_role;
+-- Deroga istruttori e riserva sono due autorizzazioni distinte ma atomiche.
+CREATE FUNCTION public.iscrivi_con_riserva_istruttore(p_edizione uuid,p_persona uuid,p_motivo text) RETURNS uuid
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $fn$
+DECLARE v_id uuid:=gen_random_uuid();
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_staff(),false) OR NOT coalesce(public.account_corrente_abilitato(),false) THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
+ IF p_motivo IS NULL OR length(btrim(p_motivo)) NOT BETWEEN 5 AND 500 OR NOT EXISTS(SELECT 1 FROM public.qualifiche_istruttori WHERE persona_id=p_persona) THEN RAISE EXCEPTION 'Deroga istruttore non valida' USING ERRCODE='P3521'; END IF;
+ PERFORM public.blocco_tess_p321();
+ INSERT INTO public.deroghe_iscrizioni_corsi(iscrizione_id,motivo) VALUES(v_id,btrim(p_motivo));
+ INSERT INTO public.iscrizioni_corsi(id,edizione_id,persona_id,stato,riserva_autorizzata_il)
+ VALUES(v_id,p_edizione,p_persona,'in_attesa',clock_timestamp());
+ RETURN v_id;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.iscrivi_con_riserva_istruttore(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.iscrivi_con_riserva_istruttore(uuid,uuid,text) TO authenticated;
+-- Regolarizzazione automatica mirata, all'interno della stessa transazione che perfeziona la prova.
+-- La scansione globale è riservata al cron; i trigger aggiornano solo le iscrizioni della persona interessata.
+CREATE FUNCTION sesto_riserva_privata.promuovi(p_persona uuid DEFAULT NULL) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE v record; n integer:=0;
+BEGIN
+ PERFORM public.blocco_tess_p321();
+ FOR v IN SELECT id FROM public.iscrizioni_corsi WHERE stato='in_attesa' AND riserva_autorizzata_il IS NOT NULL AND riserva_abilitata_il IS NULL
+ AND (p_persona IS NULL OR persona_id=p_persona) ORDER BY id LOOP
+  IF cardinality(sesto_riserva_privata.blocchi(v.id,NULL,false))=0 THEN
+   BEGIN
+    UPDATE public.iscrizioni_corsi SET stato='iscritto' WHERE id=v.id AND stato='in_attesa' AND riserva_abilitata_il IS NULL;
+    IF FOUND THEN n:=n+1; END IF;
+   EXCEPTION WHEN SQLSTATE 'P3413' OR SQLSTATE 'P3421' OR SQLSTATE 'P3520' OR SQLSTATE 'P3521' OR SQLSTATE 'P3802' THEN
+    -- Il vincolo preesistente prevale; la riserva resta in attesa, non si annulla il perfezionamento.
+    CONTINUE;
+   END;
+  END IF;
+ END LOOP;
+ RETURN n;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION sesto_riserva_privata.promuovi(uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION sesto_riserva_privata.rivaluta_prova() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE p uuid;
+BEGIN
+ IF TG_TABLE_NAME='tesseramenti' THEN SELECT persona_id INTO p FROM public.adesioni WHERE id=NEW.adesione_id;
+ ELSIF TG_TABLE_NAME IN ('verifiche_riserva_corso','approvazioni_didattiche_riserva') THEN SELECT persona_id INTO p FROM public.iscrizioni_corsi WHERE id=NEW.iscrizione_id;
+ ELSE p:=NEW.persona_id; END IF;
+ IF p IS NOT NULL THEN PERFORM sesto_riserva_privata.promuovi(p); END IF;
+ RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION sesto_riserva_privata.rivaluta_prova() FROM PUBLIC,anon,authenticated,service_role;
+DO $promozioni$
+DECLARE t text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['tesseramenti','adesioni','certificati_medici','brevetti_allievi','richieste','provenienza_accettazioni_storiche','verifiche_riserva_corso','approvazioni_didattiche_riserva'] LOOP
+  EXECUTE format('CREATE TRIGGER zz_rivaluta_riserva AFTER INSERT OR UPDATE ON public.%I FOR EACH ROW EXECUTE FUNCTION sesto_riserva_privata.rivaluta_prova()',t);
+ END LOOP;
+END;
+$promozioni$;
 -- Routine business (non RPC prestazionale): invocabile solo dal cron di produzione già protetto.
 CREATE FUNCTION public.genera_promemoria_riserve() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
@@ -261,9 +328,7 @@ DECLARE n integer; oggi date:=(now() AT TIME ZONE 'Europe/Rome')::date;
 BEGIN
  IF coalesce(auth.role(),'')<>'service_role' THEN RAISE EXCEPTION 'Accesso negato' USING ERRCODE='42501'; END IF;
  PERFORM public.blocco_tess_p321();
- UPDATE public.iscrizioni_corsi i SET stato='iscritto'
- WHERE i.stato='in_attesa' AND i.riserva_autorizzata_il IS NOT NULL AND i.riserva_abilitata_il IS NULL
- AND cardinality(sesto_riserva_privata.blocchi(i.id,NULL,false))=0;
+ PERFORM sesto_riserva_privata.promuovi(NULL);
  -- Una notifica per destinatario, data effettiva del corso e soglia; nessun dato sanitario nel testo.
  WITH pendenti AS (
   SELECT i.id,i.persona_id,e.id AS edizione_id,least(e.inizio,coalesce((SELECT min((l.inizio AT TIME ZONE 'Europe/Rome')::date) FROM public.lezioni l WHERE l.edizione_id=e.id AND l.annullata_il IS NULL),e.inizio)) AS inizio
