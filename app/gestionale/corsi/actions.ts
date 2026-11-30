@@ -59,10 +59,12 @@ export async function updateEdition(form:FormData){
   note=valueOf(form,'note',2000)||null;const raw=valueOf(form,'costo_corso',20);costo_corso=raw?Number(raw.replace(',','.')):null;if(costo_corso!==null&&(!Number.isFinite(costo_corso)||costo_corso<0||!/^\d+(?:[.,]\d{1,2})?$/.test(raw)))return {field:'costo_corso',error:'Indica un importo positivo o zero con al massimo due decimali.'};
  }catch{return {error:'Controlla i dati inseriti per questa edizione.'};}
  const direttore_id=String(form.get('direttore_id')??'');
- if(!UUID_RE.test(direttore_id))return {field:'direttore_id',error:'Seleziona un istruttore responsabile valido.'};
  const expected=String(form.get('direttore_atteso')??''),expectedState=String(form.get('stato_atteso')??'');
  if(!form.has('direttore_atteso')||(expected&&!UUID_RE.test(expected))||!COURSE_STATES.some(s=>s===expectedState))return {error:'Ricarica la scheda prima di salvare.'};
- const update=supabase.from('edizioni_corsi').update({direttore_id,nome,costo_corso,stato,note}).eq('id',id).eq('stato',expectedState);
+ const operative=['programmato','attivo'].includes(expectedState);
+ if(operative&&!UUID_RE.test(direttore_id))return {field:'direttore_id',error:'Seleziona un istruttore responsabile valido.'};
+ if(!operative&&direttore_id!==expected)return {field:'direttore_id',error:'L’incarico di un corso concluso o annullato non è modificabile.'};
+ const update=supabase.from('edizioni_corsi').update({...(operative?{direttore_id}:{}),nome,costo_corso,stato,note}).eq('id',id).eq('stato',expectedState);
  const {error}=await (expected?update.eq('direttore_id',expected):update.is('direttore_id',null)).select('id').single();
  if(error){if(error.code==='PGRST116'||error.code==='P3511')return {error:'Il corso è stato modificato oppure non è più operativo. Ricarica la scheda.'};if(error.code==='P3510'||error.code==='P3512')return {field:'direttore_id',error:'Verifica la qualifica e gli incarichi dell’istruttore responsabile. Nessuna modifica è stata salvata.'};if(error.code==='P3419')return await courseDuplicate(supabase,'edizioni_corsi',{nome},error)??{field:'nome',error:'Questo corso esiste già'};if(error.code==='23505')return {field:'nome',error:'Questo corso esiste già'};return error.code==='P3421'?{field:'direttore_id',error:'La persona scelta è già allieva di questa edizione. Scegli un altro istruttore responsabile.'}:{field:'nome',error:'Verifica i dati dell’edizione.'};}
  refresh(id);redirect(detailHref(id,'salvato'));

@@ -15,7 +15,7 @@ function setup({state='iscritto',responsible=person,writeError=null}={}){
  const supabase={rpc:async(name,payload)=>{writes.push({name,payload});return {error:writeError};},from(table){
   let write=null,filters=[];
   const data=table==='edizioni_corsi'?{stato:'attivo',stagione_id:edition}:table==='iscrizioni_corsi'?{persona_id:person,stato:state}:table==='assegnazioni_istruttori'?{id:rowId,persona_id:responsible}:null;
-  const query={select:()=>query,eq:(key,value)=>{filters.push([key,value]);return query;},maybeSingle:async()=>({data}),limit:async()=>({data:[{id:rowId}]}),update:values=>{write=values;return query;},single:async()=>{writes.push({table,write,filters});return {data:writeError?null:{id:rowId},error:writeError};}};
+  const query={select:()=>query,eq:(key,value)=>{filters.push([key,value]);return query;},is:(key,value)=>{filters.push([key,value]);return query;},maybeSingle:async()=>({data}),limit:async()=>({data:[{id:rowId}]}),update:values=>{write=values;return query;},single:async()=>{writes.push({table,write,filters});return {data:writeError?null:{id:rowId},error:writeError};}};
   return query;
  }};
  const actions=load('app/gestionale/corsi/actions.ts',{
@@ -48,4 +48,15 @@ test('Direttore e responsabile: conferma, riferimenti attesi, unica RPC atomica'
  assert.deepEqual(stale.writes,[{name:'allinea_direttore_responsabile',payload:{p_edizione:edition,p_persona:other,p_direttore_atteso:person,p_responsabile_atteso:person}}]);
  const fresh=setup();await assert.rejects(fresh.actions.replaceResponsible(form({...input,conferma_allineamento:'on'})),/REDIRECT/);
  assert.equal(fresh.writes.length,1);
+});
+
+test('Unico responsabile: salvataggio configurazione con confronto incarico e stato',async()=>{
+ const input={edizione_id:edition,nome:'Corso QA',stato:'attivo',stato_atteso:'attivo',direttore_id:other,direttore_atteso:'',costo_corso:'',note:''};
+ const stale=setup({writeError:{code:'PGRST116'}});
+ assert.match((await stale.actions.updateEdition(form(input))).error,/modificato/);
+ assert.deepEqual(stale.writes[0].write,{direttore_id:other,nome:'Corso QA',stato:'attivo',costo_corso:null,note:null});
+ assert.ok(stale.writes[0].filters.some(([k,v])=>k==='direttore_id'&&v===null));
+ const fresh=setup();await assert.rejects(fresh.actions.updateEdition(form({...input,direttore_atteso:person})),/REDIRECT/);
+ assert.equal(fresh.writes.length,1);assert.ok(fresh.writes[0].filters.some(([k,v])=>k==='direttore_id'&&v===person));
+ const archived=setup();assert.match((await archived.actions.updateEdition(form({...input,stato_atteso:'concluso',direttore_atteso:person}))).error,/non è modificabile/);assert.equal(archived.writes.length,0);
 });

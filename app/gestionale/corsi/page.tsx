@@ -57,7 +57,7 @@ export default async function Courses({searchParams}:{searchParams:Promise<{q?:s
   counts:new Map(Object.entries(snapshot.counts)),enrollmentError:null,directors:{data:snapshot.directors,error:null},staff:snapshot.staff,staffError:null,
   storiciCatalogo:{data:snapshot.historicalCatalog,error:null},storicheEdizioni:{data:snapshot.historicalEditions,error:null}
  }:await readLegacy();
- const responsibleName=(e:Edition)=>{if(staffError)return 'Non disponibile';const assigned=(staff??[]).find(a=>a.edizione_id===e.id&&a.ruolo==='responsabile');if(assigned)return [assigned.sort_cognome,assigned.sort_nome].filter(Boolean).join(' ')||'Non disponibile';const d=directors.data?.find(p=>p.id===e.direttore_id);return e.direttore_id?(d?d.cognome+' '+d.nome:'Non disponibile'):'Da assegnare';};
+ const responsibleName=(e:Edition)=>{if(staffError)return 'Non disponibile';const assigned=(staff??[]).find(a=>a.edizione_id===e.id&&a.ruolo==='responsabile');if(assigned)return [assigned.sort_cognome,assigned.sort_nome].filter(Boolean).join(' ')||'Non disponibile';const d=directors.data?.find(p=>p.id===e.direttore_id);return e.direttore_id?(d?'Da confermare: '+d.cognome+' '+d.nome:'Non disponibile'):'Da assegnare';};
  const staffNames=(id:string,role:string)=>staffError?'Non disponibile':(staff??[]).filter(a=>a.edizione_id===id&&a.ruolo===role).map(a=>[a.sort_cognome,a.sort_nome].filter(Boolean).join(' ')).join(', ')||'Da assegnare';
 
  

@@ -74,7 +74,7 @@ function tone(value:unknown):'success'|'warning'|'danger'|'info'|'neutral'{
 }
 const sezioniEditor:Record<string,Record<string,string[]>>={
  anagrafiche:{'Dati personali':['nome','cognome','data_nascita','luogo_nascita','provincia_nascita','stato_nascita'],'Residenza e recapiti':['indirizzo','cap','comune','provincia_residenza','stato_residenza','email','telefono'],'Dati fiscali':['sesso_cf','codice_fiscale'],'Verifiche particolari':['cf_omocodia_verificata','cf_override_motivo']},
- edizioni:{'Corso e direzione':['corso_id','nome','direttore_id','programma_versione_id'],'Stagione e calendario':['stagione_id','inizio','fine','stato'],'Organizzazione':['costo_corso','note']},
+ edizioni:{'Dati del corso':['corso_id','nome','direttore_id','programma_versione_id'],'Stagione e calendario':['stagione_id','inizio','fine','stato'],'Organizzazione':['costo_corso','note']},
  brevetti:{'Allievo e origine':['persona_id','origine','edizione_id'],'Dati del brevetto':['titolo','ente','numero_brevetto','ottenuto_il','scade_il','centro_rilascio','istruttore_esterno','stato_verifica','note']},
  certificati:{'Intestatario e periodo':['persona_id','rilasciato_il','scade_il'],'Verifica amministrativa':['esito_verifica','note_amministrative']},
 };

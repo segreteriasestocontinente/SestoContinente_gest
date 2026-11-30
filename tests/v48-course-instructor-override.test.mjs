@@ -28,7 +28,7 @@ test('selettori condividono regola e motivazione',()=>{
 test('riepilogo staff da assegnazioni reali',()=>{
  const list=read('app/gestionale/corsi/page.tsx'),detail=read('app/gestionale/corsi/[id]/page.tsx');
  assert.match(list,/gest_elenco_assegnazioni_istruttori/);
- assert.match(list,/staffNames\(e.id,'responsabile'\)/);
+ assert.match(list,/find\(a=>a.edizione_id===e.id&&a.ruolo==='responsabile'\)/);assert.match(list,/responsibleName\(e\)/);
  assert.match(list,/staffNames\(e.id,'aiuto'\)/);
  assert.match(detail,/Staff didattico/);
  assert.match(detail,/derogheByEnrollment/);
