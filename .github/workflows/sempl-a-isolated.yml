@@ -1,4 +1,4 @@
-name: SEMPL A delta 01 - isolated integration
+name: SEMPL A - SEMPL008 isolated integration
 on:
   push:
     branches: ['sempl/v1.1-package-a']
@@ -8,15 +8,17 @@ on:
       - 'app/gestionale/moduli/**'
       - 'lib/adhesion-edit.ts'
       - 'tests/adhesion-edit.test.mjs'
+      - 'scripts/qa-sempl008.mjs'
+      - 'docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql'
 permissions:
   contents: read
 concurrency:
   group: sempl-a-isolated
   cancel-in-progress: false
 jobs:
-  delta01:
+  sempl008:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
       NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
@@ -25,6 +27,7 @@ jobs:
       SC_STRUCTURAL_RPC: 'false'
       SC_STRUCTURAL_RPC_RELEASE: 'false'
       QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
       SESTO_TEST_MODE: 'true'
       SESTO_EMAIL_MODE: simulate
       EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
@@ -32,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -45,9 +48,79 @@ jobs:
           node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
           git diff --exit-code 99131d875cc78d2b91a2a4b31784ce563d048115 HEAD -- package.json package-lock.json vercel.json
       - run: npm ci --no-audit --no-fund
-      - name: Delta 01 focused unit tests
-        run: node --experimental-strip-types --test tests/adhesion-edit.test.mjs
-      - name: Integrated TypeScript
-        run: npm run typecheck
-      - name: Build without hosted services
+      - name: Focused SEMPL008 unit tests and integrated TypeScript
+        run: |
+          node --experimental-strip-types --test tests/adhesion-edit.test.mjs
+          npm run typecheck
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Recreate local schema from certified consolidated replay
+        run: |
+          set -euo pipefail
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/sempl-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/sempl-historical"
+          cp -a "$RUNNER_TEMP/sempl-canonical" supabase/migrations
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          python3 scripts/qa-local-config.py
+          supabase start > "$RUNNER_TEMP/sempl-local.log" 2>&1 || { echo "Local Supabase startup failed"; grep -E 'ERROR:|SQLSTATE|Applying migration|syntax error' "$RUNNER_TEMP/sempl-local.log" | tail -20; exit 1; }
+          status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sempl.XXXXXX")
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Seed synthetic linked records and finish consolidated replay
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*|*localhost:54322/postgres*) ;; *) exit 1;; esac
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE CONT003B_CONT006_CANDIDATE CONT016_EVENTI_CAS_CANDIDATE COURSE_RESPONSIBLE_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          node scripts/qa-sempl008.mjs seed
+          for candidate in COURSE_RESERVATION_PHASE1_CANDIDATE COURSE_RESERVATION_PHASE2_CANDIDATE CONT013_PRESENZE_CAS_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          node scripts/qa-sempl008.mjs snapshot
+      - name: Apply SEMPL008 candidate only to local database
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*|*localhost:54322/postgres*) ;; *) exit 1;; esac
+          supabase migration new --help >/dev/null
+          supabase migration new sempl008_adesioni_identita
+          migration=$(find supabase/migrations -maxdepth 1 -name '*_sempl008_adesioni_identita.sql')
+          test -f "$migration"
+          cp docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql "$migration"
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          sha256sum "$migration"
+      - name: SEMPL008 direct API, private audit, concurrent CAS and preservation
+        run: node scripts/qa-sempl008.mjs verify
+      - name: Build local app for SEMPL008 browser gate
+        env:
+          SESTO_TEST_MODE: 'false'
+          SESTO_LEGAL_MANAGED: 'true'
+          STATUTO_VERSION: 'QA-STATUTO-1'
+          NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
         run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - name: SEMPL008 authenticated browser desktop, phone, tablet
+        env:
+          SESTO_TEST_MODE: 'false'
+          SESTO_LEGAL_MANAGED: 'true'
+          STATUTO_VERSION: 'QA-STATUTO-1'
+          NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/sempl-next.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node scripts/qa-sempl008.mjs browser
+      - name: Stop disposable environment
+        if: always()
+        run: supabase stop --no-backup || true

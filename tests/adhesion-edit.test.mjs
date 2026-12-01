@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readAdhesionSnapshot,parseAdhesionSnapshot,validateAdhesionEdit,createdMemberHref} from '../lib/adhesion-edit.ts';
 const ids=['1','2','3','4','5','6'].map(n=>`10000000-0000-4000-8000-00000000000${n}`);
 const [id,person,season,verbale,other,otherSeason]=ids;
-const row={id,persona_id:person,stagione_id:season,stato:'da_perfezionare',verbale_cda_id:verbale,note:null,data_approvazione:null};
+const row={id,persona_id:person,stagione_id:season,stato:'da_perfezionare',verbale_cda_id:verbale,note:null,data_approvazione:null,revisione_sempl:1};
 const changes={persona_id:person,stagione_id:season,stato:'attiva',verbale_cda_id:verbale,note:'Nuova nota'};
 const check=(patch={},actual=row,snapshot=JSON.stringify(row))=>validateAdhesionEdit(id,snapshot,actual,{...changes,...patch});
 test('valid ordinary edit returns unchanged structural keys and reference',()=>{assert.deepEqual(check(),{ok:true,expected:row,verbale});});
@@ -23,3 +23,5 @@ test('reject stale approval date',()=>assert.equal(check({}, {...row,data_approv
 test('reject snapshot of a different resource',()=>assert.equal(check({},row,JSON.stringify({...row,id:other})).ok,false));
 test('destination derived from persisted ID',()=>assert.equal(createdMemberHref({id:person}),`/gestionale/soci/${person}?tab=adesioni&msg=elemento_salvato`));
 test('destination rejects missing/malformed/path injection IDs',()=>{for(const v of [null,{},[],{id:'../utenti'},{id:1},{id:'https://example.com'}])assert.equal(createdMemberHref(v),null);});
+
+test('revision is mandatory and monotonic CAS detects ABA',()=>{for(const r of [undefined,null,0,-1,'1',2147483648])assert.equal(readAdhesionSnapshot({...row,revisione_sempl:r}),null);assert.equal(check({}, {...row,revisione_sempl:3}).ok,false);});

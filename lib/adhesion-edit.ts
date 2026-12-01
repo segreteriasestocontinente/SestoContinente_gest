@@ -2,23 +2,23 @@
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const states=['da_perfezionare','attiva','sospesa','cessata'] as const;
 type AdhesionState=typeof states[number];
-export type AdhesionSnapshot={id:string;persona_id:string;stagione_id:string;stato:AdhesionState;verbale_cda_id:string|null;note:string|null;data_approvazione:string|null};
-export const adhesionSnapshotColumns='id,persona_id,stagione_id,stato,verbale_cda_id,note,data_approvazione' as const;
+export type AdhesionSnapshot={id:string;persona_id:string;stagione_id:string;stato:AdhesionState;verbale_cda_id:string|null;note:string|null;data_approvazione:string|null;revisione_sempl:number};
+export const adhesionSnapshotColumns='id,persona_id,stagione_id,stato,verbale_cda_id,note,data_approvazione,revisione_sempl' as const;
 const isId=(value:unknown):value is string=>typeof value==='string'&&uuid.test(value);
 const isState=(value:unknown):value is AdhesionState=>typeof value==='string'&&(states as readonly string[]).includes(value);
 const isNullableString=(value:unknown):value is string|null=>value===null||typeof value==='string';
 export function readAdhesionSnapshot(value:unknown):AdhesionSnapshot|null{
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const row=value as Record<string,unknown>;
- const {id,persona_id,stagione_id,stato,verbale_cda_id,note,data_approvazione}=row;
- if(!isId(id)||!isId(persona_id)||!isId(stagione_id)||!isState(stato)||!(verbale_cda_id===null||isId(verbale_cda_id))||!isNullableString(note)||!isNullableString(data_approvazione))return null;
- return {id,persona_id,stagione_id,stato,verbale_cda_id,note,data_approvazione};
+ const {id,persona_id,stagione_id,stato,verbale_cda_id,note,data_approvazione,revisione_sempl}=row;
+ if(!isId(id)||!isId(persona_id)||!isId(stagione_id)||!isState(stato)||!(verbale_cda_id===null||isId(verbale_cda_id))||!isNullableString(note)||!isNullableString(data_approvazione)||typeof revisione_sempl!=='number'||!Number.isSafeInteger(revisione_sempl)||revisione_sempl<1||revisione_sempl>2147483647)return null;
+ return {id,persona_id,stagione_id,stato,verbale_cda_id,note,data_approvazione,revisione_sempl};
 }
 export function parseAdhesionSnapshot(raw:unknown):AdhesionSnapshot|null{
  if(typeof raw!=='string'||raw.length>262144)return null;
  try{return readAdhesionSnapshot(JSON.parse(raw));}catch{return null;}
 }
-const sameSnapshot=(a:AdhesionSnapshot,b:AdhesionSnapshot)=>a.id===b.id&&a.persona_id===b.persona_id&&a.stagione_id===b.stagione_id&&a.stato===b.stato&&a.verbale_cda_id===b.verbale_cda_id&&a.note===b.note&&a.data_approvazione===b.data_approvazione;
+const sameSnapshot=(a:AdhesionSnapshot,b:AdhesionSnapshot)=>a.id===b.id&&a.persona_id===b.persona_id&&a.stagione_id===b.stagione_id&&a.stato===b.stato&&a.verbale_cda_id===b.verbale_cda_id&&a.note===b.note&&a.data_approvazione===b.data_approvazione&&a.revisione_sempl===b.revisione_sempl;
 type Failure={ok:false;error:string;field?:string};
 type Success={ok:true;expected:AdhesionSnapshot;verbale:string|null};
 export function validateAdhesionEdit(id:string,raw:unknown,current:unknown,changes:Record<string,unknown>):Failure|Success{

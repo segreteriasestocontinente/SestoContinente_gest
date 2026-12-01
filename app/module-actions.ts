@@ -232,11 +232,7 @@ export async function saveModuleRecord(form:FormData) {
   let update=supabase.from(module.table).update(writeChanges).eq('id',id);
   if(key==='adesioni'){
    if(!expectedAdhesion)return {error:'Riapri l’adesione prima di salvarla.'};
-   update=update.eq('persona_id',expectedAdhesion.persona_id).eq('stagione_id',expectedAdhesion.stagione_id).eq('stato',expectedAdhesion.stato);
-   for(const field of ['verbale_cda_id','note','data_approvazione'] as const){
-    const value=expectedAdhesion[field];
-    update=value===null?update.is(field,null):update.eq(field,value);
-   }
+   update=update.eq('persona_id',expectedAdhesion.persona_id).eq('stagione_id',expectedAdhesion.stagione_id).eq('revisione_sempl',expectedAdhesion.revisione_sempl);
   }
   if(key==='revisioni'){
    const expectedNext=text(form,'prossima_attesa');
@@ -277,8 +273,8 @@ export async function saveModuleRecord(form:FormData) {
  else query=supabase.from(module.table).insert(changes).select('id').single();
  const {data:savedRecord,error}=await query;
  if(error) {
-  if(key==='adesioni'&&['PGRST116','40001','40P01'].includes(error.code??''))return {error:'Adesione modificata o operazione concorrente. Riapri la scheda prima di riprovare.'};
-  if(key==='adesioni'&&error.code==='P3702')return {error:'L’identità dell’adesione è protetta dai dati collegati.'};
+  if(key==='adesioni'&&['PGRST116','40001','40P01','55P03'].includes(error.code??''))return {error:'Adesione modificata o operazione concorrente. Riapri la scheda prima di riprovare.'};
+  if(key==='adesioni'&&['P3702','P3901'].includes(error.code??''))return {error:'L’identità dell’adesione è protetta dai dati collegati.'};
   if(key==='tesseramenti'&&['40P01','40001'].includes(error.code??''))return {error:'Operazioni simultanee: nessuna modifica confermata. Riapri la tessera e riprova.'};
   if(key==='tesseramenti'&&error.code==='P3701')return {error:'La tessera è stata modificata da un altro operatore. Riaprila prima di riprovare.'};
   if(key==='tesseramenti'&&error.code==='P3702')return {error:'Non puoi riassegnare una tessera a un altro socio o ente.'};

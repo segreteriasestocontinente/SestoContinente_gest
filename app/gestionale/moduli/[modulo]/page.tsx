@@ -26,7 +26,8 @@ import {modules,isModuleKey,type Module,type Field,type ModuleKey} from '@/lib/m
 import {formatValue,datetimeForInput} from '@/lib/format';
 import {formatRome,UUID_RE} from '@/lib/course-tools';
 import {saveModuleRecord} from '@/app/module-actions';
-import {readAdhesionSnapshot} from '@/lib/adhesion-edit';
+import {readAdhesionSnapshot,adhesionSnapshotColumns} from '@/lib/adhesion-edit';
+import {rettificaAdesioneStrutturale} from '@/app/gestionale/moduli/adesioni-actions';
 import CodiceFiscaleAssist from '@/components/CodiceFiscaleAssist';
 import RemoveRecord from '@/components/RemoveRecord';
 import EligibleEnrollmentSelect from '@/components/EligibleEnrollmentSelect';
@@ -100,6 +101,16 @@ function Editor({module,moduleKey,record,references,admin=false,personId='',edit
  {moduleKey==='iscrizioni'&&!record&&<fieldset className="stack"><legend>Verifica requisiti per la conferma ordinaria</legend><label className="check-label"><input type="checkbox" name="requisiti_specifici_verificati" required/>Requisiti didattici specifici verificati</label><label className="check-label"><input type="checkbox" name="tutore_verificato"/>Autorizzazione del tutore verificata (se minore)</label><p className="tiny muted">Per le iscrizioni con riserva usa la scheda del corso.</p></fieldset>}
  {moduleKey==='prenotazioni'&&<BookingConflictPreview/>}{moduleKey==='anagrafiche'&&<CodiceFiscaleAssist/>}<div className="form-actions"><button type="submit" className="button">{record?'Salva modifiche':'Salva '+entityLabel(moduleKey)}</button><CancelEditButton/></div>
  </EditForm>
+ {lockedAdhesion&&admin&&lockedAdhesion.stato==='da_perfezionare'&&lockedAdhesion.verbale_cda_id===null&&lockedAdhesion.revisione_sempl===1&&<details className="sc-advanced-fields"><summary>Rettifica strutturale eccezionale (amministratore)</summary>
+  <p>Solo per un’adesione appena registrata, mai modificata e senza dati collegati. Non trasferisce tesseramenti, documenti, quote o iscrizioni. Se esiste uno storico, la rettifica viene bloccata.</p>
+  <EditForm action={rettificaAdesioneStrutturale} className="stack">
+   <input type="hidden" name="adesione_attesa" value={JSON.stringify(lockedAdhesion)}/>
+   {module.fields.filter(f=>['persona_id','stagione_id'].includes(f.name)).map(f=><FieldInput key={f.name} scope={'rettifica-'+lockedAdhesion.id} field={f} value={lockedAdhesion[f.name as 'persona_id'|'stagione_id']} references={references}/>)}
+   <label>Motivazione amministrativa (non inserire dati sanitari)<textarea name="motivo" minLength={5} maxLength={500} required rows={3}/></label>
+   <label className="check-label"><input type="checkbox" name="conferma" required/>Confermo di avere verificato l’errore originario e i dati corretti.</label>
+   <button type="submit" className="button">Registra rettifica</button>
+  </EditForm>
+ </details>}
  {record&&!module.appendOnly&&!lockedVersion&&<RemoveRecord moduleKey={moduleKey} id={record.id} label={rowLabel(record,references,module)}/>}
  {record&&moduleKey==='certificati'&&<Cronologia tipo="certificato" id={record.id}/>}
  {record&&admin&&<p><Link href={`/gestionale/amministrazione-dati/dipendenze/${module.table}/${record.id}`}>Consulta collegamenti della scheda</Link></p>}
@@ -322,7 +333,12 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
   for(const lane of references.corsie??[])lane.calendar_label=(pools.find(p=>p.id===lane.piscina_id)?.nome??'Piscina non disponibile')+' · Corsia '+lane.numero;
   for(const lesson of references.lezioni??[])lesson.calendar_label=String(lesson.titolo)+' · '+formatRome(String(lesson.inizio))+(lesson.annullata_il?' · Annullata':'');
  }
- const rows=(data??[]) as unknown as Row[];
+ let rows=(data??[]) as unknown as Row[];
+ // The historical list view keeps its original columns. Fetch the authoritative revision only for the open editor.
+ if(modulo==='adesioni'&&openEditorId&&rows.some(r=>r.id===openEditorId)){
+  const {data:current,error:currentError}=await supabase.from('adesioni').select(adhesionSnapshotColumns).eq('id',openEditorId).maybeSingle();
+  rows=rows.map(row=>row.id!==openEditorId?row:currentError||!current?{...row,revisione_sempl:null}:{...row,...current});
+ }
  const href=(page:number)=>listHref({q,p:String(page),stato,dal,al,persona:personId,stagione:seasonId,edizione:scopedEdition,piscina:scopedPool,corsia_id:scopedLane,lezione:scopedLesson,livello:catalogLevel===null?undefined:String(catalogLevel),vista:modulo==='iscrizioni'?'elenco':undefined,filtro_modulo:selectedFilter?selectedFilter.name+':'+filterValue:undefined,ordine,dir});
  const createHref=()=>{
   const params=new URLSearchParams(href(page).slice(1));
