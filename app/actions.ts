@@ -55,8 +55,8 @@ export async function loginAction(form: FormData) {
     const category=limited?'rate_limited':unavailable?'provider_unavailable':
       error.code==='invalid_credentials'?'credentials_rejected':error.code==='email_not_confirmed'?'unverified':'provider_rejected';
     console.warn('[auth.login.provider]',{category});
-    if(limited)return {error:'Troppi tentativi di accesso. Attendi prima di riprovare.'};
-    if(unavailable)return {error:'Accesso temporaneamente non disponibile. Riprova.'};
+    if(limited)return {error:'Troppi tentativi di accesso. Attendi prima di riprovare.',httpStatus:429 as const};
+    if(unavailable)return {error:'Accesso temporaneamente non disponibile. Riprova.',httpStatus:503 as const};
     return {error:error.code==='email_not_confirmed'?'Verifica prima la tua email. Puoi richiedere un nuovo messaggio nella pagina Accedi.':'Email o password non corrette, oppure accesso temporaneamente non disponibile.'};
   }
   if(!data?.session){

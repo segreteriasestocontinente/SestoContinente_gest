@@ -251,3 +251,28 @@ test('AUTH-HARDENING: traccia il POST prima del provider e le eccezioni senza da
   assert.doesNotMatch(JSON.stringify(logs),/private@example\.test|synthetic-secret/);
  }finally{console.info=original;}
 });
+
+test('AUTH-011: login endpoint preserves provider throttling and unavailability HTTP status',async()=>{
+ for(const [error,status] of [[{status:429,code:'over_request_rate_limit'},429],[{status:503},503]]){
+  const m=mock({auth:{signInWithPassword:async()=>({data:{session:null},error})}});
+  const {POST}=load('app/auth/login/route.ts',{'@/app/actions':{loginAction:m.actions.loginAction}});
+  const response=await POST(new Request('https://example.test/auth/login',{method:'POST',headers:{host:'example.test',origin:'https://example.test','sec-fetch-site':'same-origin'},body:form({email:'synthetic@example.test',password:'synthetic'})}));
+  assert.equal(response.status,status);
+  assert.equal(response.headers.get('cache-control'),'private, no-store');
+  const body=await response.json();assert.ok(body.error);assert.equal(body.next,undefined);assert.equal(body.httpStatus,undefined);
+ }
+});
+test('AUTH-012: recovery callback handles provider exceptions and temporary failures without leaking codes',async()=>{
+ const url=new URL('https://example.test/auth/callback?next=%2Fnuova-password&code=synthetic-secret');
+ const original=console.warn,warnings=[];console.warn=(...v)=>warnings.push(v);
+ try{
+  for(const exchange of [async()=>{throw Error('synthetic-secret');},async()=>({error:{status:503}}),async()=>({error:{name:'AuthRetryableFetchError',status:0}})]){
+   const {GET}=load('app/auth/callback/route.ts',{'@/lib/supabase/server':{createClient:async()=>({auth:{exchangeCodeForSession:exchange}})}});
+   const response=await GET({url:url.href,nextUrl:url});
+   assert.equal(response.status,303);
+   assert.equal(response.headers.get('location'),'/accedi?msg=auth_temporanea');
+   assert.equal(response.headers.get('cache-control'),'private, no-store');
+  }
+  assert.doesNotMatch(JSON.stringify(warnings),/synthetic-secret/);
+ }finally{console.warn=original;}
+});

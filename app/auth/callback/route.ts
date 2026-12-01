@@ -22,9 +22,19 @@ export async function GET(request: NextRequest) {
     }
   }
   if (code) {
-    const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return redirectLocal(destination.pathname+destination.search+destination.hash);
+    try {
+      const supabase = await createClient();
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      if (!error) return redirectLocal(destination.pathname+destination.search+destination.hash);
+      if(error.name==='AuthRetryableFetchError'||error.status===0||error.status===408||
+        (typeof error.status==='number'&&error.status>=500)||error.code==='request_timeout'||error.code==='unexpected_failure'){
+        return redirectLocal('/accedi?msg=auth_temporanea');
+      }
+    } catch {
+      // The URL contains an auth code: do not log it or raw provider errors.
+      console.warn('[auth.callback] provider unavailable');
+      return redirectLocal('/accedi?msg=auth_temporanea');
+    }
   }
   return redirectLocal(destination.pathname==='/nuova-password'?'/accedi?msg=recupero_scaduto':'/accedi?msg=verifica');
 }

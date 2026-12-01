@@ -23,6 +23,7 @@ export async function POST(request:Request){
   record('provider_start');
   const result=await loginAction(form);
   record(result.next==='/smista'?'session_created':'login_not_completed');
-  return respond(result);
+  const {httpStatus,...body}=result;
+  return respond(body,httpStatus??200);
  }catch{record('exception');return respond({error:'Accesso temporaneamente non disponibile. Riprova.'},503);}
 }
