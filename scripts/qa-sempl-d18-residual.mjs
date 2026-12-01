@@ -91,8 +91,25 @@ try{
   const pooled=summarize(pool);
   console.log(JSON.stringify({type:'D18_POOLED',...pooled}));
   await writeFile(join(e.QA_WORK_DIR,'d18-queue-residual.json'),JSON.stringify({route:'queue/pending-board',blocks,pooled,raw:pool},null,2));
+  // Targeted equivalence: only the unused card payload is removed from pending-membership reads.
+  const staff=await login(f.accounts.segreteria);
+  const fields='id,persona_id,stagione_id,stato,revisione_sempl,verbale_cda_id,cda_adesioni(verbale_id),persone!inner(nome,cognome),stagioni!inner(id,nome,attiva,dal,al)';
+  const cards='tesseramenti(id,stato,emessa_il,scade_il,numero_tessera,numero_obbligatorio_snapshot)';
+  const oldRows=await ok(staff.from('adesioni').select(fields+','+cards).eq('stato','da_perfezionare').order('id'));
+  const newRows=await ok(staff.from('adesioni').select(fields).eq('stato','da_perfezionare').order('id'));
+  assert.ok(oldRows.length>1);assert.deepEqual(newRows,oldRows.map(({tesseramenti,...row})=>row));
+  console.log(JSON.stringify({type:'D18_QUERY_PAYLOAD',rows:newRows.length,oldBytes:Buffer.byteLength(JSON.stringify(oldRows)),newBytes:Buffer.byteLength(JSON.stringify(newRows))}));
+  // Keep the guided activation available for a pending adhesion without a CdA link.
+  const page=pages.candidate;
+  await page.goto(candidate+'/gestionale/adesioni-da-gestire?tipo=adesioni&persona='+f.people.fresh);
+  await expect(page.getByText('Attiva adesione',{exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Gestisci adesione',exact:true})).toBeVisible();
+  await page.goto(candidate+'/gestionale/adesioni-da-gestire?tipo=tesseramenti&persona='+f.people.fresh);
+  await expect(page.getByRole('link',{name:'Registra tesseramento',exact:true})).toBeVisible();
+  await expect(page.getByText('Elenco non verificabile. Riprova.',{exact:true})).toHaveCount(0);
   assert.deepEqual(await readRow(id),before);
   assert.deepEqual(await linkedSnapshot(),f.before);
+  console.log('PASS targeted queue equivalence, CdA restriction, guided action and card queue unchanged');
   assert.ok(pooled.withinD18&&blocks.every(b=>b.withinD18),'D18 queue repeat failed or inconsistent: retain gate closed; no sample discarded');
   console.log('PASS D18 queue focused replication: all three blocks and pooled sample within unchanged D18 limits');
  }finally{for(const context of contexts)await context.close();await browser.close();}

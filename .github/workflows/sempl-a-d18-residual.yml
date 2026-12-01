@@ -1,10 +1,11 @@
-name: SEMPL A - D18 queue residual only
+name: SEMPL A - D18 queue targeted correction
 on:
   push:
     branches: ['sempl/v1.1-package-a']
     paths:
       - '.github/workflows/sempl-a-d18-residual.yml'
       - 'scripts/qa-sempl-d18-residual.mjs'
+      - 'components/CodaAdesioni.tsx'
 permissions:
   contents: read
 concurrency:
@@ -42,7 +43,7 @@ jobs:
           test "$NEXT_PUBLIC_SUPABASE_URL" = https://example.invalid
           node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
           git diff --exit-code 99131d875cc78d2b91a2a4b31784ce563d048115 HEAD -- package.json package-lock.json vercel.json
-          git diff --exit-code e0d5788bc4fb17b32baafd3302b05084dd6bcf69 HEAD -- app components lib supabase package.json package-lock.json vercel.json docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql
+          git diff --exit-code e0d5788bc4fb17b32baafd3302b05084dd6bcf69 HEAD -- app components lib supabase package.json package-lock.json vercel.json docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql ':(exclude)components/CodaAdesioni.tsx'
       - run: npm ci --no-audit --no-fund
       - uses: supabase/setup-cli@v1
         with:

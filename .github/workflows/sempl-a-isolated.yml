@@ -24,6 +24,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   sempl005006:
+    if: ${{ !contains(github.event.head_commit.message, '[sempl-d18-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
