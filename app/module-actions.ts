@@ -10,6 +10,7 @@ import {modules,isModuleKey,type Field,type Module} from '@/lib/modules';
 import {formatRome,parseAttendanceSnapshot} from '@/lib/course-tools';
 import {italianLocalToISO} from '@/lib/format';
 import {identityFromForm,validaSalvataggioAnagrafica} from '@/lib/verifica-anagrafica';
+import {adhesionSnapshotColumns,validateAdhesionEdit,createdMemberHref,type AdhesionSnapshot} from '@/lib/adhesion-edit';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const text=(f:FormData,k:string)=>String(f.get(k)??'').trim();
@@ -163,11 +164,17 @@ export async function saveModuleRecord(form:FormData) {
   const {data:qualified}=await supabase.from('qualifiche_istruttori').select('id').eq('persona_id',person).limit(1);
   if(!qualified?.length)return {error:"Operazione non consentita: controlla duplicati, date e collegamenti."};
  }
+ let expectedAdhesion:AdhesionSnapshot|null=null;
  if(key==='adesioni'){
-  // Attivazione amministrativa diretta; un eventuale verbale rimane un riferimento storico.
-  const previous=id?await supabase.from('adesioni').select('stato,verbale_cda_id').eq('id',id).maybeSingle():null;
-  if(id&&(previous?.error||!previous?.data))return {error:'Adesione non disponibile. Riapri la scheda.'};
-  if(previous?.data?.verbale_cda_id&&!changes.verbale_cda_id)changes.verbale_cda_id=previous.data.verbale_cda_id;
+  // SEMPL-008: identity and the existing minutes link are immutable in this ordinary editor.
+  const previous=id?await supabase.from('adesioni').select(adhesionSnapshotColumns).eq('id',id).maybeSingle():null;
+  if(id){
+   if(previous?.error||!previous?.data)return {error:'Adesione non disponibile. Riapri la scheda.'};
+   const checked=validateAdhesionEdit(id,form.get('adesione_attesa'),previous.data,changes);
+   if(!checked.ok)return {error:checked.error,field:checked.field};
+   expectedAdhesion=checked.expected;
+   changes.verbale_cda_id=checked.verbale;
+  }
   if(changes.verbale_cda_id&&changes.verbale_cda_id!==previous?.data?.verbale_cda_id){
    const {data:verbale,error:verbaleError}=await supabase.from('cda_verbali').select('id').eq('id',String(changes.verbale_cda_id)).eq('stato','approvato').in('tipo',['Approvazione Adesioni Soci','Misto']).maybeSingle();
    if(verbaleError||!verbale)return {field:'verbale_cda_id',error:'La delibera selezionata non è disponibile o non è approvata per l’ammissione soci.',href:'/organi-sociali'};
@@ -221,7 +228,16 @@ export async function saveModuleRecord(form:FormData) {
   if(form.get('requisiti_specifici_verificati')!=='on')return {error:'Conferma la verifica dei requisiti specifici o usa la riserva dalla scheda corso.'};
   query=supabase.rpc('iscrivi_ordinaria_verificata',{p_edizione:changes.edizione_id,p_persona:changes.persona_id,p_motivo:motivo,p_note:changes.note,p_requisiti_specifici:true,p_tutore:form.get('tutore_verificato')==='on'});
  }else if(id){
-  let update=supabase.from(module.table).update(changes).eq('id',id);
+  const writeChanges=key==='adesioni'?Object.fromEntries(Object.entries(changes).filter(([field])=>!['persona_id','stagione_id'].includes(field))):changes;
+  let update=supabase.from(module.table).update(writeChanges).eq('id',id);
+  if(key==='adesioni'){
+   if(!expectedAdhesion)return {error:'Riapri l’adesione prima di salvarla.'};
+   update=update.eq('persona_id',expectedAdhesion.persona_id).eq('stagione_id',expectedAdhesion.stagione_id).eq('stato',expectedAdhesion.stato);
+   for(const field of ['verbale_cda_id','note','data_approvazione'] as const){
+    const value=expectedAdhesion[field];
+    update=value===null?update.is(field,null):update.eq(field,value);
+   }
+  }
   if(key==='revisioni'){
    const expectedNext=text(form,'prossima_attesa');
    update=update.eq('attrezzatura_id',String(changes.attrezzatura_id)).eq('data_intervento',text(form,'data_attesa'));
@@ -259,8 +275,10 @@ export async function saveModuleRecord(form:FormData) {
   query=update.select('id').single();
  }
  else query=supabase.from(module.table).insert(changes).select('id').single();
- const {error}=await query;
+ const {data:savedRecord,error}=await query;
  if(error) {
+  if(key==='adesioni'&&['PGRST116','40001','40P01'].includes(error.code??''))return {error:'Adesione modificata o operazione concorrente. Riapri la scheda prima di riprovare.'};
+  if(key==='adesioni'&&error.code==='P3702')return {error:'L’identità dell’adesione è protetta dai dati collegati.'};
   if(key==='tesseramenti'&&['40P01','40001'].includes(error.code??''))return {error:'Operazioni simultanee: nessuna modifica confermata. Riapri la tessera e riprova.'};
   if(key==='tesseramenti'&&error.code==='P3701')return {error:'La tessera è stata modificata da un altro operatore. Riaprila prima di riprovare.'};
   if(key==='tesseramenti'&&error.code==='P3702')return {error:'Non puoi riassegnare una tessera a un altro socio o ente.'};
@@ -309,6 +327,12 @@ export async function saveModuleRecord(form:FormData) {
  }
  revalidatePath(`/gestionale/moduli/${key}`);
  revalidatePath('/gestionale');
+ if(key==='anagrafiche'&&!id){
+  const href=createdMemberHref(savedRecord);
+  if(!href)return {error:'Esito non verificabile: controlla l’archivio anagrafico prima di riprovare.'};
+  revalidatePath('/gestionale/soci');
+  redirect(href);
+ }
  if(key==='adesioni'){
   revalidatePath('/gestionale/soci');revalidatePath('/gestionale/corsi');revalidatePath('/area-personale');revalidatePath('/area-personale/corsi');
   if(typeof changes.persona_id==='string'&&uuid.test(changes.persona_id))revalidatePath('/gestionale/soci/'+changes.persona_id);

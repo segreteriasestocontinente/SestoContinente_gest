@@ -1,0 +1,53 @@
+name: SEMPL A delta 01 - isolated integration
+on:
+  push:
+    branches: ['sempl/v1.1-package-a']
+    paths:
+      - '.github/workflows/sempl-a-isolated.yml'
+      - 'app/module-actions.ts'
+      - 'app/gestionale/moduli/**'
+      - 'lib/adhesion-edit.ts'
+      - 'tests/adhesion-edit.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: sempl-a-isolated
+  cancel-in-progress: false
+jobs:
+  delta01:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      NEXT_TELEMETRY_DISABLED: '1'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      QA_ISOLATED_ENV: 'true'
+      SESTO_TEST_MODE: 'true'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Guard isolation and disabled automatic Vercel deploy
+        run: |
+          set -euo pipefail
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          test "$QA_ISOLATED_ENV" = true
+          test "$NEXT_PUBLIC_SUPABASE_URL" = https://example.invalid
+          node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
+          git diff --exit-code 99131d875cc78d2b91a2a4b31784ce563d048115 HEAD -- package.json package-lock.json vercel.json
+      - run: npm ci --no-audit --no-fund
+      - name: Delta 01 focused unit tests
+        run: node --experimental-strip-types --test tests/adhesion-edit.test.mjs
+      - name: Integrated TypeScript
+        run: npm run typecheck
+      - name: Build without hosted services
+        run: npm run build
