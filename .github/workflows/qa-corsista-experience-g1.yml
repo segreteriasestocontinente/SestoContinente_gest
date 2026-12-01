@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           baseline=7a892caa20ea633bacaef386999e36aa57d19c58
           git diff --name-only "$baseline" HEAD > "$RUNNER_TEMP/corsista-changed.txt"
-          if grep -Fxv -e 'scripts/qa-corsista-experience-g1.mjs' -e '.github/workflows/qa-corsista-experience-g1.yml' "$RUNNER_TEMP/corsista-changed.txt"; then
+          if grep -Fxv -e 'scripts/qa-corsista-experience-g1.mjs' -e '.github/workflows/qa-corsista-experience-g1.yml' -e 'scripts/qa-corsista-g1-residual.mjs' -e 'docs/corsista-experience/G1.md' "$RUNNER_TEMP/corsista-changed.txt"; then
             echo 'app_changed=true' >> "$GITHUB_OUTPUT"
           else
             echo 'app_changed=false' >> "$GITHUB_OUTPUT"
@@ -77,26 +77,42 @@ jobs:
           set -euo pipefail
           case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) echo "Non-local DB forbidden"; exit 1 ;; esac
           test "$QA_ISOLATED_ENV" = true
-          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql P322_AUDIT_OPERATIVO.sql P322_TESSERAMENTI_DIFFERENZIALE.sql COURSE_RESPONSIBLE_CANDIDATE.sql COURSE_RESERVATION_PHASE1_CANDIDATE.sql COURSE_RESERVATION_PHASE2_CANDIDATE.sql CONT013_PRESENZE_CAS_CANDIDATE.sql CORSISTA_UX03_PREFLIGHT_CANDIDATE.sql; do
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql P322_AUDIT_OPERATIVO.sql P322_TESSERAMENTI_DIFFERENZIALE.sql COURSE_RESPONSIBLE_CANDIDATE.sql COURSE_RESERVATION_PHASE1_CANDIDATE.sql COURSE_RESERVATION_PHASE2_CANDIDATE.sql CONT013_PRESENZE_CAS_CANDIDATE.sql; do
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate"
           done
+          psql "$QA_DB_URL" -XAt -v ON_ERROR_STOP=1 -c "select pg_get_functiondef('sesto_riserva_privata.blocchi(uuid,date,boolean)'::regprocedure)" > "$QA_WORK_DIR/g1-original-blocchi.sql"
+          psql "$QA_DB_URL" -XAt -v ON_ERROR_STOP=1 -c "select coalesce(to_jsonb(proacl),'null'::jsonb) from pg_proc where oid='sesto_riserva_privata.blocchi(uuid,date,boolean)'::regprocedure" > "$QA_WORK_DIR/g1-original-acl.json"
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/CORSISTA_UX03_PREFLIGHT_CANDIDATE.sql
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Install browser engines
         run: npx playwright install --with-deps chromium webkit
-      - name: Test authenticated API and affected screens on local database
+      - name: Prepare comparable production builds for residual benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          git worktree add --detach "$RUNNER_TEMP/g1-baseline" 99131d875cc78d2b91a2a4b31784ce563d048115
+          npm run build
+          cd "$RUNNER_TEMP/g1-baseline"
+          npm ci --no-audit --no-fund
+          NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run build
+      - name: Residual navigation, family, duplicate, performance and rollback
         shell: bash
         run: |
           set -euo pipefail
           case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) exit 1 ;; esac
-          npm exec -- next dev --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/riserva-next.log" 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/g1-candidate.log" 2>&1 &
+          candidate=$!
+          (cd "$RUNNER_TEMP/g1-baseline" && NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run start -- --hostname 127.0.0.1 --port 3315) > "$RUNNER_TEMP/g1-baseline.log" 2>&1 &
+          baseline=$!
+          trap 'kill "$candidate" "$baseline" 2>/dev/null || true' EXIT
           for i in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null && curl -fsS http://127.0.0.1:3315/accedi >/dev/null; then break; fi
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/qa-corsista-experience-g1.mjs
+          curl -fsS http://127.0.0.1:3315/accedi >/dev/null
+          node scripts/qa-corsista-g1-residual.mjs
       - name: Stop isolated database
         if: always()
         run: supabase stop --no-backup || true
