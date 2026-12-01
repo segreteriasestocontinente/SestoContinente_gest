@@ -1,4 +1,4 @@
-name: AUTH-HARDENING local recovery and rate limits
+name: AUTH-HARDENING live authorization boundaries
 on:
   push:
     branches: ['qa/auth-hardening-differential']
@@ -62,7 +62,7 @@ jobs:
         run: |
           npm run build
           npx playwright install --with-deps chromium
-      - name: Recovery email, expired/reused links and local cooldown
+      - name: Existing-session revocation and account isolation
         shell: bash
         run: |
           set -euo pipefail
@@ -74,7 +74,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/qa-auth-recovery-isolated.mjs
+          node scripts/qa-auth-authorization-isolated.mjs
       - name: Stop disposable environment
         if: always()
         run: supabase stop --no-backup || true
