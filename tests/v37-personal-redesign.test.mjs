@@ -54,7 +54,7 @@ test('F6: panoramica con profili separati, anteprime limitate e nessun pagamento
 test('F6: navigazione desktop con soli percorsi di ruolo',()=>{
  const n=load('lib/navigation.ts'),enabled={...n.guestAccess,signedIn:true,enabled:true};
  assert.deepEqual(n.userAreaDestinations('/area-personale',n.guestAccess),[]);assert.deepEqual(n.userAreaDestinations('/accedi',{...enabled,personal:true}),[]);
- const member={...enabled,personal:true};assert.ok(n.userAreaDestinations('/area-personale',member).some(d=>d.href==='/documenti'));assert.ok(!n.userAreaDestinations('/area-personale',member).some(d=>d.href==='/area-soci'));
- assert.ok(n.userAreaDestinations('/area-personale',{...member,member:true}).some(d=>d.href==='/area-soci'));assert.ok(!n.userAreaDestinations('/istruttore',{...enabled,instructor:true}).some(d=>d.href.startsWith('/gestionale')));
- assert.equal(n.mobileDestinations('/area-personale',{...member,member:true}).length,5);
+ const member={...enabled,personal:true};const paths=['/area-personale','/area-personale/corsi','/area-personale/calendario','/area-personale/profilo'];assert.deepEqual(n.userAreaDestinations('/area-personale',member).map(d=>d.href),paths);assert.ok(n.userAreaDestinations('/area-personale',member).find(d=>d.href==='/area-personale/profilo').aliases.includes('/documenti'));
+ assert.deepEqual(n.userAreaDestinations('/area-personale',{...member,member:true}).map(d=>d.href),paths);assert.match(read('components/SiteHeader.tsx'),/access\.member&&<Link[^\n]*href="\/area-soci"/);assert.ok(!n.userAreaDestinations('/istruttore',{...enabled,instructor:true}).some(d=>d.href.startsWith('/gestionale')));
+ assert.deepEqual(n.mobileDestinations('/area-personale',{...member,member:true}).map(d=>d.href),paths);
 });
