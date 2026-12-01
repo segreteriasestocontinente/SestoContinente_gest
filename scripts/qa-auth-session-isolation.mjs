@@ -34,6 +34,7 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
   for(const [index,a] of accounts.entries()){
    const b=accounts[(index+1)%accounts.length];
    const context=await browser.newContext({baseURL:app.href,viewport:{width:engine==='webkit'?390:1440,height:900}});
+   let stage='initial';
    try{
     const page=await context.newPage();
     const login=async(account)=>{
@@ -45,30 +46,31 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
      await page.goto('/notifiche');
      await expect(page.getByText(account.marker,{exact:true})).toBeVisible();
     };
-    await login(a);
-    const second=await context.newPage();await second.goto('/notifiche');
+    stage='login-a';await login(a);
+    stage='second-tab';const second=await context.newPage();await second.goto('/notifiche');
     await expect(second.getByText(a.marker,{exact:true})).toBeVisible();
-    await page.bringToFront();
+    stage='logout';await page.bringToFront();
     await page.getByRole('button',{name:'Esci dal gestionale',exact:true}).click();
     await expect(page).toHaveURL(u=>u.pathname==='/accedi'&&u.searchParams.get('msg')==='uscita');
     const denied=await page.request.get('/notifiche',{maxRedirects:0});
     assert.ok([301,302,303,307,308].includes(denied.status()),'server logout not enforced');
-    await second.bringToFront();
-    const stale=await second.getByText(a.marker,{exact:true}).isVisible();
-    console.log('OBS stale tab immediately after logout:',engine,a.label,stale);
-    await second.reload();
+    stage='automatic-tab-invalidation';await second.bringToFront();
+    await expect(second.getByText(a.marker,{exact:true})).toHaveCount(0,{timeout:10000});
     await expect(second).toHaveURL(u=>u.pathname==='/accedi');
-    await page.bringToFront();
+    console.log('PASS automatic tab invalidation:',engine,a.label);
+    stage='second-tab-reload';await second.reload();
+    await expect(second).toHaveURL(u=>u.pathname==='/accedi');
+    stage='history';await page.bringToFront();
     await page.goBack();
     await expect(page.getByText(a.marker,{exact:true})).toHaveCount(0,{timeout:10000});
-    await login(b);
+    stage='login-b';await login(b);
     await expect(page.getByText(a.marker,{exact:true})).toHaveCount(0);
-    await second.reload();
+    stage='second-tab-account-b';await second.reload();
     await second.goto('/notifiche');
     await expect(second.getByText(b.marker,{exact:true})).toBeVisible();
     await expect(second.getByText(a.marker,{exact:true})).toHaveCount(0);
     console.log('PASS logout/history/account switch:',engine,a.label);
-   }catch(error){failures.push(engine+' '+a.label);console.log('FAIL browser scenario:',engine,a.label,error.name);}
+   }catch(error){failures.push(engine+' '+a.label);console.log('FAIL browser scenario:',engine,a.label,stage,error.name);}
    finally{await context.close();}
   }
  }finally{await browser.close();}
