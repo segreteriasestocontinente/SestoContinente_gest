@@ -58,22 +58,39 @@ try{
   const browser=await engine.launch();const context=await browser.newContext({...settings,baseURL:app.href});
   try{
    const page=await context.newPage(),user=await account(),newEmail=email(),newPass=password();
+   const diagnostic={scriptFailed:false,scriptLoaded:false,frameFailed:false,jsError:false};
+   page.on('requestfailed',r=>{if(r.url().startsWith('https://challenges.cloudflare.com/')){if(r.resourceType()==='script')diagnostic.scriptFailed=true;else diagnostic.frameFailed=true;}});
+   page.on('response',r=>{if(r.url().startsWith('https://challenges.cloudflare.com/turnstile/v0/api.js')&&r.ok())diagnostic.scriptLoaded=true;});
+   page.on('pageerror',()=>{diagnostic.jsError=true;});
+   try{
    const loginForm=()=>page.locator('form').filter({has:page.getByRole('button',{name:'Accedi',exact:true})});
    const ready=async(form,label)=>{
-    await expect(form.locator('[data-auth-challenge]')).toBeVisible();
+    const phase=stage;
+    // interaction-only may collapse the widget when the challenge is automatic.
+    // The form must still mount the real widget and obtain a token before enabling.
+    stage=phase+' challenge-mounted';
+    await expect(form.locator('[data-auth-challenge]')).toBeAttached();
+    stage=phase+' challenge-token';
     await expect(form.getByRole('button',{name:label,exact:true})).toBeEnabled({timeout:40000});
+    stage=phase+' responsive-layout';
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'responsive overflow');
+    stage=phase+' submit';
    };
-   stage=name+' signup';
+   stage=name+' signup navigate';
    await page.goto('/registrati');
    const signup=page.locator('form').filter({has:page.getByRole('button',{name:'Crea account',exact:true})});
+   stage=name+' signup fields';
    await signup.locator('input[name=email]').fill(newEmail);
    await signup.locator('input[name=password]').fill(newPass);
    await signup.locator('input[name=confirm]').fill(newPass);
+   stage=name+' signup consent';
    await signup.locator('input[name=presa_visione]').check();
+   stage=name+' signup';
    await ready(signup,'Crea account');
    await signup.getByRole('button',{name:'Crea account',exact:true}).click();
+   stage=name+' signup redirect';
    await expect(page).toHaveURL(/\/registrati\?ok=verifica/,{timeout:30000});
+   stage=name+' signup email';
    const mail=await waitMail(newEmail,'signup');
    console.log('PASS AUTH-021 '+name+' signup with native CAPTCHA');
    stage=name+' resend';
@@ -85,6 +102,7 @@ try{
    await delay(1100);
    await resend.getByRole('button',{name:'Richiedi nuova email',exact:true}).click();
    await expect(resend.getByText('Se l’account richiede una verifica',{exact:false})).toBeVisible();
+   stage=name+' resend email';
    await waitMail(newEmail,'signup',[mail.id]);
    console.log('PASS AUTH-021 '+name+' resend with local email');
    stage=name+' recovery';
@@ -94,14 +112,18 @@ try{
    await ready(recovery,'Invia link di recupero');
    await recovery.getByRole('button',{name:'Invia link di recupero',exact:true}).click();
    await expect(recovery.getByText('Se l’account esiste e l’invio va a buon fine',{exact:false})).toBeVisible();
+   stage=name+' recovery email';
    const link=await waitMail(user.email,'recovery');
    assert.equal(new URL(new URL(link.url).searchParams.get('redirect_to')).origin,app.origin);
+   stage=name+' recovery callback';
    await page.goto(link.url);await expect(page).toHaveURL(u=>u.pathname==='/nuova-password',{timeout:15000});
+   stage=name+' recovery password update';
    const changed=password();
    await page.locator('input[name=password]').fill(changed);
    await page.locator('input[name=confirm]').fill(changed);
    await page.getByRole('button',{name:'Salva password'}).click();
    await page.waitForURL(u=>!['/nuova-password','/smista','/accedi','/'].includes(u.pathname),{timeout:30000});
+   stage=name+' recovery logout';
    await page.getByRole('button',{name:'Esci dal gestionale',exact:true}).click();
    await expect(page).toHaveURL(u=>u.pathname==='/accedi'&&u.searchParams.get('msg')==='uscita');
    console.log('PASS AUTH-021 '+name+' recovery callback and password change');
@@ -113,6 +135,11 @@ try{
    await ready(form,'Accedi');await form.getByRole('button',{name:'Accedi',exact:true}).click();
    await page.waitForURL(u=>!['/accedi','/smista','/'].includes(u.pathname),{timeout:30000});
    console.log('PASS AUTH-021 '+name+' login and challenge renewal');
+   }catch(e){
+    const signals=await page.evaluate(()=>({challengeMounted:!!document.querySelector('[data-auth-challenge]'),widgetFrame:!!document.querySelector('[data-auth-challenge] iframe'),apiLoaded:!!window.turnstile,unavailableMessage:document.body.innerText.includes('Verifica di sicurezza non disponibile'),configurationError:document.body.innerText.includes('Verifica di sicurezza temporaneamente non disponibile'),authFormError:!!document.querySelector('.sc-auth-form [role=alert]')})).catch(()=>null);
+    console.log('AUTH-021 browser diagnostics',JSON.stringify({profile:name,stage,...diagnostic,signals}));
+    throw e;
+   }
   }finally{await context.close();await browser.close();}
  }
  stage='script unavailable';
@@ -126,4 +153,4 @@ try{
   await expect(page.getByText('Verifica di sicurezza non disponibile.',{exact:false})).toBeVisible({timeout:30000});
   console.log('PASS AUTH-021 blocked script fails closed');
  }finally{await browser.close();}
-}catch(e){console.error('FAIL AUTH-021',stage,e.name);process.exitCode=1;}
+}catch(e){const message=String(e.message??'');const category=/strict mode violation/i.test(message)?'ambiguous-locator':/timeout/i.test(message)?'timeout':/not found/i.test(message)?'fixture-not-found':/overflow/i.test(message)?'responsive-overflow':/expect\(/.test(message)?'assertion':e.name==='AssertionError'?'assertion':'operation';console.error('FAIL AUTH-021',stage,e.name,category);process.exitCode=1;}
