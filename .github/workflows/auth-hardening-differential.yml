@@ -1,0 +1,67 @@
+name: AUTH-HARDENING confronto differenziale
+on:
+  push:
+    branches: ['qa/auth-hardening-differential']
+permissions:
+  contents: read
+jobs:
+  differential:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-no-real-credentials
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      SESTO_TEST_MODE: 'false'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e07235366e937df32d0cc90ba8e241f92572006a
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Confronto sequenziale dei test falliti
+        shell: bash
+        run: |
+          set -eu
+          base=999e38f2d39ceab57204afa70857b2343ea632cc
+          candidate=e07235366e937df32d0cc90ba8e241f92572006a
+          mkdir -p "$RUNNER_TEMP/auth-diff"
+          out="$RUNNER_TEMP/auth-diff"
+          files=(tests/phase3.test.mjs tests/phase32.test.mjs tests/post-release-3.2.test.mjs tests/v14-corsi.test.mjs tests/v15-gestione.test.mjs tests/v25-audit-flussi.test.mjs tests/v3-1-performance-regression.test.mjs tests/v30-secretariat.test.mjs tests/v33-association-redesign.test.mjs tests/v36-admin-report.test.mjs tests/v37-personal-redesign.test.mjs tests/v48-course-instructor-override.test.mjs)
+          git diff --exit-code "$base" "$candidate" -- package-lock.json package.json
+          for pair in "base:$base" "candidate:$candidate"; do
+            label=${pair%%:*}
+            sha=${pair#*:}
+            git checkout --detach "$sha"
+            test "$(git rev-parse HEAD)" = "$sha"
+            status=0
+            node --test --test-reporter=tap "${files[@]}" > "$out/$label.tap" 2>&1 || status=$?
+            echo "$status" > "$out/$label.exit"
+            sed -nE 's/^not ok [0-9]+ - (.*)$/\1/p' "$out/$label.tap" | sort > "$out/$label.failures"
+            cat "$out/$label.failures"
+            grep -E '^# (tests|pass|fail) ' "$out/$label.tap"
+          done
+          diff -u "$out/base.failures" "$out/candidate.failures" > "$out/differential.diff" || true
+          cat "$out/differential.diff"
+          test "$(wc -l < "$out/base.failures")" -eq 18
+          test "$(wc -l < "$out/candidate.failures")" -eq 18
+          test ! -s "$out/differential.diff"
+      - name: Test mirati autenticazione del candidato
+        if: always()
+        run: |
+          git checkout --detach e07235366e937df32d0cc90ba8e241f92572006a
+          set -o pipefail
+          node --test tests/v29-public-auth.test.mjs | tee "$RUNNER_TEMP/auth-diff/auth.tap"
+      - name: Conserva esiti completi
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: auth-differential
+          path: ${{ runner.temp }}/auth-diff/
+          retention-days: 7
