@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {createClient} from '@supabase/supabase-js';
+import {Client} from 'pg';
+import {chromium,webkit,expect} from '@playwright/test';
+const env=process.env, api=new URL(env.NEXT_PUBLIC_SUPABASE_URL), dbUrl=new URL(env.QA_DB_URL), app=new URL(env.NEXT_PUBLIC_SITE_URL);
+for(const [url,port] of [[api,'54321'],[dbUrl,'54322'],[app,'3314']])assert.ok(['localhost','127.0.0.1'].includes(url.hostname)&&url.port===port);
+assert.equal(env.QA_ISOLATED_ENV,'true');
+assert.equal(env.SC_STRUCTURAL_RPC+'/'+env.SC_STRUCTURAL_RPC_RELEASE,'false/false');
+const admin=createClient(api.href,env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+const db=new Client({connectionString:dbUrl.href});await db.connect();
+const accounts=[];
+try{
+ for(const role of ['amministratore','segreteria','socio','istruttore','consigliere_cda','tutore',null]){
+  const label=role??'richiedente',email='auth-qa-'+randomUUID()+'@example.invalid',password=randomBytes(24).toString('hex');
+  const result=await admin.auth.admin.createUser({email,password,email_confirm:true});
+  assert.ok(!result.error,'local synthetic user creation failed');
+  const id=result.data.user.id, marker='AUTH-QA '+randomUUID();
+  await db.query('delete from ruoli_utente where utente_id=$1',[id]);
+  if(role){
+   const person=randomUUID();
+   await db.query('insert into ruoli_utente(utente_id,ruolo) values($1,$2)',[id,role]);
+   await db.query("insert into persone(id,nome,cognome) values($1,'Collaudo',$2)",[person,label]);
+   await db.query("insert into collegamenti_persone values($1,$2,'titolare')",[id,person]);
+  }
+  await db.query("insert into notifiche(utente_id,tipo,riferimento,titolo,messaggio) values($1,'collaudo',$2,$3,'Sintetico')",[id,randomUUID(),marker]);
+  accounts.push({label,email,password,marker});
+ }
+}finally{await db.end();}
+const failures=[];
+for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
+ const browser=await type.launch();
+ try{
+  for(const [index,a] of accounts.entries()){
+   const b=accounts[(index+1)%accounts.length];
+   const context=await browser.newContext({baseURL:app.href,viewport:{width:engine==='webkit'?390:1440,height:900}});
+   try{
+    const page=await context.newPage();
+    const login=async(account)=>{
+     await page.goto('/accedi');
+     await page.locator('input[name=email]').first().fill(account.email);
+     await page.locator('input[name=password]').fill(account.password);
+     await page.getByRole('button',{name:'Accedi',exact:true}).click();
+     await page.waitForURL(u=>!['/accedi','/smista','/'].includes(u.pathname),{timeout:30000});
+     await page.goto('/notifiche');
+     await expect(page.getByText(account.marker,{exact:true})).toBeVisible();
+    };
+    await login(a);
+    const second=await context.newPage();await second.goto('/notifiche');
+    await expect(second.getByText(a.marker,{exact:true})).toBeVisible();
+    await page.bringToFront();
+    await page.getByRole('button',{name:'Esci dal gestionale',exact:true}).click();
+    await expect(page).toHaveURL(u=>u.pathname==='/accedi'&&u.searchParams.get('msg')==='uscita');
+    const denied=await page.request.get('/notifiche',{maxRedirects:0});
+    assert.ok([301,302,303,307,308].includes(denied.status()),'server logout not enforced');
+    await second.bringToFront();
+    const stale=await second.getByText(a.marker,{exact:true}).isVisible();
+    console.log('OBS stale tab immediately after logout:',engine,a.label,stale);
+    await second.reload();
+    await expect(second).toHaveURL(u=>u.pathname==='/accedi');
+    await page.bringToFront();
+    await page.goBack();
+    await expect(page.getByText(a.marker,{exact:true})).toHaveCount(0,{timeout:10000});
+    await login(b);
+    await expect(page.getByText(a.marker,{exact:true})).toHaveCount(0);
+    await second.reload();
+    await second.goto('/notifiche');
+    await expect(second.getByText(b.marker,{exact:true})).toBeVisible();
+    await expect(second.getByText(a.marker,{exact:true})).toHaveCount(0);
+    console.log('PASS logout/history/account switch:',engine,a.label);
+   }catch(error){failures.push(engine+' '+a.label);console.log('FAIL browser scenario:',engine,a.label,error.name);}
+   finally{await context.close();}
+  }
+ }finally{await browser.close();}
+}
+assert.deepEqual(failures,[],'browser scenario failures');

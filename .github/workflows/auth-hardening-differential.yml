@@ -1,57 +1,77 @@
-name: AUTH-HARDENING session regression
+name: AUTH-HARDENING browser session isolation
 on:
   push:
     branches: ['qa/auth-hardening-differential']
 permissions:
   contents: read
 jobs:
-  session:
+  browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 35
     env:
-      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-no-real-credentials
-      NEXT_PUBLIC_SITE_URL: http://localhost:3000
-      SESTO_TEST_MODE: 'false'
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
       SC_STRUCTURAL_RPC: 'false'
       SC_STRUCTURAL_RPC_RELEASE: 'false'
+      SESTO_TEST_MODE: 'true'
+      QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: '3.4.0'
       - run: npm ci --no-audit --no-fund
-      - name: Riproduzione dei difetti sulla base, verifica della correzione
+      - name: Schema locale dalla base integrata già collaudata
         shell: bash
         run: |
-          set -eu
-          git checkout --detach 19eda86b22cf3729cd4695c113e855ffd26b4fc3
-          mkdir -p "$RUNNER_TEMP/auth-session"
-          cp tests/auth-session-hardening.test.mjs "$RUNNER_TEMP/auth-session/regression.mjs"
-          git checkout --detach e07235366e937df32d0cc90ba8e241f92572006a
-          cp "$RUNNER_TEMP/auth-session/regression.mjs" tests/auth-session-hardening.test.mjs
-          status=0
-          node --test tests/auth-session-hardening.test.mjs > "$RUNNER_TEMP/auth-session/base.tap" 2>&1 || status=$?
-          cat "$RUNNER_TEMP/auth-session/base.tap"
-          test "$status" -ne 0
-          grep -E '^not ok [0-9]+ - AUTH-007:' "$RUNNER_TEMP/auth-session/base.tap"
-          grep -E '^not ok [0-9]+ - AUTH-008:' "$RUNNER_TEMP/auth-session/base.tap"
-          grep -E '^ok [0-9]+ - AUTH-009:' "$RUNNER_TEMP/auth-session/base.tap"
-          rm tests/auth-session-hardening.test.mjs
-          git checkout --detach 19eda86b22cf3729cd4695c113e855ffd26b4fc3
-          set -o pipefail
-          node --test tests/auth-session-hardening.test.mjs tests/v29-public-auth.test.mjs | tee "$RUNNER_TEMP/auth-session/candidate.tap"
-      - name: Lint e TypeScript
+          set -euo pipefail
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/auth-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/auth-historical"
+          cp -a "$RUNNER_TEMP/auth-canonical" supabase/migrations
+          if [ ! -f supabase/config.toml ]; then supabase init; fi
+          supabase start > "$RUNNER_TEMP/auth-start.log" 2>&1 || { echo "Local Supabase startup failed"; exit 1; }
+          status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-auth.XXXXXX")
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Applica lo schema integrato solo al laboratorio
+        shell: bash
         run: |
-          npm run lint
-          npm run typecheck
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*) ;; *) exit 1 ;; esac
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE CONT003B_CONT006_CANDIDATE CONT016_EVENTI_CAS_CANDIDATE COURSE_RESPONSIBLE_CANDIDATE COURSE_RESERVATION_PHASE1_CANDIDATE COURSE_RESERVATION_PHASE2_CANDIDATE CONT013_PRESENZE_CAS_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          rm -r supabase/migrations
+          mv "$RUNNER_TEMP/auth-historical" supabase/migrations
+      - name: Build e browser
+        run: |
+          npm run build
+          npx playwright install --with-deps chromium webkit
+      - name: Logout, cambio account, cronologia e schede multiple
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/auth-next.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node scripts/qa-auth-session-isolation.mjs
+      - name: Stop disposable environment
         if: always()
-        with:
-          name: auth-session-regression
-          path: ${{ runner.temp }}/auth-session/
-          retention-days: 7
+        run: supabase stop --no-backup || true
