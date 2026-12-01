@@ -19,10 +19,19 @@ export async function cdaAction(f:FormData){
    if(op==='documenta_qualifica')Object.assign(a,{ammessa_il:date(f,'ammessa_il',true),evidenza_ref:value(f,'evidenza_ref')});
    else Object.assign(a,{dal:date(f,'dal'),al:date(f,'al',op==='crea_carica'),atto_ref:value(f,'atto_ref')});
    if(op==='crea_carica')Object.assign(a,{carica:choice(f,'carica',['presidente','vicepresidente','segretario','tesoriere']),mandato_id:optionalId(f,'mandato_id')});
+  }else if(op==='cessa_mandato'||op==='cessa_qualifica'){
+   dest=ROOT+'?tab='+(op==='cessa_mandato'?'mandati':'libro');
+   if(f.get('conferma')!=='1')throw new Error('Decisione documentata da confermare');
+   a={id:id(f,'id'),data:date(f,'data'),atto_ref:value(f,'atto_ref'),conferma:true};
+   if(op==='cessa_mandato')a.motivo=value(f,'motivo');
+   else Object.assign(a,{causa:choice(f,'causa',['recesso','esclusione','morosita','decesso','rettifica']),comunicata_il:date(f,'comunicata_il',true),ricorso_verificato:f.get('ricorso_verificato')==='1'});
   }else if(op==='classifica'){
    dest=ROOT+'?tab=pratiche';a={adesione_id:id(f,'adesione_id'),categoria:choice(f,'categoria',['nuova_online','nuova_manualizzata','rinnovo','storica']),evidenza_ref:value(f,'evidenza_ref'),presentata_il:date(f,'presentata_il',true),richiesta_id:optionalId(f,'richiesta_id')};
   }else if(op==='crea_seduta'){
    a={data_seduta:date(f,'data_seduta'),modalita:choice(f,'modalita',['presenza','telematica','mista']),luogo:opt(f,'luogo'),periodo_dal:date(f,'periodo_dal',true),periodo_al:date(f,'periodo_al',true),eletti:Number(choice(f,'eletti',['3','5','7'])),verifica_ref:value(f,'verifica_ref')};
+  }else if(op==='convoca_seduta'||op==='annulla_seduta'){
+   const sid=id(f,'id');dest=ROOT+'?tab=sedute&id='+sid;
+   a={id:sid,atto_ref:value(f,'atto_ref'),conferma:f.get('conferma')==='1'};
   }else if(op==='salva_presenze'){
    const sid=id(f,'id');dest=ROOT+'?tab=sedute&id='+sid;
    const chair=id(f,'presiede'),secretary=id(f,'verbalizza');

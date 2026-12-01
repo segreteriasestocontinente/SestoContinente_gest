@@ -21,6 +21,8 @@ export async function GET(request:Request){
  ]);
  if(err1||err2||err3)return NextResponse.json({ok:false,error:'Generazione notifiche non riuscita'},{status:500});
  const {data:reservations,error:reservationError}=await db.rpc('genera_promemoria_riserve');
+ let cdaNotices:unknown=null;let cdaNoticeError=false;
+ if(process.env.CDA_V14_BETA==='1'){const {data,error}=await db.rpc('genera_avvisi_cda_beta');cdaNotices=data;cdaNoticeError=Boolean(error);}
  let sent=0;let failed=0;let skipped=0;let scanned=0;let scanLimited=false;
  // Abilitazione separata: attivare solo dopo la bonifica dei dati di collaudo.
  const resendKey=process.env.RESEND_API_KEY,from=process.env.EMAIL_FROM;
@@ -38,7 +40,7 @@ export async function GET(request:Request){
   let cursor:{creata_il:string;id:string}|null=null;
   while(!stop&&scanned<maxScanned&&attempted<maxAttempts&&Date.now()<=deadline){
    let query=db.from('notifiche')
-    .select('id,utente_id,tipo,riferimento,titolo,messaggio,creata_il').neq('tipo','sollecito_certificato').neq('tipo','riserva_corso').is('email_inviata_il',null).gte('creata_il',recent)
+    .select('id,utente_id,tipo,riferimento,titolo,messaggio,creata_il').neq('tipo','sollecito_certificato').neq('tipo','riserva_corso').neq('tipo','cda_rigetto').neq('tipo','cda_morosita').neq('tipo','cda_mandato').neq('tipo','cda_assenze').is('email_inviata_il',null).gte('creata_il',recent)
     .order('creata_il',{ascending:true}).order('id',{ascending:true}).limit(Math.min(pageSize,maxScanned-scanned));
    if(cursor)query=query.or(`creata_il.gt.${cursor.creata_il},and(creata_il.eq.${cursor.creata_il},id.gt.${cursor.id})`);
    const {data:notifications,error:readError}=await query;
@@ -68,6 +70,6 @@ export async function GET(request:Request){
   }
   scanLimited=scanned>=maxScanned||attempted>=maxAttempts||Date.now()>deadline;
  }
- return NextResponse.json({ok:!reservationError,reservationError:Boolean(reservationError),createPersonal:personal??0,createOrganizational:organizational??0,createCards:cards??0,createReservations:reservations??0,emailSent:sent,emailFailed:failed,
+ return NextResponse.json({ok:!reservationError,reservationError:Boolean(reservationError),createPersonal:personal??0,createOrganizational:organizational??0,createCards:cards??0,createReservations:reservations??0,cdaNotices,cdaNoticeError,emailSent:sent,emailFailed:failed,
   emailConfigured:Boolean(resendKey&&from),automaticEnabled,emailSkipped:skipped,emailScanned:scanned,emailScanLimited:scanLimited},{status:reservationError?500:200,headers:{'Cache-Control':'no-store'}});
 }

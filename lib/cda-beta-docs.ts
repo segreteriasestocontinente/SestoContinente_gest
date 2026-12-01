@@ -69,7 +69,7 @@ function wrap(s:string,width:number,font:PDFFont,size:number):string[]{
 }
 export async function renderCdaPdf(m:Model):Promise<Buffer>{
  const doc=await PDFDocument.create({updateMetadata:false}),normal=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold);
- const W=595.28,H=841.89,L=44,R=W-44,B=R-L;let y=0;let page:PDFPage;
+ const W=595.28,H=841.89,L=44,R=W-44,B=R-L;let y=0;let page!:PDFPage;
  const put=(s:string,x:number,top:number,size=10,b=false,color=ink)=>page.drawText(s,{x,y:H-top,size,font:b?bold:normal,color});
  const line=(top:number)=>page.drawLine({start:{x:L,y:H-top},end:{x:R,y:H-top},color:grey,thickness:.8});
  const start=()=>{page=doc.addPage([W,H]);page.drawRectangle({x:L,y:H-37,width:B,height:3,color:teal});put('A.S.D. SUBACQUEA SESTO CONTINENTE',L,57,14,true,navy);put(m.marker,L,75,9,true,teal);line(87);y=107};

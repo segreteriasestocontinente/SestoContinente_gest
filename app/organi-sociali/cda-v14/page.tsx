@@ -1,14 +1,14 @@
 import {redirect} from 'next/navigation';
 import {PageHeader,Alert,ButtonLink} from '@/components/ui/Primitives';
 import {cdaClient,cdaDocumentClient,cdaPage,pageNo,UUID,ROOT,PERSONAL,record,rendererConfigured} from '@/lib/cda-beta';
-import {Msg,Pager,Search,Mandates,Practices,Sessions,SessionDetail,Notices,Appeals} from '@/components/cda-beta/Panel';
+import {Msg,Pager,Search,Mandates,Practices,Sessions,SessionDetail,Notices,Appeals,MemberBook} from '@/components/cda-beta/Panel';
 import {DocumentVersions,ConfirmationList} from '@/components/cda-beta/Documents';
 export const dynamic='force-dynamic';export const runtime='nodejs';
 export default async function CdaBeta({searchParams}:{searchParams:Promise<{tab?:string;p?:string;q?:string;id?:string;msg?:string;vp?:string;versions?:string}>}){
  const call=await cdaClient();let s;try{s=await call('scope')}catch{return <Alert tone="warning">Modulo CdA non disponibile. Il gestionale precedente resta operativo.</Alert>}
  if(s.board!==true)redirect('/?msg=permessi');
  const staff=s.staff===true,params=await searchParams,p=pageNo(params.p),q=typeof params.q==='string'?params.q.slice(0,100):'';
- const tabs=[['sedute','Sedute'],['mandati','Mandati e cariche'],['morosita','Avvisi'],['conferme','Conferme'],...(staff?[['pratiche','Pratiche'],['ricorsi','Ricorsi']]:[])];
+ const tabs=[['sedute','Sedute'],['mandati','Mandati e cariche'],['morosita','Avvisi'],['conferme','Conferme'],...(staff?[['pratiche','Pratiche'],['libro','Libro associati'],['ricorsi','Ricorsi']]:[])];
  const tab=tabs.some(x=>x[0]===params.tab)?params.tab!:'sedute';
  const base=ROOT+'?tab='+tab+(q?'&q='+encodeURIComponent(q):'');
  let content;
@@ -25,6 +25,7 @@ export default async function CdaBeta({searchParams}:{searchParams:Promise<{tab?
   }else if(tab==='sedute'){const data=await cdaPage(call,'sedute',p);content=<><Sessions data={data} staff={staff}/><Pager data={data} base={base}/></>}
   else if(tab==='mandati'){const data=await cdaPage(call,'mandati',p),people=staff?await cdaPage(call,'persone',p,{q}):null,roles=staff?await cdaPage(call,'cariche',p):null;content=<>{staff&&<Search tab={tab} q={q}/>}<Mandates data={data} people={people} roles={roles} staff={staff}/><Pager data={{...data,more:data.more||Boolean(people?.more)||Boolean(roles?.more)}} base={base}/></>}
   else if(tab==='pratiche'){const data=await cdaPage(call,'pratiche',p,{q});content=<><Search tab={tab} q={q}/><Practices data={data}/><Pager data={data} base={base}/></>}
+  else if(tab==='libro'){const data=await cdaPage(call,'libro',p,{q});content=<><Search tab={tab} q={q}/><MemberBook data={data}/><Pager data={data} base={base}/></>}
   else if(tab==='morosita'){const data=await cdaPage(call,'morosita',p);content=<><Notices data={data} staff={staff}/><Pager data={data} base={base}/></>}
   else if(tab==='ricorsi'){const data=await cdaPage(call,'ricorsi_staff',p),written=await cdaPage(call,'rigetti_staff',p);content=<><Appeals data={data} written={written}/><Pager data={{...data,more:data.more||written.more}} base={base}/></>}
   else{const dc=await cdaDocumentClient(),data=await cdaPage(dc,'candidature',p);content=<><ConfirmationList data={data} personal={false}/><Pager data={data} base={base}/></>}
