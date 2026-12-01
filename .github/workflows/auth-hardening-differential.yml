@@ -1,53 +1,80 @@
-name: AUTH-HARDENING throttling and recovery
+name: AUTH-HARDENING local recovery and rate limits
 on:
   push:
     branches: ['qa/auth-hardening-differential']
 permissions:
   contents: read
 jobs:
-  regression:
+  browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 35
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-no-real-credentials
-      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
       SC_STRUCTURAL_RPC: 'false'
       SC_STRUCTURAL_RPC_RELEASE: 'false'
+      SESTO_TEST_MODE: 'true'
+      QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: '3.4.0'
       - run: npm ci --no-audit --no-fund
-      - name: Reproduce on base and verify exact candidate
+      - name: Schema locale dalla base integrata già collaudata
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/auth-recovery"
-          git checkout --detach 99131d875cc78d2b91a2a4b31784ce563d048115
-          cp tests/v29-public-auth.test.mjs "$RUNNER_TEMP/auth-recovery/new.mjs"
-          git checkout --detach 4430390478ae355da2e1e5f3dc397bffb0884799
-          cp "$RUNNER_TEMP/auth-recovery/new.mjs" tests/v29-public-auth.test.mjs
-          status=0
-          node --test --test-name-pattern='AUTH-01[12]:' tests/v29-public-auth.test.mjs > "$RUNNER_TEMP/auth-recovery/base.tap" 2>&1 || status=$?
-          cat "$RUNNER_TEMP/auth-recovery/base.tap"
-          test "$status" -ne 0
-          grep -E '^not ok [0-9]+ - AUTH-011:' "$RUNNER_TEMP/auth-recovery/base.tap"
-          grep -E '^not ok [0-9]+ - AUTH-012:' "$RUNNER_TEMP/auth-recovery/base.tap"
-          git restore tests/v29-public-auth.test.mjs
-          git checkout --detach 99131d875cc78d2b91a2a4b31784ce563d048115
-          node --test tests/v29-public-auth.test.mjs | tee "$RUNNER_TEMP/auth-recovery/candidate.tap"
-      - name: Lint and TypeScript
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/auth-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/auth-historical"
+          cp -a "$RUNNER_TEMP/auth-canonical" supabase/migrations
+          if [ ! -f supabase/config.toml ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          python3 scripts/qa-local-config.py
+          python3 -c 'import tomllib; c=tomllib.load(open("supabase/config.toml","rb")); print("Local auth rate limits:",c["auth"].get("rate_limit",{})); print("Local recovery cooldown:",c["auth"]["email"].get("max_frequency")); print("Local OTP expiry:",c["auth"]["email"].get("otp_expiry"))'
+          supabase start > "$RUNNER_TEMP/auth-start.log" 2>&1 || { echo "Local Supabase startup failed"; exit 1; }
+          status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-auth.XXXXXX")
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Applica lo schema integrato solo al laboratorio
+        shell: bash
         run: |
-          npm run lint
-          npm run typecheck
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*) ;; *) exit 1 ;; esac
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE CONT003B_CONT006_CANDIDATE CONT016_EVENTI_CAS_CANDIDATE COURSE_RESPONSIBLE_CANDIDATE COURSE_RESERVATION_PHASE1_CANDIDATE COURSE_RESERVATION_PHASE2_CANDIDATE CONT013_PRESENZE_CAS_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          rm -r supabase/migrations
+          mv "$RUNNER_TEMP/auth-historical" supabase/migrations
+      - name: Build e browser
+        run: |
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Recovery email, expired/reused links and local cooldown
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/auth-next.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node scripts/qa-auth-recovery-isolated.mjs
+      - name: Stop disposable environment
         if: always()
-        with:
-          name: auth-recovery-regression
-          path: ${{ runner.temp }}/auth-recovery/
-          retention-days: 7
+        run: supabase stop --no-backup || true
