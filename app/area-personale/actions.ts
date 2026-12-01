@@ -3,6 +3,14 @@ import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireUser} from '@/lib/security';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** Informational read only. The existing enrollment action remains authoritative. */
+export async function previewCourseRequirements(persona:string,edizione:string){
+ if(!uuid.test(persona)||!uuid.test(edizione))return null;
+ const {supabase}=await requireUser();
+ const {data,error}=await supabase.rpc('anteprima_requisiti_corso_ux',{p_persona:persona,p_edizione:edizione});
+ if(error||!data||typeof data!=='object'||!Array.isArray(data.blocchi)||!data.blocchi.every((x:unknown)=>typeof x==='string'))return null;
+ return data.blocchi as string[];
+}
 export async function askForCourse(form:FormData){
  const {supabase}=await requireUser();
  const p_persona=String(form.get('persona_id')??'');
