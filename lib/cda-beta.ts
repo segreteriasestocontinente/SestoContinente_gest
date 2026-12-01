@@ -25,3 +25,14 @@ export async function cdaPage(call:Call,op:string,p:number,args:Record<string,un
  if(!Array.isArray(r.items)||r.items.length>25||typeof r.more!=='boolean'||r.page!==p)throw new Error('Pagina CdA non valida');
  return {items:records(r.items),more:r.more,page:p};
 }
+
+export async function cdaDocumentClient():Promise<Call>{
+ if(process.env.CDA_V14_BETA!=='1')notFound();
+ const {supabase}=await requireUser();
+ return async(op,args={})=>{
+  const {data,error}=await supabase.rpc('cda_beta_documenti',{p_op:op,p_args:args});
+  if(error||data==null)throw new Error('Operazione documentale CdA non disponibile');
+  return record(data);
+ };
+}
+export const rendererConfigured=()=>/^[a-f0-9]{64}$/.test(process.env.CDA_V14_RENDER_KEY??'');
