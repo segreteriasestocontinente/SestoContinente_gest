@@ -1,11 +1,11 @@
-name: AUTH-HARDENING final isolated rollback and rate limit
+name: AUTH-021 isolated provider rate-limit verification
 on:
   push:
     branches: ['qa/auth-hardening-differential']
 permissions:
   contents: read
 jobs:
-  browser:
+  rate_limit:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -48,48 +48,16 @@ jobs:
           supabase status --output env > "$status"
           work=$(mktemp -d "$RUNNER_TEMP/sesto-auth.XXXXXX")
           python3 scripts/qa-local-status.py "$status" "$work"
-      - name: Applica lo schema integrato solo al laboratorio
+      - name: Read effective local Auth rate configuration
         shell: bash
         run: |
           set -euo pipefail
-          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*) ;; *) exit 1 ;; esac
-          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE CONT003B_CONT006_CANDIDATE CONT016_EVENTI_CAS_CANDIDATE COURSE_RESPONSIBLE_CANDIDATE COURSE_RESERVATION_PHASE1_CANDIDATE COURSE_RESERVATION_PHASE2_CANDIDATE CONT013_PRESENZE_CAS_CANDIDATE; do
-            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
-          done
-          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
-          rm -r supabase/migrations
-          mv "$RUNNER_TEMP/auth-historical" supabase/migrations
-      - name: Build e browser
-        run: |
-          npm run build
-          git worktree add --detach "$RUNNER_TEMP/auth-fallback" 999e38f2d39ceab57204afa70857b2343ea632cc
-          (cd "$RUNNER_TEMP/auth-fallback"; npm ci --no-audit --no-fund; npm run build)
-          npx playwright install --with-deps chromium
-      - name: Candidate and rollback, sequentially on the same local schema
-        shell: bash
-        run: |
-          set -euo pipefail
-          run_server() {
-            local dir="$1" phase="$2"
-            (
-              cd "$dir"
-              exec node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3314
-            ) > "$RUNNER_TEMP/auth-${phase}.log" 2>&1 &
-            server=$!
-            trap 'kill "$server" 2>/dev/null || true' EXIT
-            for i in $(seq 1 60); do
-              if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
-              sleep 2
-            done
-            curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-            node "$GITHUB_WORKSPACE/scripts/qa-auth-final-isolated.mjs" "$phase"
-            kill "$server"
-            wait "$server" || true
-            trap - EXIT
-          }
-          run_server "$GITHUB_WORKSPACE" candidate
-          run_server "$RUNNER_TEMP/auth-fallback" rollback
-          node scripts/qa-auth-final-isolated.mjs limits
+          auth_container=$(docker ps --format '{{.Names}}' | grep '^supabase_auth_' | head -n 1)
+          test -n "$auth_container"
+          docker inspect --format '{{.Config.Image}}' "$auth_container"
+          docker inspect "$auth_container" | python3 -c 'import json,sys; e=json.load(sys.stdin)[0]["Config"]["Env"]; print("\n".join(x for x in e if x.split("=")[0].startswith("GOTRUE_RATE_LIMIT_") and x.split("=")[-1].isdigit()))'
+      - name: Bounded isolated synthetic account rejection and rate limiting
+        run: node scripts/qa-auth-rate-limit-isolated.mjs
       - name: Stop disposable environment
         if: always()
         run: |
