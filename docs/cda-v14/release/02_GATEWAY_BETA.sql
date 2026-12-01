@@ -52,6 +52,7 @@ BEGIN
    v_persona:=(p_args->>'persona_id')::uuid; v_data:=nullif(p_args->>'ammessa_il','')::date; v_ref:=btrim(p_args->>'evidenza_ref');
    IF coalesce(length(v_ref),0) NOT BETWEEN 1 AND 500 OR v_data>(now() AT TIME ZONE 'Europe/Rome')::date THEN RAISE EXCEPTION 'Evidenza storica non valida'; END IF;
    INSERT INTO public.qualifiche_associative(persona_id,origine,ammessa_il,evidenza_ref) VALUES(v_persona,'storica_documentata',v_data,v_ref) RETURNING id INTO v_id;
+   INSERT INTO public.eventi_qualifica_associativa(qualifica_id,tipo,data_evento,evidenza_ref) VALUES(v_id,'riconciliazione_storica',v_data,v_ref);
   WHEN 'classifica' THEN
    v_id:=(p_args->>'adesione_id')::uuid; v_cat:=p_args->>'categoria'; v_ref:=btrim(p_args->>'evidenza_ref'); v_data:=nullif(p_args->>'presentata_il','')::date;
    IF v_cat IS NULL OR v_cat NOT IN ('nuova_online','nuova_manualizzata','rinnovo','storica') OR coalesce(length(v_ref),0) NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'Classificazione non documentata'; END IF;
