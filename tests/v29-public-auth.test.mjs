@@ -183,7 +183,7 @@ test('AuthForm: successo mantiene il pulsante occupato e non mostra errori; rifi
   const events=[],state=[];
   const react={useId:()=> 'test',useEffect:()=>{},useRef:value=>({current:value}),useState:value=>{const i=state.length;state.push(value);return [value,v=>{state[i]=v;events.push([i,v]);}];}};
   const jsx=(type,props)=>({type,props});
-  const deps={'react':react,'react/jsx-runtime':{jsx,jsxs:jsx},'@/components/ui/Primitives':{Button:'button',Alert:'alert'}};
+  const deps={'react':react,'react/jsx-runtime':{jsx,jsxs:jsx},'@/components/ui/Primitives':{Button:'button',Alert:'alert'},'@/components/TurnstileChallenge':{default:'challenge'}};
   const exports={};
   const data=form({email:'user@example.test',password:'synthetic'});
   const browser={location:{replace:path=>events.push(['navigate',path])}};
@@ -275,4 +275,27 @@ test('AUTH-012: recovery callback handles provider exceptions and temporary fail
   }
   assert.doesNotMatch(JSON.stringify(warnings),/synthetic-secret/);
  }finally{console.warn=original;}
+});
+
+test('AUTH-021 Turnstile: all four actions fail closed without token and forward it once',async()=>{
+ const saved={...process.env};const calls=[];
+ process.env.SC_TURNSTILE_ENABLED='true';process.env.SC_TURNSTILE_SITE_KEY='synthetic-real-site-key';process.env.NEXT_PUBLIC_SITE_URL='https://example.test';
+ try{
+ const auth={signInWithPassword:async p=>{calls.push(p.options);return {data:{session:{}},error:null};},signUp:async p=>{calls.push(p.options);return {data:{session:null},error:null};},resetPasswordForEmail:async(e,p)=>{calls.push(p);return {error:null};},resend:async p=>{calls.push(p.options);return {error:null};}};
+ const m=mock({auth}),payload={email:'user@example.test',password:'synthetic password',confirm:'synthetic password',presa_visione:'on',privacy_versione_vista:'1',immagini_versione_vista:'1',immagini_checkbox:'1'};
+ for(const action of [m.actions.loginAction,m.actions.registerAction,m.actions.recoverAction,m.actions.resendVerificationAction]){
+  assert.match((await action(form(payload))).error,/verifica di sicurezza/i);
+  const duplicate=form({...payload,captchaToken:'synthetic'});duplicate.append('captchaToken','duplicate');assert.ok((await action(duplicate)).error);
+ }
+ assert.equal(calls.length,0);
+ for(const action of [m.actions.loginAction,m.actions.registerAction,m.actions.recoverAction,m.actions.resendVerificationAction])assert.equal((await action(form({...payload,captchaToken:'synthetic-token'}))).error,undefined);
+ assert.equal(calls.length,4);for(const call of calls)assert.equal(call.captchaToken,'synthetic-token');
+ delete process.env.SC_TURNSTILE_SITE_KEY;
+ assert.match((await m.actions.loginAction(form(payload))).error,/temporaneamente/);
+ process.env.SC_TURNSTILE_SITE_KEY='1x00000000000000000000AA';
+ assert.equal((await m.actions.authCaptchaConfig()).siteKey,null);
+ process.env.SC_TURNSTILE_ENABLED='false';
+ assert.equal((await m.actions.loginAction(form(payload))).next,'/smista');
+ assert.equal(calls.at(-1),undefined);
+ }finally{for(const key of ['SC_TURNSTILE_ENABLED','SC_TURNSTILE_SITE_KEY','NEXT_PUBLIC_SITE_URL']){if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];}}
 });

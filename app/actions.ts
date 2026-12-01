@@ -18,7 +18,29 @@ const asText = (form: FormData, field: string) => String(form.get(field) ?? '').
 const passwordText = (form: FormData, field: string) => String(form.get(field) ?? '');
 const go = (path: string, msg: string) => redirect(`${path}?msg=${msg}`);
 
+
+// Public site key only. The secret stays in Supabase Auth; never validate twice.
+function captchaConfig(){
+ const enabled=process.env.SC_TURNSTILE_ENABLED==='true';
+ const key=process.env.SC_TURNSTILE_SITE_KEY?.trim()??'';
+ if(!enabled)return {enabled:false,siteKey:null};
+ let local=false;
+ try{local=process.env.QA_ISOLATED_ENV==='true'&&[process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.NEXT_PUBLIC_SITE_URL].every(v=>['localhost','127.0.0.1'].includes(new URL(v??'').hostname));}catch{}
+ const testKey=/^[123]x0{20}(AA|AB|BB|FF)$/.test(key);
+ return {enabled:true,siteKey:/^[A-Za-z0-9_-]{10,100}$/.test(key)&&(!testKey||local)?key:null};
+}
+export async function authCaptchaConfig(){return captchaConfig();}
+function captchaSubmission(form:FormData){
+ const config=captchaConfig();
+ if(!config.enabled)return {options:{}};
+ if(!config.siteKey)return {error:'Verifica di sicurezza temporaneamente non disponibile. Contatta la segreteria.',httpStatus:503 as const};
+ const values=form.getAll('captchaToken'),token=values[0];
+ if(values.length!==1||typeof token!=='string'||!token.trim()||token.length>2048)return {error:'Completa la verifica di sicurezza e riprova.',httpStatus:400 as const};
+ return {options:{captchaToken:token}};
+}
+
 export async function registerAction(form: FormData) {
+ const captcha=captchaSubmission(form);if(captcha.error)return {error:captcha.error,httpStatus:captcha.httpStatus};
   const email = asText(form, 'email').toLowerCase();
   const password = passwordText(form, 'password');
   if (!email.includes('@'))return {error:'Inserisci un indirizzo email valido.',field:'email'};
@@ -35,16 +57,18 @@ export async function registerAction(form: FormData) {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data:{presa_visione:'si',versione_privacy:legal.versione,immagini:scelta,versione_immagini:legal.test?'TEST-COLLAUDO-1':versioneImmagini},emailRedirectTo: `${origin}/auth/callback?next=%2Frichiesta%2Fnuova` },
+    options: { ...captcha.options,data:{presa_visione:'si',versione_privacy:legal.versione,immagini:scelta,versione_immagini:legal.test?'TEST-COLLAUDO-1':versioneImmagini},emailRedirectTo: `${origin}/auth/callback?next=%2Frichiesta%2Fnuova` },
   });
   if (error) return {error:'Registrazione non completata. Controlla i dati o riprova.'};
   return {next:data.session?'/smista' as const:'/registrati?ok=verifica' as const};
 }
 
 export async function loginAction(form: FormData) {
+ const captcha=captchaSubmission(form);if(captcha.error)return {error:captcha.error,httpStatus:captcha.httpStatus};
   const supabase = await createClient();
   const { data,error } = await supabase.auth.signInWithPassword({
     email: asText(form, 'email').toLowerCase(), password: passwordText(form, 'password'),
+    ...(captcha.options?.captchaToken?{options:captcha.options}:{}),
   });
   if (error) {
     // Registra soltanto categorie predefinite, mai messaggi del provider,
@@ -55,6 +79,7 @@ export async function loginAction(form: FormData) {
     const category=limited?'rate_limited':unavailable?'provider_unavailable':
       error.code==='invalid_credentials'?'credentials_rejected':error.code==='email_not_confirmed'?'unverified':'provider_rejected';
     console.warn('[auth.login.provider]',{category});
+    if(error.code==='captcha_failed')return {error:'Verifica di sicurezza non riuscita. Riprova.',httpStatus:400 as const};
     if(limited)return {error:'Troppi tentativi di accesso. Attendi prima di riprovare.',httpStatus:429 as const};
     if(unavailable)return {error:'Accesso temporaneamente non disponibile. Riprova.',httpStatus:503 as const};
     return {error:error.code==='email_not_confirmed'?'Verifica prima la tua email. Puoi richiedere un nuovo messaggio nella pagina Accedi.':'Email o password non corrette, oppure accesso temporaneamente non disponibile.'};
@@ -76,6 +101,7 @@ export async function logoutAction() {
 }
 
 export async function recoverAction(form: FormData) {
+ const captcha=captchaSubmission(form);if(captcha.error)return {error:captcha.error,httpStatus:captcha.httpStatus};
   const email = asText(form, 'email').toLowerCase();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return {error:'Controlla l’indirizzo email.',field:'email'};
   const origin = process.env.NEXT_PUBLIC_SITE_URL;
@@ -92,7 +118,7 @@ export async function recoverAction(form: FormData) {
   // Non registrare indirizzi email, token o il testo dell'errore del provider.
   try {
     const supabase=await createClient();
-    const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:callback.href});
+    const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:callback.href,...captcha.options});
     if(error)console.warn('[auth.recovery] richiesta non completata',{code:typeof error.code==='string'&&/^[a-z0-9_]{1,80}$/.test(error.code)?error.code:'unknown',status:typeof error.status==='number'?error.status:undefined});
   } catch {
     console.warn('[auth.recovery] errore di comunicazione con il servizio di autenticazione');
@@ -101,10 +127,11 @@ export async function recoverAction(form: FormData) {
 }
 
 export async function resendVerificationAction(form:FormData){
+ const captcha=captchaSubmission(form);if(captcha.error)return {error:captcha.error,httpStatus:captcha.httpStatus};
  const email=asText(form,'email');const origin=process.env.NEXT_PUBLIC_SITE_URL;
  if(!origin||!email.includes('@'))return {error:'Controlla l’indirizzo email.'};
  const supabase=await createClient();
- await supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:origin+'/auth/callback?next=%2Frichiesta%2Fnuova'}});
+ await supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:origin+'/auth/callback?next=%2Frichiesta%2Fnuova',...captcha.options}});
  return {notice:'Se l’account richiede una verifica e la richiesta è stata accettata, riceverai un nuovo messaggio.'};
 }
 

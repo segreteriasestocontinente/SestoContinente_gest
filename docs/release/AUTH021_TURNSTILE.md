@@ -1,0 +1,9 @@
+# AUTH-021 — Turnstile activation and rollback
+
+Candidate only. No hosted settings changed. No dependencies or SQL migrations.
+- Runtime server variables: SC_TURNSTILE_ENABLED=true and SC_TURNSTILE_SITE_KEY=<public sitekey>. Default disabled. Never put the secret key in Vercel/client code; Supabase Auth owns verification.
+- Cloudflare Managed widget, free plan, allow exact production hostnames actually used by members. Test keys only on isolated loopback QA.
+- Activate only after explicit release approval: prepare widget and matching secret; deploy tested candidate with app flag and sitekey while Supabase CAPTCHA remains OFF; verify widget and all four forms on canonical and supported alias hostnames; then enable Turnstile in Supabase dashboard with matching secret. The short transitional window is not a certified protected state. Verify login, sign-up, recovery and resend with synthetic accounts and no-token native endpoint rejection, then record gate. Never leave provider ON if the app cannot supply tokens. Existing sessions and callback links do not require new challenges.
+- Rollback order: disable CAPTCHA in Supabase first, confirm accessible login; disable app flag or roll back to verified previous deployment; check login/logout, session and recovery. No database changes. If provider toggle cannot be reverted, keep token-capable candidate; do not roll back to token-less app.
+- If Cloudflare is unavailable, the enabled form fails closed; no bypass. Communicate privacy notice change (external challenge provider) before activation. Email rate quota remains unchanged.
+- Browser automation with Cloudflare dummy keys is integration evidence, not proof of real bot detection or physical iOS testing. Real keys and a controlled production smoke test require separate authorization.
