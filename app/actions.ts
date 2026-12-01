@@ -46,8 +46,23 @@ export async function loginAction(form: FormData) {
   const { data,error } = await supabase.auth.signInWithPassword({
     email: asText(form, 'email').toLowerCase(), password: passwordText(form, 'password'),
   });
-  if (error) return {error:error.code==='email_not_confirmed'?'Verifica prima la tua email. Puoi richiedere un nuovo messaggio nella pagina Accedi.':'Email o password non corrette, oppure accesso temporaneamente non disponibile.'};
-  if(!data?.session)return {error:'Accesso temporaneamente non disponibile. Riprova.'};
+  if (error) {
+    // Registra soltanto categorie predefinite, mai messaggi del provider,
+    // credenziali, indirizzi, token o altri identificativi.
+    const unavailable=error.name==='AuthRetryableFetchError'||error.status===0||error.status===408||
+      (typeof error.status==='number'&&error.status>=500)||error.code==='request_timeout'||error.code==='unexpected_failure';
+    const limited=error.status===429||error.code==='over_request_rate_limit';
+    const category=limited?'rate_limited':unavailable?'provider_unavailable':
+      error.code==='invalid_credentials'?'credentials_rejected':error.code==='email_not_confirmed'?'unverified':'provider_rejected';
+    console.warn('[auth.login.provider]',{category});
+    if(limited)return {error:'Troppi tentativi di accesso. Attendi prima di riprovare.'};
+    if(unavailable)return {error:'Accesso temporaneamente non disponibile. Riprova.'};
+    return {error:error.code==='email_not_confirmed'?'Verifica prima la tua email. Puoi richiedere un nuovo messaggio nella pagina Accedi.':'Email o password non corrette, oppure accesso temporaneamente non disponibile.'};
+  }
+  if(!data?.session){
+    console.warn('[auth.login.provider]',{category:'missing_session'});
+    return {error:'Accesso temporaneamente non disponibile. Riprova.'};
+  }
   // Il redirect Next.js lancia un segnale che un catch del form può scambiare
   // per un errore. Restituiamo invece un esito esplicito dopo il login riuscito.
   return {next:'/smista' as const};

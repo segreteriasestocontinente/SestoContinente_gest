@@ -221,3 +221,33 @@ test('Login endpoint: same-origin only, no caching, one explicit navigation targ
  assert.match(read('app/accedi/page.tsx'),/action=\{loginAction\} loginEndpoint/);
  assert.match(read('components/AuthForm.tsx'),/fetch\('\/auth\/login'/);
 });
+
+test('AUTH-HARDENING: distingue indisponibilità e throttling senza registrare dati personali',async()=>{
+ const warnings=[],original=console.warn;console.warn=(...v)=>warnings.push(v);
+ try{
+  for(const [providerError,expected,category] of [
+   [{name:'AuthRetryableFetchError',status:0,message:'private@example.test'},/temporaneamente non disponibile/,'provider_unavailable'],
+   [{status:503,message:'private@example.test'},/temporaneamente non disponibile/,'provider_unavailable'],
+   [{status:429,message:'private@example.test'},/Troppi tentativi/,'rate_limited'],
+   [{code:'invalid_credentials',status:400,message:'private@example.test'},/Email o password/,'credentials_rejected']
+  ]){
+   const m=mock({auth:{signInWithPassword:async()=>({data:{session:null},error:providerError})}});
+   const result=await m.actions.loginAction(form({email:'private@example.test',password:'synthetic-secret'}));
+   assert.match(result.error,expected);assert.equal(result.next,undefined);
+   assert.equal(warnings.at(-1)[1].category,category);
+  }
+  assert.doesNotMatch(JSON.stringify(warnings),/private@example\.test|synthetic-secret/);
+ }finally{console.warn=original;}
+});
+test('AUTH-HARDENING: traccia il POST prima del provider e le eccezioni senza dati sensibili',async()=>{
+ const logs=[],original=console.info;console.info=(...v)=>logs.push(v);
+ try{
+  const {POST}=load('app/auth/login/route.ts',{'@/app/actions':{loginAction:async()=>{throw Error('private@example.test synthetic-secret');}}});
+  const response=await POST(new Request('https://example.test/auth/login',{method:'POST',headers:{host:'example.test',origin:'https://example.test','sec-fetch-site':'same-origin'},body:form({email:'private@example.test',password:'synthetic-secret'})}));
+  assert.equal(response.status,503);
+  const ref=response.headers.get('x-auth-reference');assert.match(ref,/^[0-9a-f-]{36}$/);
+  assert.deepEqual(logs.map(v=>v[1].stage),['received','provider_start','exception']);
+  assert.ok(logs.every(v=>v[1].reference===ref));
+  assert.doesNotMatch(JSON.stringify(logs),/private@example\.test|synthetic-secret/);
+ }finally{console.info=original;}
+});
