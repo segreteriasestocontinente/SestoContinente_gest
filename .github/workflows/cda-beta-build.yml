@@ -1,0 +1,27 @@
+name: CDA v1.4 Beta - build minima
+on:
+  push:
+    branches: ['integration/cda-v14-beta']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-no-real-credentials
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      SESTO_TEST_MODE: 'false'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      CDA_V14_BETA: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
