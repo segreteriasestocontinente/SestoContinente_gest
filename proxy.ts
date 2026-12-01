@@ -9,10 +9,17 @@ export async function proxy(request: NextRequest) {
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll() { return request.cookies.getAll(); },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet, headers) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+        const previous=response;
         response = NextResponse.next({ request });
+        // Preserve cookies from earlier writes during the same request.
+        previous.cookies.getAll().forEach(cookie=>response.cookies.set(cookie));
         cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+        // SSR >= 0.10 supplies anti-cache headers when refreshing a session.
+        // Never allow a response carrying updated auth cookies to enter a shared cache.
+        if(headers)Object.entries(headers).forEach(([name,value])=>response.headers.set(name,value));
+        response.headers.set('Cache-Control','private, no-store');
       },
     },
   });
