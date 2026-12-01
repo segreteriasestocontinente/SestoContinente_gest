@@ -5,13 +5,13 @@ import {informativaRegistrazione} from '@/lib/registrazione';
 import {getNavigationAccess} from '@/lib/navigation-access';
 import {redirect} from 'next/navigation';
 import Link from 'next/link';
-import {registerAction} from '@/app/actions';
+import {registerAction,authCaptchaConfig} from '@/app/actions';
 import {queryMessage} from '@/lib/security';
 import {Alert,ButtonLink} from '@/components/ui/Primitives';
 import AuthForm from '@/components/AuthForm';
 import PasswordField from '@/components/PasswordField';
 export default async function Register({searchParams}:{searchParams:Promise<{msg?:string;ok?:string}>}){
- const [{msg,ok},access]=await Promise.all([searchParams,getNavigationAccess()]);
+ const [{msg,ok},access,captcha]=await Promise.all([searchParams,getNavigationAccess(),authCaptchaConfig()]);
  if(access.enabled)redirect('/smista');
  const initialLegal=informativaRegistrazione();
  const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.test?await (await import('@/lib/legal-documents')).managedRegistration(initialLegal):initialLegal;
@@ -21,7 +21,7 @@ export default async function Register({searchParams}:{searchParams:Promise<{msg
  {msg&&queryMessage(msg)&&<Alert tone="danger" announce>{queryMessage(msg)}</Alert>}
  {ok==='verifica'?<><Alert tone="info" title="Controlla la tua email" announce>Se la richiesta è valida, riceverai un collegamento di conferma. Controlla anche la posta indesiderata.</Alert><ButtonLink href="/accedi">Vai all’accesso</ButtonLink><p>Non è ancora arrivata? <Link href="/accedi">Richiedi una nuova email dalla pagina Accedi.</Link></p></>:<>
  {!legal.url&&<Alert tone="warning" announce>Registrazione non disponibile: la segreteria deve configurare l’informativa privacy ufficiale.</Alert>}
- <AuthForm action={registerAction} label="Crea account" pendingLabel="Creazione in corso…" disabled={!legal.url}><label>Email<input name="email" type="email" required autoComplete="email" autoCapitalize="none"/></label><PasswordField newPassword/><p className="sc-field-hint">Almeno 10 caratteri. Gli spazi fanno parte della password.</p><PasswordField name="confirm" label="Conferma password" newPassword/>
+ <AuthForm captcha={captcha} action={registerAction} label="Crea account" pendingLabel="Creazione in corso…" disabled={!legal.url}><label>Email<input name="email" type="email" required autoComplete="email" autoCapitalize="none"/></label><PasswordField newPassword/><p className="sc-field-hint">Almeno 10 caratteri. Gli spazi fanno parte della password.</p><PasswordField name="confirm" label="Conferma password" newPassword/>
  <fieldset className="sc-form-section"><legend>Privacy e dichiarazioni</legend><input type="hidden" name="privacy_versione_vista" value={legal.versione}/>{legal.url&&<label className="check-label"><input required type="checkbox" name="presa_visione"/><span>{legal.test?'Simulo la presa visione':'Confermo la presa visione'} dell’<a target="_blank" rel="noopener noreferrer" href={legal.url}>informativa sul trattamento dei dati personali</a> · {legal.versione} (obbligatorio)</span></label>}<SceltaImmagini test={legal.test}/></fieldset></AuthForm></>}
  <p className="auth-bottom">Hai già un account? <Link href="/accedi">Accedi</Link></p></section><AuthIdentity/></div>;
 }

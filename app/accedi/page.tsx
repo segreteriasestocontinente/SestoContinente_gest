@@ -3,14 +3,14 @@ import {Icon} from '@/components/ui/Icon';
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
 import {headers} from 'next/headers';
-import {loginAction,recoverAction,resendVerificationAction} from '@/app/actions';
+import {loginAction,recoverAction,resendVerificationAction,authCaptchaConfig} from '@/app/actions';
 import {getNavigationAccess} from '@/lib/navigation-access';
 import {queryMessage} from '@/lib/security';
 import {Alert} from '@/components/ui/Primitives';
 import AuthForm from '@/components/AuthForm';
 import PasswordField from '@/components/PasswordField';
 export default async function Login({searchParams}:{searchParams:Promise<{msg?:string;recupero?:string}>}){
- const [{msg,recupero},access,requestHeaders]=await Promise.all([searchParams,getNavigationAccess(),headers()]);
+ const [{msg,recupero},access,requestHeaders,captcha]=await Promise.all([searchParams,getNavigationAccess(),headers(),authCaptchaConfig()]);
  if(access.enabled)redirect('/smista');
  // Il verifier PKCE rimane nei cookie del browser sull'host che avvia il recupero.
  // Dalle alias Vercel iniziamo il flusso sul dominio canonico, senza fidarci
@@ -30,10 +30,10 @@ export default async function Login({searchParams}:{searchParams:Promise<{msg?:s
  return <div className="sc-auth-shell sc-marine-preview"><section className="sc-card sc-auth-panel"><div className="sc-auth-decoration" aria-hidden="true"/><p className="eyebrow">Accesso riservato</p><div className="sc-auth-title"><span className="sc-heading-icon sc-area-secretariat"><Icon name="user"/></span><h1>Accedi</h1></div><p>Entra nella tua area personale o nel gestionale.</p>
  {msg&&queryMessage(msg)&&<Alert tone={['uscita','recupero','confermata'].includes(msg)?'info':'danger'} announce>{queryMessage(msg)}</Alert>}
  {access.signedIn&&!access.enabled&&<p className="notice warning">L’account non è abilitato. Puoi provare ad accedere con un altro account o contattare la segreteria.</p>}
- <AuthForm action={loginAction} loginEndpoint label="Accedi" pendingLabel="Accesso in corso…"><label>Email<input name="email" type="email" required autoComplete="username" autoCapitalize="none" spellCheck={false}/></label><PasswordField/></AuthForm>
+ <AuthForm captcha={captcha} action={loginAction} loginEndpoint label="Accedi" pendingLabel="Accesso in corso…"><label>Email<input name="email" type="email" required autoComplete="username" autoCapitalize="none" spellCheck={false}/></label><PasswordField/></AuthForm>
  <details className="sc-auth-recovery" open={recupero==='1'||undefined}><summary>Password dimenticata?</summary>
-  {!recoveryConfigured?<Alert tone="danger">Recupero password temporaneamente non disponibile. Contatta la segreteria.</Alert>:canonicalRecoveryUrl?<><p>Per recuperare la password, apri la pagina sul dominio ufficiale del gestionale.</p><a className="button" href={canonicalRecoveryUrl}>Vai al recupero password</a></>:<><p>Inserisci l’indirizzo email con cui ti sei registrato. Apri il link ricevuto nello stesso browser e dispositivo.</p><AuthForm action={recoverAction} label="Invia link di recupero" pendingLabel="Invio in corso…"><label>Email dell’account<input name="email" type="email" maxLength={254} required autoComplete="email" autoCapitalize="none" spellCheck={false}/></label></AuthForm></>}
+  {!recoveryConfigured?<Alert tone="danger">Recupero password temporaneamente non disponibile. Contatta la segreteria.</Alert>:canonicalRecoveryUrl?<><p>Per recuperare la password, apri la pagina sul dominio ufficiale del gestionale.</p><a className="button" href={canonicalRecoveryUrl}>Vai al recupero password</a></>:<><p>Inserisci l’indirizzo email con cui ti sei registrato. Apri il link ricevuto nello stesso browser e dispositivo.</p><AuthForm captcha={captcha} action={recoverAction} label="Invia link di recupero" pendingLabel="Invio in corso…"><label>Email dell’account<input name="email" type="email" maxLength={254} required autoComplete="email" autoCapitalize="none" spellCheck={false}/></label></AuthForm></>}
  </details>
- <details className="sc-auth-recovery"><summary>Non hai ricevuto l’email di verifica?</summary><AuthForm action={resendVerificationAction} label="Richiedi nuova email" pendingLabel="Invio in corso…"><label>Email dell’account<input name="email" type="email" required autoComplete="email"/></label></AuthForm></details>
+ <details className="sc-auth-recovery"><summary>Non hai ricevuto l’email di verifica?</summary><AuthForm captcha={captcha} action={resendVerificationAction} label="Richiedi nuova email" pendingLabel="Invio in corso…"><label>Email dell’account<input name="email" type="email" required autoComplete="email"/></label></AuthForm></details>
  <p className="auth-bottom">Non hai un account? <Link href="/registrati">Crea il tuo account</Link></p></section><AuthIdentity/></div>;
 }

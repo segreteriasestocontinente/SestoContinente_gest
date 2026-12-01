@@ -1,11 +1,11 @@
-name: AUTH-021 isolated provider rate-limit verification
+name: AUTH-021 Turnstile isolated integration
 on:
   push:
     branches: ['qa/auth-hardening-differential']
 permissions:
   contents: read
 jobs:
-  rate_limit:
+  browser:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -24,7 +24,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -32,6 +31,11 @@ jobs:
         with:
           version: '3.4.0'
       - run: npm ci --no-audit --no-fund
+      - name: Targeted auth regression with protection OFF
+        run: |
+          npm run lint
+          npm run typecheck
+          node --test tests/v29-public-auth.test.mjs tests/auth-session-hardening.test.mjs
       - name: Schema locale dalla base integrata già collaudata
         shell: bash
         run: |
@@ -42,24 +46,43 @@ jobs:
           if [ ! -f supabase/config.toml ]; then supabase init; fi
           if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
           python3 scripts/qa-local-config.py
+          python3 scripts/qa-turnstile-local-config.py
           python3 -c 'import tomllib; c=tomllib.load(open("supabase/config.toml","rb")); print("Local auth rate limits:",c["auth"].get("rate_limit",{})); print("Local recovery cooldown:",c["auth"]["email"].get("max_frequency")); print("Local OTP expiry:",c["auth"]["email"].get("otp_expiry"))'
           supabase start > "$RUNNER_TEMP/auth-start.log" 2>&1 || { echo "Local Supabase startup failed"; exit 1; }
           status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
           supabase status --output env > "$status"
           work=$(mktemp -d "$RUNNER_TEMP/sesto-auth.XXXXXX")
           python3 scripts/qa-local-status.py "$status" "$work"
-      - name: Read effective local Auth rate configuration
+      - name: Applica lo schema integrato solo al laboratorio
         shell: bash
         run: |
           set -euo pipefail
-          auth_container=$(docker ps --format '{{.Names}}' | grep '^supabase_auth_' | head -n 1)
-          test -n "$auth_container"
-          docker inspect --format '{{.Config.Image}}' "$auth_container"
-          docker inspect "$auth_container" | python3 -c 'import json,sys; e=json.load(sys.stdin)[0]["Config"]["Env"]; print("\n".join(x for x in e if x.split("=")[0].startswith("GOTRUE_RATE_LIMIT_") and x.split("=")[-1].isdigit()))'
-      - name: Bounded isolated synthetic account rejection and rate limiting
-        run: node scripts/qa-auth-rate-limit-isolated.mjs
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*) ;; *) exit 1 ;; esac
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE CONT003B_CONT006_CANDIDATE CONT016_EVENTI_CAS_CANDIDATE COURSE_RESPONSIBLE_CANDIDATE COURSE_RESERVATION_PHASE1_CANDIDATE COURSE_RESERVATION_PHASE2_CANDIDATE CONT013_PRESENZE_CAS_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          rm -r supabase/migrations
+          mv "$RUNNER_TEMP/auth-historical" supabase/migrations
+      - name: Build e browser
+        run: |
+          echo 'SC_TURNSTILE_ENABLED=true' >> "$GITHUB_ENV"
+          echo 'SC_TURNSTILE_SITE_KEY=1x00000000000000000000AA' >> "$GITHUB_ENV"
+          npm run build
+          npx playwright install --with-deps chromium webkit
+      - name: Turnstile native rejection and browser flows
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/auth-next.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node scripts/qa-auth-turnstile-isolated.mjs
       - name: Stop disposable environment
         if: always()
-        run: |
-          if [ -n "${QA_WORK_DIR:-}" ] && [[ "$QA_WORK_DIR" == "$RUNNER_TEMP"/sesto-auth.* ]]; then rm -rf "$QA_WORK_DIR"; fi
-          supabase stop --no-backup || true
+        run: supabase stop --no-backup || true
