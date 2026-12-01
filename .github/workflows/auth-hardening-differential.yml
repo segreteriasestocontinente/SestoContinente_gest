@@ -1,4 +1,4 @@
-name: AUTH-HARDENING live authorization boundaries
+name: AUTH-HARDENING final isolated rollback and rate limit
 on:
   push:
     branches: ['qa/auth-hardening-differential']
@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -61,20 +62,36 @@ jobs:
       - name: Build e browser
         run: |
           npm run build
+          git worktree add --detach "$RUNNER_TEMP/auth-fallback" 999e38f2d39ceab57204afa70857b2343ea632cc
+          (cd "$RUNNER_TEMP/auth-fallback"; npm ci --no-audit --no-fund; npm run build)
           npx playwright install --with-deps chromium
-      - name: Existing-session revocation and account isolation
+      - name: Candidate and rollback, sequentially on the same local schema
         shell: bash
         run: |
           set -euo pipefail
-          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/auth-next.log" 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
-            sleep 2
-          done
-          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/qa-auth-authorization-isolated.mjs
+          run_server() {
+            local dir="$1" phase="$2"
+            (
+              cd "$dir"
+              exec node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3314
+            ) > "$RUNNER_TEMP/auth-${phase}.log" 2>&1 &
+            server=$!
+            trap 'kill "$server" 2>/dev/null || true' EXIT
+            for i in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+              sleep 2
+            done
+            curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+            node "$GITHUB_WORKSPACE/scripts/qa-auth-final-isolated.mjs" "$phase"
+            kill "$server"
+            wait "$server" || true
+            trap - EXIT
+          }
+          run_server "$GITHUB_WORKSPACE" candidate
+          run_server "$RUNNER_TEMP/auth-fallback" rollback
+          node scripts/qa-auth-final-isolated.mjs limits
       - name: Stop disposable environment
         if: always()
-        run: supabase stop --no-backup || true
+        run: |
+          if [ -n "${QA_WORK_DIR:-}" ] && [[ "$QA_WORK_DIR" == "$RUNNER_TEMP"/sesto-auth.* ]]; then rm -rf "$QA_WORK_DIR"; fi
+          supabase stop --no-backup || true
