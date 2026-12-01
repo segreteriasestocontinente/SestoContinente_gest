@@ -3,6 +3,7 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import SiteHeader,{AreaLinks,LogoutButton} from '@/components/SiteHeader';
+import AuthSessionSync from '@/components/AuthSessionSync';
 import StaffNav,{staffGroups} from '@/components/StaffNav';
 import { Icon } from '@/components/ui/Icon';
 import { activeItem, areaLabel, backTarget, contextPath, listContext, restoredTarget, staffArea, greeting, mobileDestinations, userAreaDestinations, type NavigationAccess } from '@/lib/navigation';
@@ -79,6 +80,7 @@ export default function AppShell({access,children}:{access:NavigationAccess;chil
  const userNav=userAreaDestinations(path,access),userActive=activeItem(path,userNav.map(d=>({...d,exact:d.href==='/area-personale'})));
  const crumbs=internal&&<div className="sc-page-navigation"><Breadcrumb path={path} access={access} title={title.path===path?title.value:''} contexts={contexts}/>{target&&<Link prefetch={access.signedIn?false:undefined} className="sc-back-button" href={target.href}><Icon name="arrow-left"/>{target.label}</Link>}</div>;
  return <>
+ <AuthSessionSync signedIn={access.signedIn} path={path}/>
  <a href="#sc-main" className="sc-skip-link">Vai al contenuto</a>
  <SiteHeader access={access} onMenu={showMenu} menuOpen={open}/>
  <dialog ref={menu} id="sc-mobile-menu" className="sc-mobile-menu" aria-labelledby="sc-menu-title" onCancel={e=>{e.preventDefault();closeMenu();}} onClose={()=>setOpen(false)} onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
