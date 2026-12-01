@@ -36,6 +36,7 @@ export function queryMessage(search?: string) {
     confermata:'Indirizzo email verificato. Puoi proseguire.',
     uscita:'Hai effettuato la disconnessione.',
     uscita_non_riuscita:'Disconnessione non completata. Riprova dal menu Account.',
+    auth_temporanea:'Servizio di autenticazione temporaneamente non disponibile. Riprova; se necessario richiedi un nuovo collegamento.',
     recupero_scaduto:'Collegamento di recupero non valido o scaduto. Richiedine uno nuovo dalla pagina Accedi.',
     inviata:'Domanda inviata correttamente alla segreteria.',
     salvata:'Bozza salvata.',
