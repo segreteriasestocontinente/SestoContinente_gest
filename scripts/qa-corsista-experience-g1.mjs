@@ -31,8 +31,9 @@ try{
  const start=await date(7),end=await date(30);
  const edition=await ok(admin.api.from('edizioni_corsi').insert({corso_id:catalog,stagione_id:season,nome:'QA riserva '+randomUUID(),inizio:start,fine:end,direttore_id:teacher.person,stato:'programmato'}).select('id').single());
 
- const issuer=await ok(admin.api.from('enti_tesseramento_p321').select('id').eq('nome','FIPSAS').maybeSingle());
- assert.ok(issuer?.id,'Canonical FIPSAS issuer missing');
+ const issuerRow={ambito_numero:'globale',numero_obbligatorio:true,numero_case_sensitive:false,regola_scadenza:'manuale'};
+ const existing=await ok(admin.api.from('enti_tesseramento_p321').select('id,nome').eq('nome','FIPSAS').maybeSingle());
+ const issuer=existing??await ok(admin.api.from('enti_tesseramento_p321').insert({...issuerRow,nome:'FIPSAS'}).select('id,nome').single());
  const args={p_edizione:edition.id,p_persona:member.person};
  const snapshot=()=>scalar("select count(*)::int from public.iscrizioni_corsi where edizione_id=$1",[edition.id]);
  assert.equal(await snapshot(),0);
