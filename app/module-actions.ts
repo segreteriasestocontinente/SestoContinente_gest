@@ -11,6 +11,7 @@ import {formatRome,parseAttendanceSnapshot} from '@/lib/course-tools';
 import {italianLocalToISO} from '@/lib/format';
 import {identityFromForm,validaSalvataggioAnagrafica} from '@/lib/verifica-anagrafica';
 import {adhesionSnapshotColumns,validateAdhesionEdit,createdMemberHref,type AdhesionSnapshot} from '@/lib/adhesion-edit';
+import {guidedAdhesionAction} from '@/app/gestionale/soci/adesioni-actions';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const text=(f:FormData,k:string)=>String(f.get(k)??'').trim();
@@ -174,6 +175,13 @@ export async function saveModuleRecord(form:FormData) {
    if(!checked.ok)return {error:checked.error,field:checked.field};
    expectedAdhesion=checked.expected;
    changes.verbale_cda_id=checked.verbale;
+  }
+  if(changes.stato==='attiva'&&previous?.data?.stato!=='attiva'){
+   if(!id||!expectedAdhesion)return {error:'Registra prima l’adesione da perfezionare; attivala separatamente dopo la verifica delle condizioni associative.'};
+   if(!['da_perfezionare','sospesa'].includes(expectedAdhesion.stato))return {error:'La nuova ammissione dopo cessazione richiede la verifica della procedura associativa.'};
+   if(changes.verbale_cda_id!==expectedAdhesion.verbale_cda_id||changes.note!==(expectedAdhesion.note?.trim()||null))return {error:'Salva prima eventuali modifiche a note e verbale senza cambiare lo stato; poi conferma l’attivazione.'};
+   const guided=new FormData();guided.set('tipo_adesione',expectedAdhesion.stato==='sospesa'?'riattiva':'attiva');guided.set('persona_id',expectedAdhesion.persona_id);guided.set('stagione_id',expectedAdhesion.stagione_id);guided.set('adesione_id',id);guided.set('revisione_sempl',String(expectedAdhesion.revisione_sempl));guided.set('richiesta_id',text(form,'richiesta_id'));guided.set('conferma_adesione',text(form,'conferma_adesione'));
+   return guidedAdhesionAction(guided);
   }
   if(changes.verbale_cda_id&&changes.verbale_cda_id!==previous?.data?.verbale_cda_id){
    const {data:verbale,error:verbaleError}=await supabase.from('cda_verbali').select('id').eq('id',String(changes.verbale_cda_id)).eq('stato','approvato').in('tipo',['Approvazione Adesioni Soci','Misto']).maybeSingle();

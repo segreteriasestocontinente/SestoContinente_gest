@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {guidedAdhesion,boardAllowsShortcut} from '../lib/adhesion-workflow.ts';
+const current={id:'current',nome:'Corrente',attiva:true,dal:'2026-09-01',al:'2027-08-31'};
+const past={id:'past',nome:'Precedente',attiva:false,dal:'2025-09-01',al:'2026-08-31'};
+const row=(state,season='current',link=null,verbale=null)=>({id:season,stagione_id:season,stato:state,revisione_sempl:1,verbale_cda_id:verbale,cda_adesioni:link});
+test('no active season and ambiguous season fail closed',()=>{assert.equal(guidedAdhesion([past],[]),null);assert.equal(guidedAdhesion([current,{...past,attiva:true}],[]),null)});
+test('new admission without history remains pending',()=>assert.equal(guidedAdhesion([current,past],[]).kind,'nuova_ammissione'));
+test('real historical active membership yields renewal',()=>assert.equal(guidedAdhesion([current,past],[row('attiva','past')]).kind,'rinnovo'));
+test('terminated historical membership is not renewed as active',()=>assert.equal(guidedAdhesion([current,past],[row('cessata','past')]).kind,'nuova_ammissione'));
+test('pending existing record is activated, never duplicated',()=>assert.equal(guidedAdhesion([current],[row('da_perfezionare')]).kind,'attiva'));
+test('suspended record requires reactivation, not a second membership',()=>assert.equal(guidedAdhesion([current],[row('sospesa')]).kind,'riattiva'));
+test('ceased or active record does not offer inappropriate shortcut',()=>{for(const state of ['cessata','attiva'])assert.equal(guidedAdhesion([current],[row(state)]),null)});
+test('unverified link and pending CdA are not eligible for shortcut',()=>{assert.equal(guidedAdhesion([current],[row('da_perfezionare','current',{verbale_id:'pending'})]),null);assert.equal(boardAllowsShortcut(undefined,null),false);assert.equal(boardAllowsShortcut([{verbale_id:'approved'}],'approved'),true)});

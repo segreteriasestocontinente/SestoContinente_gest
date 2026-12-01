@@ -11,6 +11,8 @@ import RemoveRecord from '@/components/RemoveRecord';
 import CancelEditButton from '@/components/CancelEditButton';
 import Cronologia from '@/components/Cronologia';
 import EditForm from '@/components/EditForm';
+import AdhesionQuickAction from '@/components/AdhesionQuickAction';
+import {guidedAdhesion,type GuidedSeason,type GuidedMembership} from '@/lib/adhesion-workflow';
 import {statoSingolo} from '@/lib/certificati';
 import {applicationLegalConfig} from '@/lib/application-config';
 import {versioneImmagini,sceltaLabel,dataOra} from '@/lib/scelte';
@@ -28,7 +30,7 @@ import {updateMemberProfile,createMemberAdhesion,updateMemberEmergency,reviewIde
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Person={id:string;nome:string;cognome:string;data_nascita:string|null;luogo_nascita:string|null;codice_fiscale:string|null;indirizzo:string|null;cap:string|null;comune:string|null;email:string|null;telefono:string|null};
 type Membership={id:string;stagione_id:string;stato:string;data_approvazione:string;note:string|null};
-type Season={id:string;nome:string;attiva:boolean};
+type Season=GuidedSeason;
 type Card={id:string;adesione_id:string;ente:string;numero_tessera:string|null;emessa_il:string|null;scade_il:string;stato:string;numero_obbligatorio_snapshot:boolean};
 type Payment={id:string;quota_id:string|null;addebito_corso_id:string|null;importo:number;data_pagamento:string;metodo:string};
 type Balance={id:string;stagione_id:string;importo_dovuto:number;versato:number;residuo:number;stato:string};
@@ -44,7 +46,7 @@ type Guardian={minore_id:string;tutore_id:string;parentela:string};
 const euro=(n:number|string|null|undefined)=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(n??0));
 const statusLabel=(s:string)=>s.replaceAll('_',' ');
 const statusMessage:Record<string,string>={emergenza_salvata:'Contatto di emergenza salvato.',rettifica_decisa:'Rettifica anagrafica elaborata.',elemento_salvato:'Modifiche salvate correttamente.',eliminato:'Elemento rimosso.',elimina_collegati:'Rimozione non consentita: il record è collegato ad altri dati o è protetto.',elimina_conferma:'Conferma la rimozione.',database:'Rimozione non riuscita. Controlla i permessi o contatta l’amministratore.',salvato:'Anagrafica aggiornata. La modifica è tracciata nel registro amministrativo.',
- adesione_creata:'Adesione registrata in stato «da perfezionare». Verificare separatamente quota e tesseramento.',
+ adesione_creata:'Adesione registrata in stato «da perfezionare». Verificare separatamente quota, tesseramento, certificato e dichiarazioni.',adesione_attivata:'Adesione attivata. Verificare separatamente quota, tesseramento, certificato e dichiarazioni.',
  cf:'Codice fiscale non coerente con i dati anagrafici, oppure comune/Stato di nascita non identificato. Verifica i dati e usa il CF ufficiale.', omocodia:'Omocodia: conferma la verifica documentale e indica la motivazione.', dati:'Alcuni dati non sono validi. Controlla la compilazione.',duplicato:'Esiste già un altro socio con questo codice fiscale.',
  adesione_esistente:'Per questa stagione esiste già un’adesione.',errore:'Operazione non riuscita. Controlla i dati e i permessi.'};
 function dateState(value:string|null|undefined){
@@ -82,8 +84,8 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const {data:accountLinks}=isAdmin===true&&['anagrafica','adesioni','famiglia'].includes(tab)?await supabase.from('collegamenti_persone').select('utente_id,relazione').eq('persona_id',id):{data:[]};
  const person=personData as unknown as (Person&{provincia_nascita:string|null;stato_nascita:string|null;provincia_residenza:string|null;stato_residenza:string|null;sesso_cf:string|null;codice_catastale_nascita:string|null;cf_omocodia_verificata:boolean;cf_override_motivo:string|null});
  const [seasonsResult,allMemberships,membershipResult,balanceResult,paymentResult,enrollmentResult,certResult,patentResult,qualificationResult,assignmentResult,documentResult,guardianResult,wardResult,equipmentResult,courseBalancesResult]=await Promise.all([
-  supabase.from('stagioni').select('id,nome,attiva').order('dal',{ascending:false}),
-  tutteLePagine((da,a)=>supabase.from('adesioni').select('id,stagione_id,stato,data_approvazione,note,verbale_cda_id').eq('persona_id',id).order('data_approvazione',{ascending:false}).order('id').range(da,a)),
+  supabase.from('stagioni').select('id,nome,attiva,dal,al').order('dal',{ascending:false}),
+  tutteLePagine((da,a)=>supabase.from('adesioni').select('id,stagione_id,stato,data_approvazione,note,verbale_cda_id,revisione_sempl,cda_adesioni(verbale_id)').eq('persona_id',id).order('data_approvazione',{ascending:false}).order('id').range(da,a)),
   (tab==='adesioni')?supabase.from('adesioni').select('id,stagione_id,stato,data_approvazione,note,verbale_cda_id,tesseramenti(id)',{count:'exact'}).eq('persona_id',id).order('data_approvazione',{ascending:false}).order('id').range(...range('adesioni')):Promise.resolve(skip),
   (overview||tab==='pagamenti')?tutteLePagine((da,a)=>supabase.from('saldi_quote').select('id,stagione_id,importo_dovuto,versato,residuo,stato').eq('persona_id',id).order('id').range(da,a)):Promise.resolve(skip),
   (tab==='pagamenti')?supabase.from('pagamenti').select('id,quota_id,addebito_corso_id,importo,data_pagamento,metodo',{count:'exact'}).eq('persona_id',id).order('data_pagamento',{ascending:false}).order('id').range(...range('pagamenti')):Promise.resolve(skip),
@@ -138,10 +140,11 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
   return ed?`${ed.nome}${course?` · ${course.tipo}${course.livello?` ${course.livello}`:''}`:''}`:'Edizione non disponibile';
  };
  const equipmentNames=(equipmentNamesData??[]) as unknown as {id:string;codice:string;categoria:string}[];
- const allMembershipRows=(allMemberships.data??[]) as unknown as Membership[];
- const newSeasons=memberError?[]:seasons.filter(s=>!allMembershipRows.some(m=>m.stagione_id===s.id));
+ const allMembershipRows=(allMemberships.data??[]) as unknown as (Membership&GuidedMembership)[];
+ const newSeasons=memberError?[]:seasons.filter(s=>!s.attiva&&!allMembershipRows.some(m=>m.stagione_id===s.id));
  const active=allMembershipRows.find(m=>seasons.find(s=>s.id===m.stagione_id)?.attiva);
  const currentSeason=seasons.find(s=>s.attiva);
+ const guided=memberError?null:guidedAdhesion(seasons,allMembershipRows);
  const currentCard=overview&&!memberError&&active?await supabase.from('tesseramenti').select('id,ente,emessa_il,scade_il,stato,numero_tessera,numero_obbligatorio_snapshot').eq('adesione_id',active.id).order('scade_il',{ascending:false,nullsFirst:false}).order('id').limit(1).maybeSingle():{data:null,error:null};
  const {data:corrections,error:correctionError}=tab==='anagrafica'?await supabase.from('rettifiche_anagrafiche').select('id,nome,cognome,data_nascita,luogo_nascita,provincia_nascita,stato_nascita,sesso_cf,codice_fiscale,creata_il,revisione').eq('persona_id',id).eq('stato','in_attesa'):{data:[],error:null};
  const {data:emergenza,error:emergencyError}=tab==='anagrafica'?await supabase.from('contatti_emergenza').select('nominativo,telefono').eq('persona_id',id).maybeSingle():{data:null,error:null};
@@ -166,12 +169,13 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  <div className="sc-member-identity"><p className="eyebrow">Segreteria · Scheda unificata</p><h1>{displayName(person.cognome)} {displayName(person.nome)}</h1><p>{currentSeason?.nome??'Stagione attiva non disponibile'}</p><p>{person.email??person.telefono??'Recapiti non acquisiti'}</p><StatusBadge tone={memberError?'neutral':statusTone(active?.stato??'')}>{memberError?'Stato non disponibile':active?statusLabel(active.stato):'Nessuna adesione nella stagione attiva'}</StatusBadge></div>
  <div className="sc-member-hero-actions"><ButtonLink href={`/comunicazioni/soci/${id}`} variant="secondary" icon="document">Scrivi al socio</ButtonLink><ButtonLink href={'/gestionale/incassi?persona='+id+'&stato=residuo'} variant="secondary" icon="wallet">Registra pagamento</ButtonLink><ButtonLink href="?tab=anagrafica&modifica=1" icon="user">Modifica anagrafica</ButtonLink></div>
  </header>
- {msg&&Object.hasOwn(statusMessage,msg)&&<p role="status" className={`notice ${['salvato','adesione_creata','elemento_salvato','emergenza_salvata','rettifica_decisa'].includes(msg)?'success':'warning'}`}>{statusMessage[msg]}</p>}
+ {msg&&Object.hasOwn(statusMessage,msg)&&<p role="status" className={`notice ${['salvato','adesione_creata','adesione_attivata','elemento_salvato','emergenza_salvata','rettifica_decisa'].includes(msg)?'success':'warning'}`}>{statusMessage[msg]}</p>}
  {partialErrors&&<Alert tone="warning">Una o più sezioni non sono disponibili. Non interpretare dati mancanti come assenza di registrazioni.</Alert>}
  <nav className="sc-member-tabbar" aria-label="Sezioni della scheda socio">
  <div className="sc-member-primary-tabs">{memberTabs.filter(([key])=>!isSecondaryMemberTab(key)).map(([key,label])=><Link key={key} href={listHref({tab:key})} aria-current={tab===key?'page':undefined}>{label}</Link>)}</div>
  <details key={tab} open={isSecondaryMemberTab(tab)||undefined} className="sc-member-more"><summary>Altro{isSecondaryMemberTab(tab)?' · '+memberTabs.find(([key])=>key===tab)?.[1]:''}<Icon name="chevron-down"/></summary><div>{memberTabs.filter(([key])=>isSecondaryMemberTab(key)).map(([key,label])=><Link key={key} href={listHref({tab:key})} aria-current={tab===key?'page':undefined}>{label}</Link>)}</div></details>
  </nav>
+ {(overview||tab==='adesioni')&&!memberError&&<section className="sc-card"><h2>Adesione della stagione corrente</h2>{!currentSeason?<Alert tone="warning">Nessuna stagione attiva. Il rinnovo guidato non è disponibile.</Alert>:guided?<AdhesionQuickAction choice={guided} persona={id}/>:<p className="muted">{active?.stato==='attiva'?'Adesione già attiva.':active?.stato==='cessata'?'Adesione cessata: verificare una nuova ammissione secondo le condizioni associative.':'Adesione da verificare: consulta lo storico o la pratica CdA.'}</p>}</section>}
  {tab==='panoramica'&&<section className="sc-secretariat-section sc-member-overview"><h2>Panoramica socio</h2><p className="muted">Stato associativo, attività e scadenze registrate.</p><div className="sc-metrics">
  <Link className="sc-metric-link" href="?tab=adesioni"><MetricCard label="Adesione nella stagione attiva" area="secretariat" icon="users" value={memberError?'—':active?statusLabel(active.stato):'Non presente'}/></Link>
  <Link className="sc-metric-link" href="?tab=tesseramenti"><MetricCard label="Tesseramento della stagione attiva" area="pool" icon="document" value={memberError||currentCard.error||!currentSeason?'—':currentCard.data?tesseraLabel(statoTessera(currentCard.data,today)):'Non presente'} note={currentCard.data?'Scadenza più recente: '+formatValue(currentCard.data.scade_il):'Registrati nello storico: '+exactCount(cardResult)}/></Link>
@@ -226,13 +230,13 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
    </Section>}
    {tab==='adesioni'&&<Section id="adesioni" title="Adesioni e dichiarazioni" href={'/gestionale/moduli/adesioni?persona='+id}>
  {sectionError(memberError||applicationError||consentError||boardError)}<div className="sc-card"><h3>Dichiarazioni della domanda</h3>{domanda?<><p>Statuto: {domanda.flag_statuto?domanda.versione_statuto:'Non acquisito'}</p><p>Informativa: {domanda.flag_privacy?domanda.versione_privacy:'Non acquisito'} {dataOra(domanda.data_accettazione)}</p><p>Foto e video nella domanda: {sceltaLabel(domanda.immagini_scelta)} {domanda.immagini_versione} {dataOra(domanda.immagini_il)}</p><Link href={'/gestionale/richieste/'+domanda.id}>Apri domanda originale</Link></>:<p>{applicationError?'Domanda non disponibile':'Nessuna domanda collegata'}</p>}<h3>Foto e video · scelta dell’account</h3><p>{consentError||previousConsent?.error?'Scelta non disponibile':consentStatus(consenso?.scelta,(previousConsent?.count??0)>0)} {consenso?.versione} {dataOra(consenso?.registrata_il)}{consenso?.origine?' · Origine: '+consenso.origine:consenso?' · Origine non registrata':''}</p>{ultimaScelta&&!consenso&&<p className="tiny muted">La scelta più recente appartiene a un’altra versione: non è un consenso corrente.</p>}<p className="tiny muted">La scelta dell’account non certifica un consenso individuale per ogni persona o minore collegato.</p></div>
-    {memberships.some(m=>m.stato==='da_perfezionare'&&!m.verbale_cda_id)&&<Alert tone="info">Per attivare l’adesione seleziona Modifica, scegli Attiva e salva. Il verbale CdA è facoltativo. Poi registra il tesseramento per confermare l’iscrizione ai corsi.</Alert>}
+    {memberships.some(m=>m.stato==='da_perfezionare')&&<Alert tone="info">Usa l’attivazione guidata quando disponibile; una pratica CdA in corso segue la procedura del Consiglio. Tesseramenti e altri requisiti sono separati.</Alert>}
      {memberError?null:memberships.length?<div className="table-panel"><table><thead><tr><th>Stagione</th><th>Stato</th><th>Data</th><th>Delibera CdA</th><th>Azioni</th></tr></thead><tbody>
      {memberships.map(m=><tr key={m.id}><td>{seasonName(m.stagione_id)}</td><td><span className="status">{statusLabel(m.stato)}</span></td>
       <td>{formatValue(m.data_approvazione)}</td><td>{m.verbale_cda_id?<Link href={`/organi-sociali/documento/${m.verbale_cda_id}?tipo=pdf`}>{formatValue(boardMinutes?.find(x=>x.id===m.verbale_cda_id)?.data_consiglio??null)}</Link>:'Non associata'}</td><td><Link href={`/gestionale/moduli/${"adesioni"}?edit=${m.id}&persona=${id}`}>Modifica</Link>{m.stato==='attiva'&&<div>{m.tesseramenti.length===0?<Link href={'/gestionale/moduli/tesseramenti?nuovo=1&persona='+id+'&adesione='+m.id}>Registra tesseramento</Link>:<Link href={'/gestionale/soci/'+id+'?tab=tesseramenti'}>Gestisci tesseramento</Link>}</div>}</td></tr>)}
     </tbody></table></div>:<None>Non risultano adesioni per questa persona.</None>}
     {pager(membershipResult,"adesioni")}
-    {newSeasons.length>0&&<Drawer title="Registra adesione per una nuova stagione" trigger="Registra adesione" primary>
+    {newSeasons.length>0&&<Drawer title="Registra adesione per una nuova stagione" trigger="Registrazione manuale per altra stagione" primary>
      <EditForm action={createMemberAdhesion} className="stack"><input type="hidden" name="id" value={id}/>
       <label>Stagione<select name="stagione_id" required defaultValue=""><option value="">Seleziona stagione</option>
        {newSeasons.map(s=><option key={s.id} value={s.id}>{s.nome}{s.attiva?' · attiva':''}</option>)}</select></label>
