@@ -27,7 +27,7 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
   const testMode=isTestApplication(r);
   const checks:ReviewCheck[]=[];
   let existingPerson:ExistingPersonMatch|undefined;
-  if(r.stato==='in_verifica'){
+  if(r.stato==='in_verifica'||r.stato==='inviata'){
     const [season,cf,identity]=await Promise.all([
       supabase.from('stagioni').select('id',{count:'exact',head:true}).eq('attiva',true),
       r.codice_fiscale!=null&&!r.codice_fiscale.includes('*')?supabase.from('persone').select('id',{count:'exact',head:true}).ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)):Promise.resolve({count:r.codice_fiscale==null?0:null,error:r.codice_fiscale!=null}),
@@ -40,6 +40,8 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     }
     checks.push(declarationCheck(r),seasonCheck(season.count,Boolean(season.error)),duplicate);
   }
+  const approvedPosition=r.stato==='approvata'&&r.persona_id?await supabase.from('adesioni').select('id,stato,stagione_id,stagioni!inner(attiva)').eq('persona_id',r.persona_id).eq('stagioni.attiva',true).limit(2):null;
+  const approvedAdhesion=approvedPosition&&!approvedPosition.error&&approvedPosition.data?.length===1?approvedPosition.data[0]:null;
   const {data:events,error:eventError,count:eventCount}=await supabase.from('eventi_pratica').select('id,evento,creato_il,nota_interna',{count:'exact'}).eq('richiesta_id',r.id).order('creato_il',{ascending:false}).order('id',{ascending:false}).range((page-1)*size,page*size-1);
   let documentQuery=supabase.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('utente_id',r.utente_id);
   documentQuery=r.persona_id?documentQuery.eq('persona_id',r.persona_id):documentQuery.is('persona_id',null);
@@ -50,9 +52,10 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     {msg && (msg!=='approvata'||r.stato==='approvata') && <p role="status" className={`notice ${['presa','approvata','integrazione','respinta'].includes(msg)?'success':'error'}`}>{msg==='approvata'&&testMode?'Domanda di collaudo approvata. Anagrafica associata nel database: si tratta di una simulazione.':queryMessage(msg)}</p>}
     <div className="sc-review-sections">
       <section className="sc-card sc-review-wide sc-review-priority"><h2>Riepilogo e gestione della pratica</h2><Row label="Data invio" value={formatDate(r.inviata_il)}/><Row label="Ultimo aggiornamento" value={dataOra(r.modificato_il)}/>
-      {r.stato==='inviata'&&<ActionForm action={takeApplicationAction} className="actions"><input type="hidden" name="id" value={id}/><button type="submit" className="sc-button sc-button-primary">Prendi in carico</button></ActionForm>}
-      {r.stato==='in_verifica'&&<ApplicationReviewForm key={r.id} id={r.id} testMode={testMode} checks={checks} existingPerson={existingPerson}/>}
-      {r.stato==='approvata'&&r.persona_id&&<div className="sc-row-actions"><ButtonLink href={'/gestionale/soci/'+r.persona_id}>Apri scheda socio</ButtonLink><ButtonLink href={`/comunicazioni/soci/${r.persona_id}`} variant="secondary">Prepara email di benvenuto</ButtonLink></div>}
+      {r.stato==='inviata'&&<p className="muted">Esamina i dati e registra la decisione direttamente. La presa in carico viene tracciata nella stessa operazione. Se preferisci rinviare la decisione, puoi prendere in carico la pratica separatamente.</p>}
+      {(r.stato==='inviata'||r.stato==='in_verifica')&&<ApplicationReviewForm key={r.id+'-'+r.modificato_il} id={r.id} expectedState={r.stato} expectedModified={r.modificato_il} testMode={testMode} checks={checks} existingPerson={existingPerson}/>}
+      {r.stato==='inviata'&&<details><summary>Prendi in carico senza decidere ora</summary><ActionForm action={takeApplicationAction} className="actions"><input type="hidden" name="id" value={id}/><button type="submit" className="sc-button sc-button-secondary">Prendi in carico</button></ActionForm></details>}
+      {r.stato==='approvata'&&r.persona_id&&<section aria-label="Prossimo passaggio" className="stack"><h3>Prossimo passaggio</h3>{approvedPosition?.error||!approvedAdhesion?<Alert tone="warning">Posizione della stagione attiva non verificabile o non univoca. Consulta la scheda prima di procedere.</Alert>:<p>Adesione della stagione attiva: <StatusBadge tone={statusTone(approvedAdhesion.stato)}>{approvedAdhesion.stato.replaceAll('_',' ')}</StatusBadge>. Viene utilizzato il record già registrato.</p>}<div className="sc-row-actions"><ButtonLink href={'/gestionale/soci/'+r.persona_id+(approvedAdhesion?.stato==='attiva'?'':'?tab=adesioni')}>{approvedAdhesion?.stato==='attiva'?'Apri scheda socio':'Prosegui alla scheda socio · Adesioni'}</ButtonLink><ButtonLink href={'/gestionale/soci/'+r.persona_id} variant="secondary">{approvedAdhesion?.stato==='attiva'?'Apri panoramica socio':'Apri scheda socio'}</ButtonLink><ButtonLink href="/gestionale/richieste" variant="secondary">Torna alle domande</ButtonLink><ButtonLink href={`/comunicazioni/soci/${r.persona_id}`} variant="secondary">Prepara email di benvenuto</ButtonLink></div></section>}
       {r.stato==='approvata'&&<p>Approvazione della domanda distinta dall’attivazione dell’adesione, dal tesseramento e dal pagamento della quota.</p>}
       {r.stato==='integrazione_richiesta'&&<p>In attesa delle integrazioni del richiedente.</p>}{r.stato==='bozza'&&<p>La domanda non è ancora stata inviata.</p>}
       </section>

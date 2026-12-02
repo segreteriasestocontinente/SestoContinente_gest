@@ -8,7 +8,7 @@ import {decisionValidation,type ReviewCheck} from '@/lib/application-review';
 
 export type ExistingPersonMatch={id:string;nome:string;cognome:string;data_nascita:string|null;codice_fiscale:string|null;luogo_nascita:string|null};
 
-export default function ApplicationReviewForm({id,testMode,checks,existingPerson}:{id:string;testMode:boolean;checks:ReviewCheck[];existingPerson?:ExistingPersonMatch}){
+export default function ApplicationReviewForm({id,expectedState,expectedModified,testMode,checks,existingPerson}:{id:string;expectedState:string;expectedModified:string;testMode:boolean;checks:ReviewCheck[];existingPerson?:ExistingPersonMatch}){
  const router=useRouter();
  const [confirmed,setConfirmed]=useState(false);
  const [message,setMessage]=useState('');
@@ -16,7 +16,8 @@ export default function ApplicationReviewForm({id,testMode,checks,existingPerson
  const [error,setError]=useState('');
  const [pending,setPending]=useState(false);
  const submitting=useRef(false);
- const blockingChecks=checks.filter(c=>c.status==='blocked'||(Boolean(existingPerson)&&c.status==='unknown'));
+ const request=useRef<string|null>(null);
+ const blockingChecks=checks.filter(c=>c.status!=='ok');
  const blocked=blockingChecks.length>0;
  const approveLabel=existingPerson?'Collega anagrafica e approva':testMode?'Approva (collaudo)':'Approva';
  const noteField=<label>Motivazione interna (solo in caso di rifiuto)<textarea name="motivo_interno" rows={3} value={note} onChange={e=>setNote(e.target.value)} disabled={pending} placeholder="Visibile soltanto alla segreteria"/></label>;
@@ -28,12 +29,13 @@ export default function ApplicationReviewForm({id,testMode,checks,existingPerson
   if(validation){setError(validation);return;}
   if(action==='approvata'&&blocked){setError('Risolvi i controlli bloccanti prima di approvare.');return;}
   const form=e.currentTarget;const data=new FormData(form);data.set('action',action);
+  request.current??=crypto.randomUUID();data.set('richiesta_operazione',request.current);data.set('stato_atteso',expectedState);data.set('modificato_atteso',expectedModified);
   if(existingPerson&&confirmed)data.set('verifiche_confermate','on');
   submitting.current=true;setPending(true);setError('');
   let succeeded=false;
   try{
    const result=await decideApplicationAction(data);
-   if(result.error){setError(result.error);return;}
+   if(result.error){request.current=null;setError(result.error);return;}
    if(result.next){markFormSaved(form);router.push(result.next);router.refresh();succeeded=true;}
   }catch{setError('Esito non verificabile. Le note sono ancora presenti: ricarica lo stato della pratica prima di ripetere l’operazione.');}
   finally{if(!succeeded){submitting.current=false;setPending(false);}}

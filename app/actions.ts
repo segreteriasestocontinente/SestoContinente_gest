@@ -192,19 +192,19 @@ export async function decideApplicationAction(form: FormData): Promise<DecisionR
   if(validation || !isReviewDecision(action)) return {error:validation??'Seleziona una decisione valida.'};
   const existing=asText(form,'persona_esistente');
   if(action==='approvata'&&existing&&(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(existing)||form.get('collegamento_confermato')!=='on'))return {error:'Conferma esplicitamente il collegamento al socio esistente.'};
-  const { error } = action==='approvata'&&existing
-    ? await supabase.rpc('collega_anagrafica_e_approva',{p_id:id,p_persona:existing,p_verifiche_confermate:confirmed,p_nota_interna:'Conferma esplicita delle verifiche e del collegamento tramite checkbox.'})
-    : await supabase.rpc('valuta_domanda', {
-    p_id: id, p_esito: action, p_messaggio: message || null, p_nota_interna: internal || null,
-    p_verifiche_confermate: confirmed,
+  const expected=asText(form,'stato_atteso'),modified=asText(form,'modificato_atteso'),request=asText(form,'richiesta_operazione');
+  if(!['inviata','in_verifica'].includes(expected)||!Number.isFinite(Date.parse(modified))||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(request))return {error:'Ricarica la pratica: stato o riferimento della decisione non valido.'};
+  const {data:receipt,error} = await supabase.rpc('decidi_domanda_sempl', {
+    p_id:id,p_stato:expected,p_modificato:modified,p_esito:action,p_messaggio:message||null,p_nota:internal||null,p_conferma:confirmed,p_persona:action==='approvata'&&existing?existing:null,p_richiesta:request,
   });
   if (error) {
-    const mapped=reviewError(error);
+    const mapped=error.code==='P3920'?{key:'stato',message:'La pratica è cambiata. Ricarica e verifica i dati prima di decidere.'}:error.code==='P3921'?{key:'richiesta',message:'Riferimento già utilizzato. Ricarica la pratica prima di riprovare.'}:reviewError(error);
     const reference=id.slice(0,8).toUpperCase();
     // Do not log raw SQL errors, application data, consents or internal notes.
     console.error('valuta_domanda non completata',{pratica:reference,esito:action,code:error.code,reason:mapped.key});
     return {error:`${mapped.message} (Pratica ${reference})`};
   }
+  if(!receipt||receipt.id!==id||receipt.stato!==(action==='integrazione'?'integrazione_richiesta':action)||(action==='approvata'&&(!receipt.persona_id||!receipt.adesione_id)))return {error:'Esito non verificabile. Ricarica la pratica prima di ripetere l’operazione.'};
   revalidatePath('/gestionale/richieste');
   revalidatePath(`/gestionale/richieste/${id}`);
   revalidatePath('/gestionale/soci');
