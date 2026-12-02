@@ -3,7 +3,7 @@ import {createHmac} from 'node:crypto';
 import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {cdaDocumentClient,ROOT,PERSONAL,UUID,str} from '@/lib/cda-beta';
-import {buildCdaModel,renderCdaPair,renderCdaPdf,MODEL_HASH,hash} from '@/lib/cda-beta-docs';
+import {buildCdaModel,renderCdaPair,renderCdaPdf,modelHash,hash} from '@/lib/cda-beta-docs';
 const field=(f:FormData,k:string,max=500)=>{const v=f.get(k);if(v==null)return '';if(typeof v!=='string'||v.length>max)throw new Error('Campo non valido');return v.trim()};
 const uid=(f:FormData,k:string)=>{const v=field(f,k,36);if(!UUID.test(v))throw new Error('ID non valido');return v};
 const sha=(v:unknown)=>{if(typeof v!=='string'||!(/^[a-f0-9]{64}$/).test(v))throw new Error('Impronta non valida');return v};
@@ -25,12 +25,12 @@ export async function documentAction(f:FormData){
     sign(['configuration-check']);
     const previous=field(f,'precedente_id',36);if(previous&&!UUID.test(previous))throw new Error('Precedente non valido');
     const v=await call('prenota',{id,seduta_id:sid,precedente_id:previous,nota:field(f,'nota',2000)});
-    if(str(v,'id')!==id||str(v,'seduta_id')!==sid||v.modello_sha256!==MODEL_HASH)throw new Error('Prenotazione incompatibile');
+    if(str(v,'id')!==id||str(v,'seduta_id')!==sid||v.modello_sha256!==modelHash(v.fonte))throw new Error('Prenotazione incompatibile');
     if(v.stato!=='verificata_lab'){
      if(v.stato!=='prenotata'||typeof v.versione!=='number')throw new Error('Versione non generabile');
      const sourceHash=sha(v.fonte_sha256),{pdf,docx}=await renderCdaPair(v.fonte,{kind:'versione',version:v.versione,sourceHash});
      size(pdf);size(docx);
-     const proof=sign(['cda-beta-pair-v1',id,sourceHash,MODEL_HASH,hash(docx),hash(pdf)]);
+     const proof=sign(['cda-beta-pair-v1',id,sourceHash,modelHash(v.fonte),hash(docx),hash(pdf)]);
      await call('registra',{id,pdf:pdf.toString('base64'),docx:docx.toString('base64'),proof});
     }
    }else if(op==='prepara_copia'){
@@ -38,6 +38,7 @@ export async function documentAction(f:FormData){
     const redacted=mode==='oscurata',reason=field(f,'motivo',500);if(redacted?!reason:Boolean(reason))throw new Error('Motivo non valido');
     const v=await call('fonte_versione',{id});
     if(str(v,'seduta_id')!==sid||v.stato!=='verificata_lab'||typeof v.versione!=='number')throw new Error('Versione non valida');
+    if(!redacted&&modelHash(v.fonte)!==modelHash({schema:'cda-v14-doc-source-1'}))throw new Error('Oscuramenti anagrafici obbligatori');
     const o=await call('leggi_originale',{id,formato:'pdf'}),originalHash=sha(o.sha256);
     if(typeof o.bytes!=='string')throw new Error('Originale assente');
     const original=size(Buffer.from(o.bytes,'base64'));
