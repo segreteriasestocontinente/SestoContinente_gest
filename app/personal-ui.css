@@ -1,1 +1,39 @@
 .sc-personal-actions{display:flex;flex-wrap:wrap;gap:12px;margin-block:16px}.sc-personal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px;margin-block:16px}.sc-personal-grid>article{min-width:0}.sc-personal-grid h2,.sc-personal-grid h3{overflow-wrap:anywhere}.sc-attendance-list{display:grid;gap:12px}.sc-attendance-item{border:1px solid var(--sc-border);border-radius:var(--sc-radius);padding:12px;min-width:0}.sc-attendance-item form{display:grid;gap:12px}.sc-attendance-item .edit-fields{display:grid;gap:12px}.sc-attendance-item select,.sc-attendance-item input{width:100%;min-width:0}.sc-attendance-item .button{min-height:44px}.sc-personal-actions>a{min-height:44px}@media(max-width:600px){.sc-personal-actions>a{flex:1 1 44%;text-align:center;justify-content:center}.sc-personal-grid{grid-template-columns:1fr}.sc-attendance-item{padding:10px}}
+
+/* Corsista Experience refinement — local scope only; four navigation destinations unchanged. */
+.sc-personal-dashboard.sc-corsista-refinement{max-width:none;gap:14px;margin-inline:0;min-width:0}
+.sc-corsista-hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;padding:22px;border-radius:20px;background:linear-gradient(125deg,#073b4c 0%,#07576a 62%,#087e83 100%);color:#fff;box-shadow:0 10px 24px #073b4c1a}
+.sc-corsista-hero::after{content:"";position:absolute;z-index:-1;right:-80px;bottom:-180px;width:340px;height:340px;border:1px solid #ffffff36;border-radius:50%;box-shadow:0 0 0 36px #ffffff0b,0 0 0 72px #ffffff08;pointer-events:none}
+.sc-corsista-hero h2{color:#fff;font-size:clamp(23px,3vw,30px);line-height:1.15;margin:6px 0}
+.sc-corsista-hero p{color:#e8f7f8;margin:0;line-height:1.45;max-width:62ch}
+.sc-corsista-hero .sc-corsista-kicker,.sc-corsista-hero .sc-corsista-season{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650}
+.sc-corsista-hero .sc-corsista-season{margin-top:14px;color:#d0f2ef}
+.sc-corsista-kicker .sc-icon,.sc-corsista-season .sc-icon{width:18px;height:18px;flex:none}
+.sc-corsista-hero .sc-corsista-primary{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:12px 16px;border-radius:12px;background:#fff;color:#064c5d;text-decoration:none;font-weight:750;line-height:1.3}
+.sc-corsista-hero .sc-corsista-primary:hover{background:#e3f7f5}
+.sc-corsista-hero .sc-corsista-primary:focus-visible{outline:3px solid #fff;outline-offset:4px}
+.sc-corsista-primary .sc-icon{width:20px;height:20px;flex:none}
+.sc-corsista-refinement .sc-corsista-priority-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;align-items:start}
+.sc-corsista-refinement .sc-corsista-priority-grid>.sc-card,.sc-corsista-refinement .sc-corsista-preview>.sc-card{min-width:0;padding:16px;border-top:3px solid var(--sc-secretariat)}
+.sc-corsista-refinement .sc-corsista-lesson{background:linear-gradient(145deg,#f0e9fc,#fff 72%);border-top-color:var(--sc-calendar)!important}
+.sc-corsista-refinement .sc-corsista-tasks{border-top-color:var(--sc-equipment)!important}
+.sc-corsista-refinement .sc-corsista-course{border-top-color:var(--sc-teaching)!important}
+.sc-corsista-refinement .sc-corsista-event{border-top-color:var(--sc-event)!important}
+.sc-corsista-refinement .sc-corsista-patents{border-top-color:var(--sc-certificate)!important}
+.sc-corsista-refinement .sc-corsista-notices{border-top-color:var(--sc-calendar)!important}
+.sc-corsista-task-list{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:6px}
+.sc-corsista-task-list li{margin:0;min-width:0}
+.sc-corsista-task-list li>a{display:grid;grid-template-columns:38px minmax(0,1fr) 18px;align-items:center;gap:9px;padding:7px;border-radius:10px;text-decoration:none;color:var(--sc-navy);min-height:54px}
+.sc-corsista-task-list li>a:hover{background:var(--sc-system-tint)}
+.sc-corsista-task-list strong,.sc-corsista-task-list small{display:block;overflow-wrap:anywhere;line-height:1.35}
+.sc-corsista-task-list small{font-size:13px;color:var(--sc-muted);margin-top:2px}
+.sc-corsista-task-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;color:var(--sc-equipment);background:var(--sc-equipment-tint)}
+.sc-corsista-task-icon .sc-icon{width:20px;height:20px}
+.sc-corsista-task-certificate{color:var(--sc-certificate);background:var(--sc-certificate-tint)}
+.sc-corsista-task-wallet{color:var(--sc-finance);background:var(--sc-finance-tint)}
+.sc-corsista-profile-summary>summary{display:flex;gap:9px;align-items:center;font-weight:650;cursor:pointer;min-height:44px}
+.sc-corsista-profile-summary>summary::after{content:"+";margin-left:auto;font-size:20px}
+.sc-corsista-profile-summary[open]>summary::after{content:"−"}
+.sc-corsista-profile-summary>summary .sc-icon{width:20px;height:20px;color:var(--sc-secretariat)}
+@media(max-width:850px){.sc-corsista-refinement .sc-corsista-priority-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.sc-corsista-hero{grid-template-columns:minmax(0,1fr);padding:16px;gap:14px;border-radius:16px}.sc-corsista-hero-actions{min-width:0}.sc-corsista-primary{width:100%;white-space:normal}.sc-corsista-refinement .sc-corsista-priority-grid>.sc-card,.sc-corsista-refinement .sc-corsista-preview>.sc-card{padding:12px}}
