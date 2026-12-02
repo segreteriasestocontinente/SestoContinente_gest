@@ -30,3 +30,7 @@
 - Identical candidate to b173dd0; all functional evidence from 46842363197 retained. Residual D18 3 x 41 PASS: block 1 +1.2422% median / -1.1575% p95; block 2 +0.9213% / -4.8010%; block 3 -0.7181% / +3.3302%; pooled +0.8219% / -3.4418%. Original borderline failure and interrupted startup retained. SEMPL004 focused gate passed; no release GO or integrated 54-criterion certification.
 ## SEMPL002/003 candidate
 - One explicit decision from submitted or in-review request, atomic transaction with existing take-in-charge and decision/link procedures. Row CAS and private idempotency receipt; declarations, single active season, identity and duplicate protections retained; existing separate take-in-charge remains optional. Existing approval functions retained for fallback. Approved position is read from existing adhesion row; contextual link and return-to-requests available; no payment, card or membership activation from new flow. SQL/UI/API/concurrency/performance evidence pending.
+
+## SEMPL002/003 SQL syntax correction
+- 46847027140 / 387e99a: TypeScript, canonical replay and SEMPL008/005/006 migrations PASS. Candidate SEMPL002/003 migration aborted atomically: SQL syntax error at end of input in PL/pgSQL IF containing an unparenthesized CASE expression (function body line 37). Browser/API/D18 not reached.
+- Parenthesize CASE within the IF comparison only. No change to business logic, security, transaction or benchmark. Retest pending.

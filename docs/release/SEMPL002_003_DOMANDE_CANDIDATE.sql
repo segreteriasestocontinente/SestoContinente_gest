@@ -43,7 +43,7 @@ BEGIN
   PERFORM public.valuta_domanda(p_id,p_esito,p_messaggio,p_nota,p_conferma);
  END IF;
  SELECT * INTO STRICT r FROM public.richieste WHERE id=p_id;
- IF r.stato::text IS DISTINCT FROM CASE WHEN p_esito='integrazione' THEN 'integrazione_richiesta' ELSE p_esito END THEN RAISE EXCEPTION 'Esito non verificabile' USING ERRCODE='P3920'; END IF;
+ IF r.stato::text IS DISTINCT FROM (CASE WHEN p_esito='integrazione' THEN 'integrazione_richiesta' ELSE p_esito END) THEN RAISE EXCEPTION 'Esito non verificabile' USING ERRCODE='P3920'; END IF;
  IF p_esito='approvata' THEN
   IF r.persona_id IS NULL OR (p_persona IS NOT NULL AND r.persona_id<>p_persona) THEN RAISE EXCEPTION 'Esito non verificabile' USING ERRCODE='P3920'; END IF;
   SELECT * INTO STRICT a FROM public.adesioni WHERE persona_id=r.persona_id AND stagione_id=season;
