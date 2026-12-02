@@ -50,9 +50,15 @@ async function checkWorklist(page,p){
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'horizontal overflow');
 }
 try{
+ assert.ok(mode===undefined||mode==='d18-residual','unsupported mode');
  assert.deepEqual(await linkedSnapshot(),f.before);
  const staff=await login(f.accounts.segreteria);
  const linked=f.accounts.socio.person,p=f.people.fresh,empty=f.people.unused;
+ if(mode==='d18-residual'){
+  // Recreate the same post-functional-test fixture state, without rerunning browser checks.
+  await ok(staff.rpc('transizione_adesione_sempl',{p_tipo:'attiva',p_persona:p,p_stagione:f.season,p_id:f.rows.fresh,p_revisione:1,p_conferma:true,p_richiesta:randomUUID()}));
+  console.log('D18 residual: functional evidence acquired from 46842363197; fixture preparation only');
+ }else{
  // Fixture state only; no new membership, financial or medical rule introduced.
  for(const [engine,viewport,role] of [[chromium,{width:1440,height:1000},'segreteria'],[webkit,{width:390,height:844},'segreteria'],[webkit,{width:834,height:1112},'amministratore']]){
   const {browser,page}=await session(engine,viewport,origin,role);
@@ -112,6 +118,7 @@ try{
   finally{await browser.close();}
  }
  console.log('PASS SEMPL004 staff/admin desktop and WebKit mobile, dynamic states, scoped links, archives, no active season and role boundary');
+ }
  assert.deepEqual(await linkedSnapshot(),f.before);
  // Focused incremental benchmark against last certified candidate, same fixture/schema.
  // Original production-base comparison is reserved for final package D18.

@@ -16,3 +16,8 @@
 ## SEMPL004 contextual navigation correction
 - 46841088085 / b0ec99d: unit tests, TypeScript, replay, build and initial desktop/WebKit worklist assertions passed. Browser failure at qa-sempl004.mjs:88: dedicated tesseramenti register had no return link to the contextual member. The snapshot confirms the register rendered correctly; no D18 result was reached.
 - Correction only in dedicated register: show return link for resolved person present in the accessible season rows. Generic register without context unchanged. No mutation, ACL, migration or eligibility changes. Original browser assertion and D18 thresholds retained. Retest pending.
+
+## SEMPL004 functional evidence and residual D18
+- 46842363197 / b173dd0: PASS staff/admin desktop, WebKit phone/tablet, state changes, scoped links (including corrected card-register return), general archives, no active season and role boundary. TypeScript, unit tests, migration replay and builds PASS.
+- D18 incremental against 3948a49: 3 x 41 pairs. Block 1 median -0.3506%, p95 +5.2305% (FAIL); block 2 -2.1642%, -6.3787% (PASS); block 3 -3.1949%, +2.3418% (PASS). Pooled -0.4818%, +2.7602% (PASS). Original all-block gate FAIL. Excess 0.413 ms on block 1; systematic regression not established.
+- One focused replication of the unchanged candidate, with identical schema, pinned comparator, fixture post-test state, 5 warmup pairs, 3 x 41 timed pairs, same metric and all-block + pooled gate (+3% / +5%). No sample removal or application change. Successful functional evidence retained. Final package-wide D18 still pending. If replication fails, keep gate closed and investigate reproducible cause, no repeated reruns to select a favorable sample.

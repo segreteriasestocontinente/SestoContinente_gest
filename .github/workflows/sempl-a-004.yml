@@ -46,8 +46,12 @@ jobs:
           node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
           git diff --exit-code 99131d875cc78d2b91a2a4b31784ce563d048115 HEAD -- package.json package-lock.json vercel.json
           git diff --exit-code 3948a49a472451c3a7f90cd7f29e339dcd239a0b HEAD -- supabase package.json package-lock.json vercel.json docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql
+      - name: Guard identical application for residual-only measurement
+        if: ${{ contains(github.event.head_commit.message, '[sempl004-d18-residual]') }}
+        run: git diff --exit-code b173dd0149014cf119c2ac60a42027aa2f9c0efb HEAD -- app components lib supabase package.json package-lock.json vercel.json docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql tests
       - run: npm ci --no-audit --no-fund
       - name: SEMPL004 unit tests and integrated TypeScript
+        if: ${{ !contains(github.event.head_commit.message, '[sempl004-d18-residual]') }}
         run: |
           node --experimental-strip-types --test tests/member-worklist.test.mjs
           npm run typecheck
@@ -115,13 +119,19 @@ jobs:
           npm run build
           git worktree add --detach "$RUNNER_TEMP/sempl-fallback" 3948a49a472451c3a7f90cd7f29e339dcd239a0b
           (cd "$RUNNER_TEMP/sempl-fallback"; npm ci --no-audit --no-fund; npm run build)
-      - run: npx playwright install --with-deps chromium webkit
+      - name: Install Chromium and WebKit for full functional gate
+        if: ${{ !contains(github.event.head_commit.message, '[sempl004-d18-residual]') }}
+        run: npx playwright install --with-deps chromium webkit
+      - name: Install Chromium for residual benchmark only
+        if: ${{ contains(github.event.head_commit.message, '[sempl004-d18-residual]') }}
+        run: npx playwright install --with-deps chromium
       - name: SEMPL004 contextual browser, role boundary and focused D18
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
           STATUTO_VERSION: 'QA-STATUTO-1'
           NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
+          SEMPL004_D18_RESIDUAL: ${{ contains(github.event.head_commit.message, '[sempl004-d18-residual]') }}
         run: |
           set -euo pipefail
           npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/sempl-next.log" 2>&1 &
@@ -136,7 +146,11 @@ jobs:
             done
             curl -fsS "http://127.0.0.1:$port/accedi" >/dev/null
           done
-          node scripts/qa-sempl004.mjs
+          if [ "$SEMPL004_D18_RESIDUAL" = true ]; then
+            node scripts/qa-sempl004.mjs d18-residual
+          else
+            node scripts/qa-sempl004.mjs
+          fi
       - name: Stop disposable environment
         if: always()
         run: supabase stop --no-backup || true
