@@ -52,9 +52,10 @@ try{
   const browser=await engine.launch({headless:true});try{const ctx=await browser.newContext(options);try{
    const page=await ctx.newPage(),errors=[],navigationTrace=[];let phase='login';
    const safeRoute=raw=>{try{const u=new URL(raw);return u.pathname.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,'[id]');}catch{return '[unavailable]';}};
-   const note=(kind,r)=>{if(!r.url().includes('/area-personale/corsi'))return;navigationTrace.push({phase,kind,route:safeRoute(r.url()),rsc:new URL(r.url()).searchParams.has('_rsc')});};
+   const relevant=r=>{const u=new URL(r.url());return u.origin===origin&&(/^(?:\/area-personale|\/richiesta\/stato|\/documenti|\/nuova-password|\/accedi|\/smista)(?:\/|$)/.test(u.pathname)||u.searchParams.has('_rsc'));};
+   const note=(kind,r)=>{if(!relevant(r))return;navigationTrace.push({phase,kind,route:safeRoute(r.url()),rsc:new URL(r.url()).searchParams.has('_rsc'),...(kind==='failed'?{failure:r.failure()?.errorText??'unknown'}:{})});};
    page.on('request',r=>note('request',r));page.on('requestfailed',r=>note('failed',r));
-   page.on('response',r=>{if(r.url().includes('/area-personale/corsi'))navigationTrace.push({phase,kind:'response',route:safeRoute(r.url()),status:r.status(),rsc:new URL(r.url()).searchParams.has('_rsc')});});
+   page.on('response',r=>{if(relevant(r))navigationTrace.push({phase,kind:'response',route:safeRoute(r.url()),status:r.status(),rsc:new URL(r.url()).searchParams.has('_rsc')});});
    page.on('pageerror',e=>{errors.push(e.message);console.log('G2 browser error phase',name,phase);});
    await login(page,member);
    phase='dashboard';await page.goto(origin+'/area-personale');const next=page.locator('section').filter({has:page.getByRole('heading',{name:'Prossima lezione',exact:true})});
@@ -66,7 +67,7 @@ try{
    phase='wallet-balances';await page.getByRole('link',{name:'Quote e saldi',exact:true}).click();await expect(page).toHaveURL(new RegExp('persona='+family));await expect(page.getByText('QA Familiare G2',{exact:true})).toBeVisible();
    phase='wallet-denied';await page.goto(origin+'/area-personale/profilo?persona='+teacher.person);await expect(page.getByText('Profilo non disponibile. Seleziona un profilo collegato.',{exact:true})).toBeVisible();await expect(page.locator('input[name=persona_id]')).toHaveCount(0);
    phase='other-account';const other=await browser.newContext(options);try{const p=await other.newPage();await login(p,teacher);const res=await p.goto(origin+'/area-personale/corsi/'+request);assert.equal(res.status(),404);const ex=await other.request.get(origin+'/area-personale/calendario/esporta');if(ex.ok())assert.ok(!(await ex.text()).includes('UID:lesson-'+lesson+'@sesto-continente'));}finally{await other.close();}
-   if(errors.length)console.log('G2 course navigation trace',name,JSON.stringify(navigationTrace));assert.deepEqual(errors,[]);console.log('PASS G2 '+name+': dashboard, course detail, ICS, authorized wallet, cross-account isolation');
+   if(errors.length)console.log('G2 private navigation trace',name,JSON.stringify(navigationTrace.slice(-100)));assert.deepEqual(errors,[]);console.log('PASS G2 '+name+': dashboard, course detail, ICS, authorized wallet, cross-account isolation');
   }finally{await ctx.close();}}finally{await browser.close();}
  }
 }finally{await root.end();}

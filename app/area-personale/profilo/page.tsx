@@ -7,7 +7,7 @@ import {versioneImmagini,dataOra} from '@/lib/scelte';
 import {consentStatus} from '@/lib/application-input';
 import {PageHeader,Alert} from '@/components/ui/Primitives';
 import {cambiaScelta} from './immagini';
-import Link from 'next/link';
+import Link from '@/components/ui/PrivateLink';
 import {requireUser} from '@/lib/security';
 import {updateContact,updateEmergencyContact,requestIdentityCorrection,saveExternalPatent,changeLoginEmail} from './actions';
 type Patent={id:string;persona_id:string;titolo:string;ente:string|null;numero_brevetto:string|null;ottenuto_il:string|null;scade_il:string|null;origine:string|null;stato_verifica:string;centro_rilascio:string|null;istruttore_esterno:string|null;edizione_id:string|null;note:string|null};
