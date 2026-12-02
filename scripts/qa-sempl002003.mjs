@@ -82,7 +82,8 @@ try{
  assert.deepEqual(await linkedSnapshot(),f.before);
  const staff=await login(f.accounts.segreteria),admin=await login(f.accounts.amministratore),instructor=await login(f.accounts.istruttore),member=await login(f.accounts.socio),anon=client(e.NEXT_PUBLIC_SUPABASE_ANON_KEY);
  const existing=await fixture('2',{existing:true});
- const residual=mode==='approved-residual';
+ const diagnostic=mode==='approved-diagnostic';
+ const residual=mode==='approved-residual'||diagnostic;
  const bench=residual?null:await fixture('7',{state:'in_verifica'});
  if(residual){
   const before=await position(existing.personId);
@@ -158,9 +159,11 @@ try{
   const pct=(x,q)=>[...x].sort((a,b)=>a-b)[Math.ceil(x.length*q)-1];
   function summarize(m){const bm=pct(m.base,.5),cm=pct(m.candidate,.5),bp=pct(m.base,.95),cp=pct(m.candidate,.95);const medianDelta=(cm/bm-1)*100,p95Delta=(cp/bp-1)*100;return {n:m.base.length,baselineMedian:bm,candidateMedian:cm,baselineP95:bp,candidateP95:cp,medianDelta,p95Delta,withinD18:medianDelta<=3&&p95Delta<=5};}
   const results=[];
+  const navigation={base:[],candidate:[]};
   for(const [route,path] of (residual?[['approved',detail(existing.request)]]:[['review',detail(bench.request)],['approved',detail(existing.request)]])){
-   async function measure(k){const page=pages[k],start=performance.now(),response=await page.goto(hosts[k]+path,{waitUntil:'domcontentloaded'});assert.equal(response?.status(),200);assert.equal(new URL(page.url()).pathname,path);await expect(page.getByRole('heading',{level:1}).first()).toBeVisible();return performance.now()-start;}
-   async function pair(i,m){for(const k of i%2?['candidate','base']:['base','candidate']){const elapsed=await measure(k);if(m)m[k].push(elapsed);}}
+   async function measure(k,record){const page=pages[k],start=performance.now(),response=await page.goto(hosts[k]+path,{waitUntil:'domcontentloaded'});assert.equal(response?.status(),200);assert.equal(new URL(page.url()).pathname,path);await expect(page.getByRole('heading',{level:1}).first()).toBeVisible();const elapsed=performance.now()-start;
+    if(diagnostic&&record){const nav=await page.evaluate(()=>{const n=performance.getEntriesByType('navigation')[0];return {ttfb:n.responseStart-n.requestStart,download:n.responseEnd-n.responseStart,dom:n.domContentLoadedEventStart-n.responseEnd,transfer:n.transferSize,resources:performance.getEntriesByType('resource').length};});navigation[k].push({elapsed,...nav});}return elapsed;}
+   async function pair(i,m){for(const k of i%2?['candidate','base']:['base','candidate']){const elapsed=await measure(k,Boolean(m));if(m)m[k].push(elapsed);}}
    for(let i=0;i<5;i++)await pair(i,null);
    const pool={base:[],candidate:[]},blocks=[];
    for(let round=0;round<3;round++){const m={base:[],candidate:[]};for(let i=0;i<41;i++)await pair(round*41+i,m);pool.base.push(...m.base);pool.candidate.push(...m.candidate);const row=summarize(m);blocks.push(row);console.log(JSON.stringify({type:'SEMPL002003_D18_BLOCK',route,round:round+1,...row}));}
@@ -168,6 +171,22 @@ try{
   }
   await writeFile(join(e.QA_WORK_DIR,'sempl002003-d18.json'),JSON.stringify(results,null,2));
   assert.deepEqual(await linkedSnapshot(),f.before);
+  if(diagnostic){
+   // Additional observations are diagnostic only. Never change D18 or select a favorable sample.
+   for(const key of ['elapsed','ttfb','download','dom','transfer','resources']){const m={base:navigation.base.map(x=>x[key]),candidate:navigation.candidate.map(x=>x[key])};console.log(JSON.stringify({type:'SEMPL003_NAV_DIAGNOSTIC',metric:key,n:m.base.length,baseMedian:pct(m.base,.5),candidateMedian:pct(m.candidate,.5),baseP95:pct(m.base,.95),candidateP95:pct(m.candidate,.95)}));}
+   for(const k of ['base','candidate']){const slow=[...navigation[k]].sort((a,b)=>b.elapsed-a.elapsed).slice(0,7);console.log(JSON.stringify({type:'SEMPL003_NAV_TAIL',version:k,observations:slow}));}
+   // Same authenticated staff, exact reads used by the approved detail, isolated loopback only.
+   const times={base:[],candidate:[],adhesion:[],events:[],documents:[]};
+   const timed=async(key,fn,record)=>{const t=performance.now();const data=await ok(fn());if(record&&key)times[key].push(performance.now()-t);return data;};
+   const queries={adhesion:()=>staff.from('adesioni').select('id,stato,stagione_id,stagioni!inner(attiva)').eq('persona_id',existing.personId).eq('stagioni.attiva',true).limit(2),events:()=>staff.from('eventi_pratica').select('id,evento,creato_il,nota_interna',{count:'exact'}).eq('richiesta_id',existing.request).order('creato_il',{ascending:false}).order('id',{ascending:false}).range(0,29),documents:()=>staff.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('utente_id',existing.user).eq('persona_id',existing.personId).order('caricato_il',{ascending:false}).order('id').limit(20)};
+   for(let i=0;i<46;i++){for(const key of i%2?['candidate','base']:['base','candidate']){const t=performance.now(),record=i>=5;if(key==='base'){await timed(null,queries.events,false);await timed(null,queries.documents,false);}else{const [membership]=await Promise.all([timed('adhesion',queries.adhesion,record),timed('events',queries.events,record),timed('documents',queries.documents,record)]);assert.equal(membership.length,1);assert.equal(membership[0].id,existing.adhesionId);}if(record)times[key].push(performance.now()-t);}}
+   for(const [key,values] of Object.entries(times))console.log(JSON.stringify({type:'SEMPL003_QUERY_DIAGNOSTIC',operation:key,n:values.length,median:pct(values,.5),p95:pct(values,.95),max:Math.max(...values)}));
+   await writeFile(join(e.QA_WORK_DIR,'sempl003-latency-diagnostic.json'),JSON.stringify({navigation,times,results},null,2));
+   assert.deepEqual(await linkedSnapshot(),f.before);
+   console.log('DIAGNOSTIC ONLY: no new D18 certification; previous all-block failure retained');
+   // Explicitly prevent this diagnostic run from being mistaken for a release gate.
+   assert.fail('Diagnostic completed; analyze measured timing components before any correction or gate decision');
+  }
   assert.ok(results.every(x=>x.pooled.withinD18&&x.blocks.every(b=>b.withinD18)),'SEMPL002/003 D18 tolerance exceeded; no sample discarded');
   console.log('PASS SEMPL002/003 focused D18');
  }finally{await a.browser.close();await b.browser.close();}
