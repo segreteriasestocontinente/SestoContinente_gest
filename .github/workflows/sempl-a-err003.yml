@@ -7,8 +7,7 @@ on:
       - 'scripts/qa-err003.mjs'
       - 'docs/cda-v14/release/05_ERR003_QUEUE_CANDIDATE.sql'
       - 'docs/cda-v14/release/06_ERR003_DOCUMENTS_CANDIDATE.sql'
-      - 'lib/cda-beta-docs.ts'
-      - 'components/cda-beta/**'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

@@ -25,12 +25,12 @@ export async function documentAction(f:FormData){
     sign(['configuration-check']);
     const previous=field(f,'precedente_id',36);if(previous&&!UUID.test(previous))throw new Error('Precedente non valido');
     const v=await call('prenota',{id,seduta_id:sid,precedente_id:previous,nota:field(f,'nota',2000)});
-    if(str(v,'id')!==id||str(v,'seduta_id')!==sid||v.modello_sha256!==modelHash(v.fonte))throw new Error('Prenotazione incompatibile');
+    if(str(v,'id')!==id||str(v,'seduta_id')!==sid||v.modello_sha256!==modelHash(v.fonte,v.modello_sha256))throw new Error('Prenotazione incompatibile');
     if(v.stato!=='verificata_lab'){
      if(v.stato!=='prenotata'||typeof v.versione!=='number')throw new Error('Versione non generabile');
-     const sourceHash=sha(v.fonte_sha256),{pdf,docx}=await renderCdaPair(v.fonte,{kind:'versione',version:v.versione,sourceHash});
+     const sourceHash=sha(v.fonte_sha256),rendererHash=modelHash(v.fonte,v.modello_sha256),{pdf,docx}=await renderCdaPair(v.fonte,{kind:'versione',version:v.versione,sourceHash,rendererHash});
      size(pdf);size(docx);
-     const proof=sign(['cda-beta-pair-v1',id,sourceHash,modelHash(v.fonte),hash(docx),hash(pdf)]);
+     const proof=sign(['cda-beta-pair-v1',id,sourceHash,rendererHash,hash(docx),hash(pdf)]);
      await call('registra',{id,pdf:pdf.toString('base64'),docx:docx.toString('base64'),proof});
     }
    }else if(op==='prepara_copia'){
@@ -44,7 +44,7 @@ export async function documentAction(f:FormData){
     const original=size(Buffer.from(o.bytes,'base64'));
     if(hash(original)!==originalHash)throw new Error('Originale alterato');
     const sourceHash=sha(v.fonte_sha256);
-    const copy=redacted?size(await renderCdaPdf(buildCdaModel(v.fonte,{kind:'copia',version:v.versione,sourceHash,originalHash,redacted:true,reason}))):original;
+    const copy=redacted?size(await renderCdaPdf(buildCdaModel(v.fonte,{kind:'copia',version:v.versione,sourceHash,originalHash,redacted:true,reason,rendererHash:modelHash(v.fonte,v.modello_sha256)}))):original;
     const proof=sign(['cda-beta-copy-v1',id,sourceHash,originalHash,hash(copy),String(redacted),hash(reason)]);
     await call('salva_copia',{id,pdf:copy.toString('base64'),oscurata:redacted,motivo:redacted?reason:null,proof});
    }else if(op==='pubblica'){
