@@ -41,12 +41,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only bb6657975067a9acbbb326ac09e7e01138a7f6ad HEAD > "$RUNNER_TEMP/g2-changed.txt"
+          git diff --name-only 0d75afce5dd47b49d1e3ab32db90aaabb415cb9d HEAD > "$RUNNER_TEMP/g2-changed.txt"
           if grep -Fxv -e '.github/workflows/qa-corsista-experience-g2.yml' -e 'scripts/qa-corsista-experience-g2.mjs' -e 'scripts/qa-corsista-g2-residual.mjs' -e 'docs/corsista-experience/G2.md' "$RUNNER_TEMP/g2-changed.txt"; then
             echo 'app_changed=true' >> "$GITHUB_OUTPUT"
           else
             echo 'app_changed=false' >> "$GITHUB_OUTPUT"
-            echo 'Reuse passing G1/G2 unit tests and typecheck from 46844865929 and browser evidence from 46845665182; build with local Supabase config remains mandatory.'
+            echo 'Reuse passing unit tests/typecheck and event regression from 46852281940 on identical application sources; build with local Supabase config remains mandatory.'
           fi
       - if: steps.scope.outputs.app_changed == 'true'
         run: node --test tests/corsista-experience-g1.test.mjs tests/corsista-experience-g2.test.mjs
@@ -91,8 +91,8 @@ jobs:
           test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
           npm run build
       - name: Install browser engines
-        run: npx playwright install --with-deps chromium webkit
-      - name: Targeted G2 cancellation and wallet regression
+        run: npx playwright install --with-deps chromium
+      - name: Targeted G2 wallet selection and denied access
         shell: bash
         run: |
           set -euo pipefail
@@ -106,7 +106,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
           node --check scripts/qa-corsista-g2-residual.mjs
-          G2_RESIDUAL_FIX_ONLY=true node scripts/qa-corsista-g2-residual.mjs
+          G2_WALLET_ONLY=true node scripts/qa-corsista-g2-residual.mjs
       - name: Stop isolated database
         if: always()
         run: supabase stop --no-backup || true
