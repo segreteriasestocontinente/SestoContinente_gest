@@ -366,7 +366,7 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
  const referenceIndex=new Map(Object.entries(references).map(([table,entries])=>[table,new Map(entries.map(row=>[row.id,row]))]));
  const numeric=(c:string)=>module.fields.some(field=>field.name===c&&field.type==='number');
  const display=(row:Row,c:string)=>{
-  if(medical&&c==='documento_id')return row[c]?<Link href={'/documenti/'+row[c]}>Apri certificato</Link>:<Link href={'/area-personale/certificato?persona='+row.persona_id}>Carica certificato</Link>;
+  if(medical&&c==='documento_id')return row[c]?<Link href={'/area-personale/certificato/documento/'+row[c]}>Apri certificato</Link>:<Link href={'/area-personale/certificato?persona='+row.persona_id}>Carica certificato</Link>;
   if(medical&&c==='stato_certificato'){const value=row[c]==='valido'&&String(row.scade_il)>=today&&String(row.scade_il)<=shiftDay(today,30)?'in_scadenza':String(row[c]);return <StatusBadge tone={tone(value)}>{statoSingolo(value)}</StatusBadge>;}
   const field=module.fields.find(field=>field.name===c);
   const reference=typeof row[c]==='string'?referenceIndex.get(field?.ref?.table??'')?.get(row[c] as string):undefined;

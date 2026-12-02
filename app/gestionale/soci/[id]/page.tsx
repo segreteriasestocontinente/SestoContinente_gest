@@ -95,7 +95,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
   (overview||tab==='brevetti')?supabase.from('brevetti_allievi').select('id,titolo,ente,numero_brevetto,ottenuto_il,scade_il,rilasciato_da_nome,origine,stato_verifica,centro_rilascio,istruttore_esterno,edizione_id',{count:'exact'}).eq('persona_id',id).order('ottenuto_il',{ascending:false}).order('id').range(...range('brevetti')):Promise.resolve(skip),
   (tab==='istruttore')?supabase.from('qualifiche_istruttori').select('id,titolo,ente,scade_il',{count:'exact'}).eq('persona_id',id).order('id').range(...range('istruttore')):Promise.resolve(skip),
   (tab==='istruttore')?supabase.from('assegnazioni_istruttori').select('id,edizione_id,ruolo',{count:'exact'}).eq('persona_id',id).order('id').range(...range('istruttore',true)):Promise.resolve(skip),
-  (overview||tab==='documenti')?supabase.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('persona_id',id).order('caricato_il',{ascending:false}).order('id').range(...range('documenti')):Promise.resolve(skip),
+  (overview||tab==='documenti')?supabase.from('gest_elenco_documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('persona_id',id).order('caricato_il',{ascending:false}).order('id').range(...range('documenti')):Promise.resolve(skip),
   (tab==='famiglia')?supabase.from('relazioni_tutori').select('minore_id,tutore_id,parentela',{count:'exact'}).eq('minore_id',id).order('tutore_id').range(...range('famiglia')):Promise.resolve(skip),
   (tab==='famiglia')?supabase.from('relazioni_tutori').select('minore_id,tutore_id,parentela',{count:'exact'}).eq('tutore_id',id).order('minore_id').range(...range('famiglia',true)):Promise.resolve(skip),
   (tab==='attrezzature')?supabase.from('assegnazioni_attrezzature').select('id,attrezzatura_id,assegnata_il,restituita_il',{count:'exact'}).eq('persona_id',id).order('assegnata_il',{ascending:false}).order('id').range(...range('attrezzature')):Promise.resolve(skip),
@@ -270,7 +270,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
     {certResult.error?null:certs.length?<div className="table-panel"><table><thead><tr><th>Rilasciato</th><th>Scadenza</th><th>Stato</th><th>Documento</th><th>Azioni</th></tr></thead><tbody>
      {certs.map(c=><tr key={c.id}><td>{formatValue(c.rilasciato_il)}</td><td>{formatValue(c.scade_il)}</td>
       <td><StatusBadge tone={statusTone(certLabel(c))}>{statoSingolo(certLabel(c))}</StatusBadge></td>
-      <td>{c.documento_id?<Link href={'/documenti/'+c.documento_id}>Apri certificato</Link>:<Link href={'/area-personale/certificato?persona='+id}>Carica certificato</Link>}</td><td><Link href={`/gestionale/moduli/${"certificati"}?edit=${c.id}&persona=${id}`}>Modifica</Link></td></tr>)}
+      <td>{c.documento_id?<Link href={'/area-personale/certificato/documento/'+c.documento_id}>Apri certificato</Link>:<Link href={'/area-personale/certificato?persona='+id}>Carica certificato</Link>}</td><td><Link href={`/gestionale/moduli/${"certificati"}?edit=${c.id}&persona=${id}`}>Modifica</Link></td></tr>)}
     </tbody></table></div>:<None>Documento mancante · <Link href={'/area-personale/certificato?persona='+id}>Carica certificato</Link></None>}
    {pager(certResult,"certificati")}</Section>}
    {tab==='brevetti'&&<Section id="brevetti" title="Brevetti conseguiti" href={'/gestionale/moduli/brevetti?persona='+id}>{sectionError(patentResult.error)}<ButtonLink href={'/gestionale/moduli/brevetti?persona='+id+'&nuovo=1'}>Registra brevetto</ButtonLink>

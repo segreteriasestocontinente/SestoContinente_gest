@@ -28,7 +28,7 @@ export default async function MyCourses({searchParams}:{searchParams:Promise<{ms
  const reservationInfo=(i:{id:string;riserva_autorizzata_il:unknown;stato:string})=>i.riserva_autorizzata_il||i.stato==='iscritto'?reservations.get(i.id)??reservationState(null):null;
  const myEnrollments=enrollments?.filter(i=>['iscritto','concluso'].includes(i.stato));
  const myCourseIds=[...new Set((myEnrollments??[]).map(x=>x.edizione_id))];
- const {data:didacticFiles,error:filesError}=await readCourseChunks(myCourseIds,(group,da,a)=>supabase.from('documenti').select('id,nome,edizione_id').in('edizione_id',group).eq('ambito','didattica').eq('visibilita','soci').order('id').range(da,a));
+ const {data:didacticFiles,error:filesError}=await readCourseChunks(myCourseIds,(group,da,a)=>supabase.from('gest_elenco_documenti').select('id,nome,edizione_id').in('edizione_id',group).eq('ambito','didattica').eq('visibilita','soci').order('id').range(da,a));
  const [{data:people,error:peopleError},{data:lessons,error:lessonError}]=await Promise.all([
  readCourseChunks(ids,(group,da,a)=>supabase.from('persone').select('id,nome,cognome').in('id',group).order('cognome').order('nome').order('id').range(da,a)),
  readCourseChunks(myCourseIds,(group,da,a)=>supabase.from('lezioni').select('id,edizione_id,titolo,inizio,fine').in('edizione_id',group).is('annullata_il',null).order('inizio').order('id').range(da,a)),

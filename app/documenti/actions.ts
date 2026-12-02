@@ -75,7 +75,7 @@ export async function deleteDocument(form:FormData){
  const id=String(form.get('id')??'');
  if(!/^[0-9a-f-]{36}$/i.test(id))redirect('/documenti?msg=errore');
  const [{data:doc,error:docError},{count:linked,error:linkError}]=await Promise.all([
-  supabase.from('documenti').select('percorso_storage').eq('id',id).maybeSingle(),
+  supabase.from('gest_elenco_documenti').select('percorso_storage').eq('id',id).maybeSingle(),
   supabase.from('certificati_medici').select('*',{head:true,count:'exact'}).eq('documento_id',id)
  ]);
  if(docError||linkError||!doc||linked)redirect('/documenti?msg=collegato');
@@ -92,10 +92,9 @@ export async function editDocumentMetadata(form:FormData){
  if(!role)redirect('/documenti?msg=permessi');
  const id=String(form.get('id')??''),nome=String(form.get('nome')??'').trim(),categoria=String(form.get('categoria')??'').trim();
  if(!uuid.test(id)||!nome||nome.length>150||!categoria||categoria.length>80)return {error:'Controlla nome e categoria del documento.'};
- if(categoria.toLocaleLowerCase('it-IT')==='certificato medico'){
-  const {data:medical,error:medicalError}=await supabase.rpc('documento_sanitario',{p_id:id});
-  if(medicalError||medical!==true)return {field:'categoria',error:'Per registrare un certificato medico usa il caricamento dedicato nell’area personale.'};
- }
+ if(categoria.toLocaleLowerCase('it-IT')==='certificato medico')return {field:'categoria',error:'Per registrare un certificato medico usa il caricamento dedicato nell’area personale.'};
+ const {data:ordinary,error:ordinaryError}=await supabase.from('gest_elenco_documenti').select('id').eq('id',id).maybeSingle();
+ if(ordinaryError||!ordinary)return {error:'Documento non disponibile nell’archivio generale.'};
  const {data,error}=await supabase.from('documenti').update({nome,categoria}).eq('id',id).select('id').maybeSingle();
  if(error||!data)return {error:'Modifiche non salvate. Verifica i dati e le autorizzazioni.'};
  revalidatePath('/documenti');revalidatePath('/area-soci');redirect('/documenti?msg=modificato');

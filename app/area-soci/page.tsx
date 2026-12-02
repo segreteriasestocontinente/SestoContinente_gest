@@ -19,7 +19,7 @@ export default async function AreaSoci({searchParams}:{searchParams:Promise<{msg
  const [{data:events,error:eventsError},{data:registrations,error:registrationError},{data:docs,error:docsError}]=await Promise.all([
   tutteLePagine((da,a)=>supabase.from('eventi_soci').select('*').gte('al',today).order('dal').order('titolo').order('id').range(da,a)),
   tutteLePagine((da,a)=>supabase.from('eventi_soci_iscrizioni').select('id,evento_id,persona_id,stato,richiesta_il').eq('utente_id',user.id).order('richiesta_il',{ascending:false}).order('id').range(da,a)),
-  tutteLePagine((da,a)=>supabase.from('documenti').select('id,nome,categoria,caricato_il').eq('ambito','associazione').eq('visibilita','soci').order('nome').order('id').range(da,a))
+  tutteLePagine((da,a)=>supabase.from('gest_elenco_documenti').select('id,nome,categoria,caricato_il').eq('ambito','associazione').eq('visibilita','soci').order('nome').order('id').range(da,a))
  ]);
  const rows=(events??[]) as SocioEvento[],mine=(registrations??[]) as SocioIscrizione[];
  const historyIds=[...new Set(mine.map(i=>i.evento_id))].filter(id=>!rows.some(e=>e.id===id));
