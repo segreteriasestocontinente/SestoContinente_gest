@@ -40,11 +40,20 @@ export async function cdaAction(f:FormData){
    a={id:sid,presenze:p};
   }else if(op==='apri_seduta'||op==='chiudi_seduta'){
    const sid=id(f,'id');dest=ROOT+'?tab=sedute&id='+sid;a={id:sid,ora:time(f,'ora')};
+  }else if(op==='riserva_ammissioni'||op==='rilascia_ammissione'){
+   const sid=id(f,'seduta_id');dest=ROOT+'?tab=sedute&id='+sid;
+   if(f.get('conferma')!=='1')throw new Error('Conferma necessaria');
+   if(op==='riserva_ammissioni'){
+    const ids=selected(f,'adesione',25);if(!ids.length)throw new Error('Selezionare almeno una domanda');
+    const elenco=ids.map(ad=>{const impronta=value(f,'impronta_'+ad,64);if(!/^[a-f0-9]{64}$/.test(impronta))throw new Error('Impronta non valida');return {id:ad,richiesta_id:id(f,'richiesta_'+ad),impronta}});
+    a={seduta_id:sid,elenco,conferma:true};
+   }else a={seduta_id:sid,adesione_id:id(f,'adesione_id'),conferma:true};
   }else if(op==='delibera'){
    const sid=id(f,'id');dest=ROOT+'?tab=sedute&id='+sid;
+   if(f.get('conferma')!=='1')throw new Error('Confermare gli esiti effettivi');
    const voters=selected(f,'votante',7),ids=selected(f,'adesione',100);if(!voters.length||!ids.length)throw new Error('Voti o domande assenti');
    const esiti=ids.map(ad=>({adesione_id:ad,esito:choice(f,'esito_'+ad,['ammessa','respinta','rinviata']),motivazione:opt(f,'motivo_'+ad,2000),voti:Object.fromEntries(voters.map(p=>[p,choice(f,'voto_'+ad+'_'+p,['favorevole','contrario','astenuto'])]))}));
-   a={seduta_id:sid,operazione_id:id(f,'operazione_id'),esiti};
+   a={seduta_id:sid,operazione_id:id(f,'operazione_id'),esiti,conferma:true};
   }else if(op==='prepara_avvisi'){dest=ROOT+'?tab=morosita'}
   else if(op==='ricorso_online'){dest=PERSONAL+'?tab=rigetti';a={esito_id:id(f,'esito_id'),testo:value(f,'testo',10000)}}
   else if(op==='ricorso_scritto'){dest=ROOT+'?tab=ricorsi';a={esito_id:id(f,'esito_id'),testo:value(f,'testo',10000),documento_ref:value(f,'documento_ref')}}
