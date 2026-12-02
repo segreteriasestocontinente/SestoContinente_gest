@@ -4,7 +4,10 @@ import {guidedAdhesionAction} from '@/app/gestionale/soci/adesioni-actions';
 import type {GuidedChoice} from '@/lib/adhesion-workflow';
 export default function AdhesionQuickAction({choice,persona}:{choice:GuidedChoice;persona:string}){
  const transition=choice.kind==='attiva'||choice.kind==='riattiva';
- return <details className="sc-advanced-fields"><summary className="sc-button sc-button-secondary">{choice.label}</summary>
+ // A changed operation/revision is a new transaction: reset uncontrolled inputs,
+ // details visibility and the EditForm idempotency request ID by remounting only this subtree.
+ const operationKey=JSON.stringify([persona,choice.season.id,choice.kind,choice.membership?.id??null,choice.membership?.revisione_sempl??null]);
+ return <details key={operationKey} className="sc-advanced-fields"><summary className="sc-button sc-button-secondary">{choice.label}</summary>
  <EditForm action={guidedAdhesionAction} identifyRequest className="stack">
   <input type="hidden" name="tipo_adesione" value={choice.kind}/>
   <input type="hidden" name="persona_id" value={persona}/>

@@ -10,6 +10,7 @@ on:
       - 'scripts/qa-sempl001.mjs'
       - 'scripts/qa-sempl007.mjs'
       - 'scripts/qa-sempl-a-residual-functional.mjs'
+      - 'components/AdhesionQuickAction.tsx'
       - 'docs/release/SEMPL_A_ATTIVAZIONE_GUARD_CANDIDATE.sql'
       - 'docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql'
 permissions:
