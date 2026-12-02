@@ -28,7 +28,7 @@ export default async function CourseDetail({params}:{params:Promise<{id:string}>
  const held=(lessons.data??[]).filter(l=>!l.annullata_il&&Date.parse(l.fine)<Date.now()),records=presences.data??[];
  const present=held.filter(l=>records.some(p=>p.lezione_id===l.id&&p.presente===true)).length;
  const confirmed=e.stato==='iscritto'&&reserve.state==='idonea'&&!eligibility.error&&Boolean(course&&['programmato','attivo'].includes(course.stato));
- return <><Link href="/area-personale/corsi">Torna ai corsi</Link><PageHeader area="teaching" icon="course" marine eyebrow="Il mio corso" title={course?.nome??'Corso non disponibile'} description={person.data?[person.data.nome,person.data.cognome].join(' '):'Profilo non disponibile'}/>
+ return <><Link href="/area-personale/corsi" prefetch={false}>Torna ai corsi</Link><PageHeader area="teaching" icon="course" marine eyebrow="Il mio corso" title={course?.nome??'Corso non disponibile'} description={person.data?[person.data.nome,person.data.cognome].join(' '):'Profilo non disponibile'}/>
  <section className="sc-card"><h2>Iscrizione</h2><p>{course?formatValue(course.inizio)+' – '+formatValue(course.fine):'Date non verificabili'}</p><StatusBadge tone={confirmed?'success':'warning'}>{course?.stato==='annullato'?'Corso annullato':e.stato==='in_attesa'?'In attesa di approvazione':e.stato==='iscritto'||e.riserva_autorizzata_il?reserve.label:e.stato.replaceAll('_',' ')}</StatusBadge>
  {e.stato==='iscritto'&&!confirmed&&<Alert tone="warning">Frequenza non confermata: verifica con la segreteria.</Alert>}
  {reserve.blockDetails.map((r,j)=>{const a=reservationBlockAction(r.code,e.persona_id);return <p key={j}>{r.label} · {a.href?<Link href={a.href}>{a.label}</Link>:a.label}</p>;})}
