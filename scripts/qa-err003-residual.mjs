@@ -86,7 +86,7 @@ try{
  // Populated history from the actual old CdA gateway, before ERR003 SQL.
  const hist=await applicant(staff,'HIST');
  await ok(rpc(staff.api,'classifica',{adesione_id:hist.adhesion,categoria:'nuova_online',richiesta_id:hist.request,evidenza_ref:'Storico QA'}));
- const hs=await createSession();await record(hs,[{adesione_id:hist.adhesion,esito:'ammessa',motivazione:'',voti}]);
+ const hs=await createSession();await record(hs,[{adesione_id:hist.adhesion,esito:'ammessa',motivazione:'',voti:votes}]);
  const v1=await reserve(hs);assert.equal(v1.modello_sha256,oldLib.MODEL_HASH);
  const pair1=await oldLib.renderCdaPair(v1.fonte,meta(v1));await register(v1,pair1);
  await ok(docs(councillors[0].api,'conferma',{id:v1.id,sha256:sha(pair1.pdf),accetto:true}));
@@ -119,7 +119,7 @@ try{
  await ok(rpc(staff.api,'riserva_ammissioni',{seduta_id:sid,elenco:selection,conferma:true}));
  const agenda=await ok(rpc(staff.api,'fonte_agenda',{id:sid}));
  const agendaModel=lib.buildAgendaModel(agenda);await writeFile(join(art,'agenda.docx'),lib.renderCdaDocx(agendaModel));await writeFile(join(art,'agenda.pdf'),await lib.renderCdaPdf(agendaModel));
- await record(sid,[{adesione_id:a.adhesion,esito:'ammessa',motivazione:'',voti},{adesione_id:b.adhesion,esito:'respinta',motivazione:'Motivo sintetico riservato',voti}],true);
+ await record(sid,[{adesione_id:a.adhesion,esito:'ammessa',motivazione:'',voti:votes},{adesione_id:b.adhesion,esito:'respinta',motivazione:'Motivo sintetico riservato',voti:votes}],true);
  const v2=await reserve(sid);assert.equal(v2.modello_sha256,oldLib.OFFICIAL_MODEL_HASH);
  const pair2=await oldLib.renderCdaPair(v2.fonte,meta(v2));
  const pre7=await snapshot();await migration('07_ERR003_DOCUMENT_REFINEMENT_CANDIDATE');assert.deepEqual(await snapshot(),pre7,'refinement changed populated rows');
