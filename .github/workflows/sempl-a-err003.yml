@@ -94,8 +94,15 @@ jobs:
           for candidate in SEMPL008_ADESIONI_IDENTITA_CANDIDATE SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE SEMPL002_003_DOMANDE_CANDIDATE SEMPL_A_ATTIVAZIONE_GUARD_CANDIDATE; do
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "docs/release/$candidate.sql"
           done
-          # Never bypass the original CdA preflight hashes.
-          for candidate in 01_SCHEMA_BETA 02_GATEWAY_BETA 03_DOCUMENTI_BETA 04_COMPLETAMENTO_BETA 05_ERR003_QUEUE_CANDIDATE 06_ERR003_DOCUMENTS_CANDIDATE; do
+          # Reuse the already reviewed local-only CRLF restoration from Corsista G4.
+          # The original CdA preflight hashes, ACLs and owners must match exactly.
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/corsista-experience/G4_BASELINE_PRE_CDA_QA.sql
+          for candidate in 01_SCHEMA_BETA 02_GATEWAY_BETA 03_DOCUMENTI_BETA 04_COMPLETAMENTO_BETA; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/cda-v14/release/$candidate.sql"
+          done
+          # Refuse any discrepancy with the deployed CdA baseline before ERR003.
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/corsista-experience/G4_BASELINE_POST_CDA_QA.sql
+          for candidate in 05_ERR003_QUEUE_CANDIDATE 06_ERR003_DOCUMENTS_CANDIDATE; do
             psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/cda-v14/release/$candidate.sql"
           done
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
