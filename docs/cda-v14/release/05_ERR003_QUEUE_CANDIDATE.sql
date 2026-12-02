@@ -262,9 +262,51 @@ BEGIN
  RETURN cda14_private.beta_operativa(p_op,p_args);
 END $origauth$ THEN RAISE EXCEPTION 'Definizione CdA concorrente: cda14_private.beta_authenticated(text,jsonb)'; END IF;
 END $guard$;
+-- Factual recording receipt, never inferred from a pending application.
+CREATE TABLE cda14_private.registro_esiti_effettivi(
+ delibera_id uuid PRIMARY KEY REFERENCES public.cda_deliberazioni(id),
+ modo text NOT NULL CHECK(modo IN ('in_seduta','seduta_gia_avvenuta')),
+ atto_ref text NOT NULL CHECK(length(btrim(atto_ref)) BETWEEN 1 AND 500),
+ attore uuid NOT NULL,
+ registrata_il timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE cda14_private.registro_esiti_effettivi ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON cda14_private.registro_esiti_effettivi FROM PUBLIC,anon,authenticated,service_role;
+
+-- An explicitly linked first online application must not be activated by
+-- the ordinary guided staff action before the Council actually admits it.
+-- Do not change the legacy approval flow with an approved legacy minute.
+CREATE FUNCTION cda14_private.err003_guard_online_activation() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $s$
+BEGIN
+ IF OLD.stato='da_perfezionare' AND NEW.stato='attiva' AND NEW.verbale_cda_id IS NULL
+ AND NOT EXISTS(SELECT 1 FROM public.qualifiche_associative q WHERE q.persona_id=OLD.persona_id)
+ AND NOT EXISTS(SELECT 1 FROM public.adesioni a WHERE a.persona_id=OLD.persona_id AND a.id<>OLD.id AND a.stato IN ('attiva','sospesa'))
+ AND EXISTS(SELECT 1 FROM public.richieste r WHERE r.persona_id=OLD.persona_id AND r.stato='approvata'
+ AND (OLD.data_approvazione=r.esaminata_il OR EXISTS(SELECT 1 FROM sempl_a_private.decisioni_domanda d WHERE d.pratica_id=r.id AND d.esito->>'adesione_id'=OLD.id::text AND d.esito->>'stagione_id'=OLD.stagione_id::text AND d.esito->>'stato'='approvata')))
+ THEN RAISE EXCEPTION 'Nuova domanda online: registrare prima la delibera effettiva del Consiglio' USING ERRCODE='P3902'; END IF;
+ RETURN NEW;
+END $s$;
+REVOKE ALL ON FUNCTION cda14_private.err003_guard_online_activation() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER err003_guard_online_activation BEFORE UPDATE OF stato ON public.adesioni FOR EACH ROW EXECUTE FUNCTION cda14_private.err003_guard_online_activation();
+
+CREATE FUNCTION cda14_private.fonte_agenda_ammissioni(p_seduta uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $s$
+DECLARE s public.cda_sedute%ROWTYPE; v jsonb; n integer;
+BEGIN
+ SELECT * INTO STRICT s FROM public.cda_sedute WHERE id=p_seduta;
+ IF s.stato NOT IN ('preparazione','convocata','in_corso') THEN RAISE EXCEPTION 'Seduta non preparabile'; END IF;
+ SELECT count(*) INTO n FROM cda14_private.agenda_ammissioni WHERE seduta_id=p_seduta AND rilasciata_il IS NULL;
+ IF n NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'Agenda assente o troppo ampia'; END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',q.id,'nome',concat_ws(' ',q.nome,q.cognome),'presentata_il',q.presentata_il,'stagione',q.stagione,'anagrafica',jsonb_build_object('data_nascita',p.data_nascita,'luogo_nascita',p.luogo_nascita,'codice_fiscale',p.codice_fiscale,'indirizzo',p.indirizzo,'cap',p.cap,'comune',p.comune)) ORDER BY q.cognome,q.nome,q.id),'[]') INTO v
+ FROM cda14_private.coda_ammissioni(p_seduta) q JOIN cda14_private.agenda_ammissioni a ON a.adesione_id=q.id AND a.seduta_id=p_seduta AND a.rilasciata_il IS NULL AND a.impronta=q.impronta JOIN public.persone p ON p.id=q.persona_id;
+ IF jsonb_array_length(v)<>n THEN RAISE EXCEPTION 'Agenda cambiata: riesaminare le domande'; END IF;
+ RETURN jsonb_build_object('schema','cda-v14-agenda-source-1','seduta',to_jsonb(s),'domande',v);
+END $s$;
+REVOKE ALL ON FUNCTION cda14_private.fonte_agenda_ammissioni(uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION cda14_private.beta_operativa(p_op text,p_args jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $f$
-DECLARE v_id uuid; v_persona uuid; v_mandato uuid; v_data date; v_al date; v_ref text; v_carica text; v_pg integer; v_rows jsonb; v_s public.cda_sedute%ROWTYPE; v_a public.adesioni%ROWTYPE; v_r public.richieste%ROWTYPE; v_q public.qualifiche_associative%ROWTYPE; v_item jsonb; v_num integer; v_cat text; v_pr public.provenienza_adesioni%ROWTYPE; v_ora time; v_anno integer; v_regole uuid;
+DECLARE v_id uuid; v_persona uuid; v_mandato uuid; v_data date; v_al date; v_ref text; v_carica text; v_pg integer; v_rows jsonb; v_s public.cda_sedute%ROWTYPE; v_a public.adesioni%ROWTYPE; v_r public.richieste%ROWTYPE; v_q public.qualifiche_associative%ROWTYPE; v_item jsonb; v_num integer; v_cat text; v_pr public.provenienza_adesioni%ROWTYPE; v_ora time; v_anno integer; v_regole uuid; v_reg cda14_private.registro_esiti_effettivi%ROWTYPE;
 BEGIN
  IF NOT public.is_staff() THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
  v_pg:=coalesce((p_args->>'page')::integer,1);
@@ -303,6 +345,7 @@ BEGIN
  'cariche',coalesce((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.carica,c.id) FROM (SELECT c.id,c.persona_id,c.carica,p.nome,p.cognome FROM public.cda_cariche c JOIN public.persone p ON p.id=c.persona_id WHERE c.dal<=v_s.data_seduta AND (c.al IS NULL OR c.al>=v_s.data_seduta)) c),'[]'),
  'esiti',coalesce((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM (SELECT e.id,e.adesione_id,e.esito,e.favorevoli,e.contrari,e.astenuti,p.nome,p.cognome FROM public.cda_esiti_domande e JOIN public.persone p ON p.id=e.persona_id WHERE e.seduta_id=v_s.id) e),'[]'));
  WHEN 'fonte' THEN RETURN cda14_private.fonte_documento((p_args->>'id')::uuid);
+ WHEN 'fonte_agenda' THEN RETURN cda14_private.fonte_agenda_ammissioni((p_args->>'id')::uuid);
  ELSE
   PERFORM public.blocco_tess_p321();
   PERFORM pg_catalog.pg_advisory_xact_lock(1404,1);
@@ -354,6 +397,7 @@ BEGIN
    IF v_cat IS NULL OR v_cat NOT IN ('nuova_online','nuova_manualizzata','rinnovo','storica') OR coalesce(length(v_ref),0) NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'Classificazione non documentata'; END IF;
    SELECT * INTO STRICT v_a FROM public.adesioni WHERE id=v_id FOR UPDATE;
    IF v_a.stato<>'da_perfezionare' THEN RAISE EXCEPTION 'Pratica non in attesa'; END IF;
+   IF v_cat='nuova_manualizzata' AND EXISTS(SELECT 1 FROM public.richieste r WHERE r.persona_id=v_a.persona_id AND r.stato='approvata') THEN RAISE EXCEPTION 'Domanda online presente: usare la classificazione online o riconciliare il caso'; END IF;
    IF v_cat='nuova_online' THEN
     SELECT * INTO STRICT v_r FROM public.richieste WHERE id=(p_args->>'richiesta_id')::uuid AND persona_id=v_a.persona_id AND stato='approvata' FOR UPDATE;
     IF v_r.inviata_il IS NULL THEN RAISE EXCEPTION 'Data richiesta non disponibile'; END IF;
@@ -401,7 +445,14 @@ BEGIN
    UPDATE public.cda_sedute SET stato='in_corso',ora_apertura=v_ora WHERE id=v_id AND stato IN ('preparazione','convocata') AND data_seduta<=(now() AT TIME ZONE 'Europe/Rome')::date AND v_ora IS NOT NULL;
    IF NOT FOUND THEN RAISE EXCEPTION 'Seduta non apribile'; END IF;
   WHEN 'delibera' THEN
-   IF p_args->>'conferma' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Confermare che gli esiti e i voti sono effettivamente avvenuti'; END IF;
+   IF p_args->>'conferma' IS DISTINCT FROM 'true' OR p_args->>'modo' IS NULL OR p_args->>'modo' NOT IN ('in_seduta','seduta_gia_avvenuta') OR coalesce(length(btrim(p_args->>'atto_ref')),0) NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'Confermare esiti e voti effettivi e indicare il riferimento documentale'; END IF;
+   SELECT * INTO v_reg FROM cda14_private.registro_esiti_effettivi WHERE delibera_id=(p_args->>'operazione_id')::uuid;
+   IF FOUND THEN
+    IF (v_reg.modo,v_reg.atto_ref) IS DISTINCT FROM (p_args->>'modo',btrim(p_args->>'atto_ref')) THEN RAISE EXCEPTION 'Operazione riutilizzata con riferimento diverso'; END IF;
+    v_id:=cda14_private.registra_delibera((p_args->>'operazione_id')::uuid,(p_args->>'seduta_id')::uuid,p_args->'esiti');
+    RETURN jsonb_build_object('id',v_id,'ripetizione',true);
+   END IF;
+   IF EXISTS(SELECT 1 FROM public.cda_deliberazioni WHERE id=(p_args->>'operazione_id')::uuid) THEN RAISE EXCEPTION 'Delibera storica già registrata'; END IF;
    -- Existing engine is idempotent on operation UUID. Preserve an exact retry even after agenda release.
    IF NOT EXISTS(SELECT 1 FROM public.cda_deliberazioni WHERE id=(p_args->>'operazione_id')::uuid) THEN
     LOCK TABLE public.richieste,public.adesioni,public.persone,public.stagioni,public.provenienza_adesioni,public.cda_adesioni,public.cda_esiti_domande,public.qualifiche_associative IN SHARE ROW EXCLUSIVE MODE NOWAIT;
@@ -409,6 +460,14 @@ BEGIN
     IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_args->'esiti') z JOIN public.provenienza_adesioni pr ON pr.adesione_id=(z->>'adesione_id')::uuid WHERE pr.categoria='nuova_online' AND NOT EXISTS(SELECT 1 FROM cda14_private.coda_ammissioni((p_args->>'seduta_id')::uuid) q JOIN cda14_private.agenda_ammissioni ag ON ag.adesione_id=q.id AND ag.seduta_id=(p_args->>'seduta_id')::uuid AND ag.rilasciata_il IS NULL AND ag.impronta=q.impronta WHERE q.id=pr.adesione_id)) THEN RAISE EXCEPTION 'Riesaminare e riservare la domanda online prima di registrare'; END IF;
    END IF;
    v_id:=cda14_private.registra_delibera((p_args->>'operazione_id')::uuid,(p_args->>'seduta_id')::uuid,p_args->'esiti');
+   INSERT INTO cda14_private.registro_esiti_effettivi(delibera_id,modo,atto_ref,attore) VALUES(v_id,p_args->>'modo',btrim(p_args->>'atto_ref'),auth.uid());
+   -- Qualification/book and the exact annual adhesion become effective together.
+   -- Existing CdA, legacy and SEMPL guards still run; never touch fees, cards or certificates.
+   IF EXISTS(SELECT 1 FROM public.cda_esiti_domande e JOIN public.cda_deliberazioni d ON d.id=e.delibera_id JOIN public.adesioni a ON a.id=e.adesione_id JOIN public.stagioni st ON st.id=a.stagione_id WHERE e.delibera_id=v_id AND e.esito='ammessa' AND (a.stato<>'da_perfezionare' OR d.data_delibera NOT BETWEEN st.dal AND st.al)) THEN RAISE EXCEPTION 'Stagione o adesione non coerente con la data effettiva; riconciliare prima di registrare'; END IF;
+   UPDATE public.adesioni a SET stato='attiva'
+   FROM public.cda_esiti_domande e WHERE e.delibera_id=v_id AND e.esito='ammessa' AND e.adesione_id=a.id AND a.persona_id=e.persona_id AND a.stato='da_perfezionare';
+   GET DIAGNOSTICS v_num=ROW_COUNT;
+   IF v_num<>(SELECT count(*) FROM public.cda_esiti_domande WHERE delibera_id=v_id AND esito='ammessa') THEN RAISE EXCEPTION 'Attivazione atomica non verificata'; END IF;
    FOR v_item IN SELECT value FROM jsonb_array_elements(p_args->'esiti') LOOP
     PERFORM cda14_private.rilascia_agenda((p_args->>'seduta_id')::uuid,(v_item->>'adesione_id')::uuid,'esito registrato');
    END LOOP;
@@ -440,7 +499,7 @@ BEGIN
  IF p_op IN ('scope','conferme','rigetti','morosita','mandati','ricorsi_staff','rigetti_staff','sedute','prepara_avvisi','ricorso_online','ricorso_scritto','esito_ricorso') THEN
   RETURN cda14_private.gateway_h4(v_actor,v_session,p_op,p_args);
  END IF;
- IF p_op NOT IN ('coda_ammissioni','riserva_ammissioni','rilascia_ammissione','persone','pratiche','libro','cariche','seduta_dettaglio','fonte','crea_mandato','cessa_mandato','crea_carica','documenta_qualifica','cessa_qualifica','classifica','crea_seduta','convoca_seduta','annulla_seduta','salva_presenze','apri_seduta','delibera','chiudi_seduta') THEN RAISE EXCEPTION 'Operazione non autorizzata' USING ERRCODE='42501'; END IF;
+ IF p_op NOT IN ('coda_ammissioni','riserva_ammissioni','rilascia_ammissione','persone','pratiche','libro','cariche','seduta_dettaglio','fonte','fonte_agenda','crea_mandato','cessa_mandato','crea_carica','documenta_qualifica','cessa_qualifica','classifica','crea_seduta','convoca_seduta','annulla_seduta','salva_presenze','apri_seduta','delibera','chiudi_seduta') THEN RAISE EXCEPTION 'Operazione non autorizzata' USING ERRCODE='42501'; END IF;
  v_scope:=cda14_private.gateway_h4(v_actor,v_session,'scope','{}'::jsonb);
  IF v_scope->>'staff' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Non autorizzato' USING ERRCODE='42501'; END IF;
  RETURN cda14_private.beta_operativa(p_op,p_args);

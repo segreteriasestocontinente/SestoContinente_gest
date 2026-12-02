@@ -53,7 +53,7 @@ export async function cdaAction(f:FormData){
    if(f.get('conferma')!=='1')throw new Error('Confermare gli esiti effettivi');
    const voters=selected(f,'votante',7),ids=selected(f,'adesione',100);if(!voters.length||!ids.length)throw new Error('Voti o domande assenti');
    const esiti=ids.map(ad=>({adesione_id:ad,esito:choice(f,'esito_'+ad,['ammessa','respinta','rinviata']),motivazione:opt(f,'motivo_'+ad,2000),voti:Object.fromEntries(voters.map(p=>[p,choice(f,'voto_'+ad+'_'+p,['favorevole','contrario','astenuto'])]))}));
-   a={seduta_id:sid,operazione_id:id(f,'operazione_id'),esiti,conferma:true};
+   a={seduta_id:sid,operazione_id:id(f,'operazione_id'),esiti,conferma:true,modo:choice(f,'modo',['in_seduta','seduta_gia_avvenuta']),atto_ref:value(f,'atto_ref',500)};
   }else if(op==='prepara_avvisi'){dest=ROOT+'?tab=morosita'}
   else if(op==='ricorso_online'){dest=PERSONAL+'?tab=rigetti';a={esito_id:id(f,'esito_id'),testo:value(f,'testo',10000)}}
   else if(op==='ricorso_scritto'){dest=ROOT+'?tab=ricorsi';a={esito_id:id(f,'esito_id'),testo:value(f,'testo',10000),documento_ref:value(f,'documento_ref')}}
