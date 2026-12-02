@@ -1,0 +1,41 @@
+name: SEMPL A - ERR-002 resend targeted gate
+on:
+  push:
+    branches: ['sempl/v1.1-package-a']
+    paths:
+      - '.github/workflows/sempl-a-err002.yml'
+      - 'app/actions.ts'
+      - 'lib/auth-verification.ts'
+      - 'tests/auth-verification.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: sempl-a-isolated
+  cancel-in-progress: false
+jobs:
+  err002:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      SESTO_EMAIL_MODE: simulate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Guard isolation
+        run: |
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          test "$NEXT_PUBLIC_SUPABASE_URL" = https://example.invalid
+          node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node --experimental-strip-types --test tests/auth-verification.test.mjs

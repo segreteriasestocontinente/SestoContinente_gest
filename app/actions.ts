@@ -8,6 +8,7 @@ import {validaCF} from '@/lib/codice-fiscale';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
+import {signupVerificationCallback,requestSignupVerification} from '@/lib/auth-verification';
 import { requireStaff, requireUser } from '@/lib/security';
 import {applicationLegalConfig,isTestApplication} from '@/lib/application-config';
 import {decisionValidation,isReviewDecision,reviewError,type DecisionResult} from '@/lib/application-review';
@@ -26,8 +27,8 @@ export async function registerAction(form: FormData) {
     return {error:'La password deve avere almeno 10 caratteri e corrispondere alla conferma.',field:'password'};
   }
   const supabase = await createClient();
-  const origin = process.env.NEXT_PUBLIC_SITE_URL;
-  if (!origin) return {error:'Registrazione temporaneamente non disponibile. Contatta la segreteria.'};
+  const callback=signupVerificationCallback(process.env.NEXT_PUBLIC_SITE_URL);
+  if (!callback) return {error:'Registrazione temporaneamente non disponibile. Contatta la segreteria.'};
   const initialLegal=informativaRegistrazione();
   const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.test?await (await import('@/lib/legal-documents')).managedRegistration(initialLegal):initialLegal,scelta=imageChoice(form);
   if(asText(form,'privacy_versione_vista')!==legal.versione||asText(form,'immagini_versione_vista')!==(legal.test?'TEST-COLLAUDO-1':versioneImmagini))return {error:'L’informativa è stata aggiornata. Ricarica la registrazione e leggila nuovamente.'};
@@ -35,7 +36,7 @@ export async function registerAction(form: FormData) {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data:{presa_visione:'si',versione_privacy:legal.versione,immagini:scelta,versione_immagini:legal.test?'TEST-COLLAUDO-1':versioneImmagini},emailRedirectTo: `${origin}/auth/callback?next=%2Frichiesta%2Fnuova` },
+    options: { data:{presa_visione:'si',versione_privacy:legal.versione,immagini:scelta,versione_immagini:legal.test?'TEST-COLLAUDO-1':versioneImmagini},emailRedirectTo: callback },
   });
   if (error) return {error:'Registrazione non completata. Controlla i dati o riprova.'};
   return {next:data.session?'/smista' as const:'/registrati?ok=verifica' as const};
@@ -101,11 +102,16 @@ export async function recoverAction(form: FormData) {
 }
 
 export async function resendVerificationAction(form:FormData){
- const email=asText(form,'email');const origin=process.env.NEXT_PUBLIC_SITE_URL;
- if(!origin||!email.includes('@'))return {error:'Controlla l’indirizzo email.'};
- const supabase=await createClient();
- await supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:origin+'/auth/callback?next=%2Frichiesta%2Fnuova'}});
- return {notice:'Se l’account richiede una verifica e la richiesta è stata accettata, riceverai un nuovo messaggio.'};
+ const email=asText(form,'email').toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return {error:'Controlla l’indirizzo email.'};
+ const callback=signupVerificationCallback(process.env.NEXT_PUBLIC_SITE_URL);
+ if(!callback)return {error:'Verifica email temporaneamente non disponibile. Contatta la segreteria.'};
+ // Come nel recupero password: identico esito pubblico per tutti gli indirizzi validi.
+ await requestSignupVerification(async()=>{
+   const supabase=await createClient();
+   return supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:callback}});
+ },category=>console.warn('[auth.resend.provider]',{category}));
+ return {notice:'Se l’account richiede una verifica e l’invio va a buon fine, riceverai un nuovo messaggio. Controlla la posta indesiderata, apri il collegamento nello stesso browser e dispositivo usati per la richiesta e, se necessario, riprova dopo qualche minuto o contatta la segreteria.'};
 }
 
 export async function newPasswordAction(form: FormData) {
