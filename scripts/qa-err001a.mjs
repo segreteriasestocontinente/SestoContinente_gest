@@ -64,9 +64,14 @@ try{
  await ok(staff.api.rpc('registra_tesseramenti_p321',{p_ente:issuer.id,p_righe:[{richiesta_id:randomUUID(),adesione_id:adhesion,numero:randomUUID(),emessa:await date(-10),scade:await date(120),stato:'attiva',note:null}]}));
  for(const a of [teacher,helper,other,disabled])await db.query("insert into public.qualifiche_istruttori(persona_id,titolo) values($1,'QA')",[a.person]);
  const course=await val("insert into public.corsi(nome,tipo) values('ERR001A QA corso','APNEA') returning id");
- const edition=await ok(admin.api.from('edizioni_corsi').insert({corso_id:course,stagione_id:season,nome:'ERR001A QA assegnato',inizio:await date(-2),fine:await date(30),direttore_id:teacher.person,stato:'attivo'}).select('id').single());
+ const edition=await ok(admin.api.from('edizioni_corsi').insert({corso_id:course,stagione_id:season,nome:'ERR001A QA assegnato',inizio:await date(7),fine:await date(30),direttore_id:teacher.person,stato:'programmato'}).select('id').single());
  for(const a of [helper,disabled])await db.query("insert into public.assegnazioni_istruttori(edizione_id,persona_id,ruolo) values($1,$2,'aiuto')",[edition.id,a.person]);
- await ok(staff.api.from('iscrizioni_corsi').insert({edizione_id:edition.id,persona_id:owner.person,stato:'iscritto'}));
+ // P3852 correctly rejects direct confirmed enrollment. Use the actual verified
+ // workflow on a future course, with explicit synthetic requirements and evidence.
+ await ok(admin.api.from('regole_riserva_corso').insert({edizione_id:edition.id,ente_id:issuer.id,eta_minima:14,certificato_richiesto:true,brevetti_ammessi:[],fonte:'Fixture sintetica non normativa ERR001A'}));
+ await db.query("insert into public.provenienza_accettazioni_storiche(persona_id,statuto_accettato,informativa_ricevuta,fonte,verifica_documentale) values($1,true,true,'QA sintetica',true)",[owner.person]);
+ const enrollment=await ok(staff.api.rpc('iscrivi_ordinaria_verificata',{p_edizione:edition.id,p_persona:owner.person,p_requisiti_specifici:true,p_tutore:false}));
+ assert.equal((await ok(staff.api.from('iscrizioni_corsi').select('stato').eq('id',enrollment).single())).stato,'iscritto');
  await ok(service.auth.admin.updateUserById(disabled.id,{ban_duration:'24h'}));
  // Reproduce the observed archive defect before the migration.
  assert.equal((await list(staff,'gest_elenco_documenti',legacy.id)).length,1);
