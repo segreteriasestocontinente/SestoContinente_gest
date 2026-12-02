@@ -25,3 +25,5 @@ test('destination derived from persisted ID',()=>assert.equal(createdMemberHref(
 test('destination rejects missing/malformed/path injection IDs',()=>{for(const v of [null,{},[],{id:'../utenti'},{id:1},{id:'https://example.com'}])assert.equal(createdMemberHref(v),null);});
 
 test('revision is mandatory and monotonic CAS detects ABA',()=>{for(const r of [undefined,null,0,-1,'1',2147483648])assert.equal(readAdhesionSnapshot({...row,revisione_sempl:r}),null);assert.equal(check({}, {...row,revisione_sempl:3}).ok,false);});
+
+test('new person may stop at identity or continue to membership, using only persisted ID',()=>{for(const tab of ['anagrafica','adesioni'])assert.equal(createdMemberHref({id:person},tab),`/gestionale/soci/${person}?tab=${tab}&msg=elemento_salvato`);for(const tab of [null,'','../admin','https://example.com'])assert.equal(createdMemberHref({id:person},tab),null);});

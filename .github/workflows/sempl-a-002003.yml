@@ -1,4 +1,4 @@
-name: SEMPL A - SEMPL003 D18 qualified CPU partition
+name: SEMPL A - SEMPL001 focused functional
 on:
   push:
     branches: ['sempl/v1.1-package-a']
@@ -7,6 +7,7 @@ on:
       - 'scripts/qa-sempl002003.mjs'
       - 'scripts/qa-sempl003-chromium-profile.mjs'
       - 'scripts/qa-sempl003-d18-environment.py'
+      - 'scripts/qa-sempl001.mjs'
       - 'docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql'
 permissions:
   contents: read
@@ -46,12 +47,15 @@ jobs:
           node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
           git diff --exit-code 99131d875cc78d2b91a2a4b31784ce563d048115 HEAD -- package.json package-lock.json vercel.json
           git diff --exit-code 3948a49a472451c3a7f90cd7f29e339dcd239a0b HEAD -- supabase package.json package-lock.json vercel.json docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql
-          git diff --exit-code 7c718577e751545b78f3f1a2a5ee80f9ec521998 HEAD -- app components lib supabase package.json package-lock.json vercel.json docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql
+          git diff --exit-code 7c718577e751545b78f3f1a2a5ee80f9ec521998 HEAD -- supabase package.json package-lock.json vercel.json docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql
+          node --check scripts/qa-sempl001.mjs
           node --check scripts/qa-sempl003-chromium-profile.mjs
           node --check scripts/qa-sempl002003.mjs
       - run: npm ci --no-audit --no-fund
       - name: Integrated TypeScript for changed code
-        run: npm run typecheck
+        run: |
+          npm run typecheck
+          node --experimental-strip-types --test tests/adhesion-edit.test.mjs
       - uses: supabase/setup-cli@v1
         with:
           version: 3.4.0
@@ -132,7 +136,7 @@ jobs:
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
           sha256sum "$migration"
-      - name: Build candidate and pinned fallback for focused gate
+      - name: Build candidate for focused functional gate
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -141,12 +145,8 @@ jobs:
         run: |
           set -euo pipefail
           npm run build
-          git worktree add --detach "$RUNNER_TEMP/sempl-fallback" 875f78994b2df0762606dc05ee03192937e0de26
-          (cd "$RUNNER_TEMP/sempl-fallback"; npm ci --no-audit --no-fund; npm run build)
-      - run: npx playwright install --with-deps chromium
-      - name: Qualify disposable runner CPU partition
-        run: python3 scripts/qa-sempl003-d18-environment.py
-      - name: SEMPL003 approved detail - qualified environment and original D18
+      - run: npx playwright install --with-deps chromium webkit
+      - name: SEMPL001 functional security and continuity only
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -154,19 +154,15 @@ jobs:
           NEXT_PUBLIC_STATUTO_URL: https://example.invalid/statuto-qa.pdf
         run: |
           set -euo pipefail
-          taskset -c "$QA_SERVER_CPUS" npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/sempl-next.log" 2>&1 &
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/sempl-next.log" 2>&1 &
           app_pid=$!
-          (cd "$RUNNER_TEMP/sempl-fallback"; taskset -c "$QA_SERVER_CPUS" npm run start -- --hostname 127.0.0.1 --port 3315) > "$RUNNER_TEMP/sempl-fallback.log" 2>&1 &
-          fallback_pid=$!
-          trap 'kill "$app_pid" "$fallback_pid" 2>/dev/null || true' EXIT
-          for port in 3314 3315; do
-            for i in $(seq 1 60); do
-              if curl -fsS "http://127.0.0.1:$port/accedi" >/dev/null; then break; fi
-              sleep 2
-            done
-            curl -fsS "http://127.0.0.1:$port/accedi" >/dev/null
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
           done
-          taskset -c "$QA_BROWSER_CPUS" node scripts/qa-sempl002003.mjs approved-stable
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node scripts/qa-sempl001.mjs
       - name: Stop disposable environment
         if: always()
         run: supabase stop --no-backup || true

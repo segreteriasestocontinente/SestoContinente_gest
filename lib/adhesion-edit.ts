@@ -32,8 +32,8 @@ export function validateAdhesionEdit(id:string,raw:unknown,current:unknown,chang
  return {ok:true,expected,verbale:actual.verbale_cda_id??requested};
 }
 // Derive navigation only from the actual successful insert response, never from form input.
-export function createdMemberHref(saved:unknown):string|null{
+export function createdMemberHref(saved:unknown,destination:unknown='adesioni'):string|null{
  if(!saved||typeof saved!=='object'||Array.isArray(saved))return null;
  const id=(saved as Record<string,unknown>).id;
- return isId(id)?`/gestionale/soci/${id}?tab=adesioni&msg=elemento_salvato`:null;
+ return isId(id)&&(destination==='adesioni'||destination==='anagrafica')?`/gestionale/soci/${id}?tab=${destination}&msg=elemento_salvato`:null;
 }

@@ -27,6 +27,10 @@ export async function saveModuleRecord(form:FormData) {
   if(!data) redirect('/gestionale?msg=permessi');
  }
  const id=text(form,'id');
+ const creatingPerson=key==='anagrafiche'&&!id;
+ const personRequest=creatingPerson?text(form,'richiesta_id'):'';
+ const personDestination=creatingPerson?text(form,'destinazione_anagrafica'):'';
+ if(creatingPerson&&(!uuid.test(personRequest)||!['anagrafica','adesioni'].includes(personDestination)))return {error:'Riapri il modulo e scegli come proseguire dopo il salvataggio.'};
  if(id && (!uuid.test(id)||module.appendOnly)) redirect(errorPath(key,'permessi'));
  // Le modifiche a lezioni esistenti passano dall'editor atomico di orario e corsie.
  if(key==='calendario'&&id)redirect(`/gestionale/calendario-visivo/${id}`);
@@ -278,7 +282,7 @@ export async function saveModuleRecord(form:FormData) {
   }
   query=update.select('id').single();
  }
- else query=supabase.from(module.table).insert(changes).select('id').single();
+ else query=supabase.from(module.table).insert(creatingPerson?{...changes,id:personRequest}:changes).select('id').single();
  const {data:savedRecord,error}=await query;
  if(error) {
   if(key==='adesioni'&&['PGRST116','40001','40P01','55P03'].includes(error.code??''))return {error:'Adesione modificata o operazione concorrente. Riapri la scheda prima di riprovare.'};
@@ -332,7 +336,7 @@ export async function saveModuleRecord(form:FormData) {
  revalidatePath(`/gestionale/moduli/${key}`);
  revalidatePath('/gestionale');
  if(key==='anagrafiche'&&!id){
-  const href=createdMemberHref(savedRecord);
+  const href=createdMemberHref(savedRecord,personDestination);
   if(!href)return {error:'Esito non verificabile: controlla l’archivio anagrafico prima di riprovare.'};
   revalidatePath('/gestionale/soci');
   redirect(href);
