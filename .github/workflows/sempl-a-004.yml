@@ -7,6 +7,7 @@ on:
       - 'scripts/qa-sempl004.mjs'
       - 'tests/member-worklist.test.mjs'
       - 'lib/member-worklist.ts'
+      - 'app/gestionale/moduli/tesseramenti/page.tsx'
 permissions:
   contents: read
 concurrency:

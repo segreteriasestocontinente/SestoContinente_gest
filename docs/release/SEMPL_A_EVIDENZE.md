@@ -12,3 +12,7 @@
 - 46718756630 / 3948a49: 3 x 41 pairs PASS individually and pooled: -1.275% median, -9.483% p95. Card payload 3083 -> 2975 bytes in same fixture; equivalence, CdA restriction, guided action and card queue PASS.
 - SEMPL-008/005/006 targeted functional, security and residual performance gate passed. No final package G4 or release certification claimed.
 - SEMPL-004 candidate: read-only presentation of independent membership, financial and latest medical/card indicators. No new data sources, schema, privileges, or inferred attendance eligibility. Unknown reads remain unknown. Contextual links reuse existing modules and permission gates; overall acceptance and performance pending.
+
+## SEMPL004 contextual navigation correction
+- 46841088085 / b0ec99d: unit tests, TypeScript, replay, build and initial desktop/WebKit worklist assertions passed. Browser failure at qa-sempl004.mjs:88: dedicated tesseramenti register had no return link to the contextual member. The snapshot confirms the register rendered correctly; no D18 result was reached.
+- Correction only in dedicated register: show return link for resolved person present in the accessible season rows. Generic register without context unchanged. No mutation, ACL, migration or eligibility changes. Original browser assertion and D18 thresholds retained. Retest pending.

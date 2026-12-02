@@ -36,5 +36,5 @@ export default async function Tesseramenti({searchParams}:{searchParams:Promise<
   if(r.data.length<250)break;
  }
  rows.sort((a,b)=>(a.cognome+' '+a.nome).localeCompare(b.cognome+' '+b.nome,'it')||a.id.localeCompare(b.id));
- return <>{head}<Registro key={season.id} righe={rows} enti={enti} stagioni={seasons} stagione={season} oggi={oggiTessere()} admin={roles.data?.some(r=>r.ruolo==='amministratore')??false} initialPerson={person} initialAdhesion={adhesion} initialEdit={edit} initialNew={p.nuovo==='1'} initialQuery={typeof p.q==='string'?p.q.slice(0,80):''}/></>;
+ return <>{head}{person&&rows.some(row=>row.persona_id===person)&&<div className="sc-row-actions"><Link className="sc-button sc-button-secondary" href={'/gestionale/soci/'+person+'?tab=tesseramenti'}>Torna alla scheda socio</Link><span className="muted">Elenco contestuale alla scheda selezionata</span></div>}<Registro key={season.id} righe={rows} enti={enti} stagioni={seasons} stagione={season} oggi={oggiTessere()} admin={roles.data?.some(r=>r.ruolo==='amministratore')??false} initialPerson={person} initialAdhesion={adhesion} initialEdit={edit} initialNew={p.nuovo==='1'} initialQuery={typeof p.q==='string'?p.q.slice(0,80):''}/></>;
 }
