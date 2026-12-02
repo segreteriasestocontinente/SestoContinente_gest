@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -46,10 +47,16 @@ jobs:
           test "$NEXT_PUBLIC_SUPABASE_URL" = https://example.invalid
           node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
       - run: npm ci --no-audit --no-fund
-      - name: Focused unit and integrated typecheck
+      - name: Reuse certified unchanged application checks
+        shell: bash
         run: |
-          node --experimental-strip-types --test tests/corsista-experience-fix1.test.mjs tests/corsista-experience-g1.test.mjs tests/corsista-experience-g4.test.mjs
-          npm run typecheck
+          set -euo pipefail
+          git diff --name-only acab1448ccf80e3a51cf4c177ca5b5aea17ff766 HEAD > "$RUNNER_TEMP/ux-fix1-delta.txt"
+          if grep -Fxv -e '.github/workflows/qa-corsista-fix1.yml' -e 'scripts/qa-corsista-fix1.mjs' -e 'docs/corsista-experience/UX-FIX-01.md' "$RUNNER_TEMP/ux-fix1-delta.txt"; then
+            echo 'Unexpected change to certified application; stop'
+            exit 1
+          fi
+          echo 'Reuse 8 passing unit tests and integrated typecheck from 46928417830; browser gate mandatory.'
       - name: Recreate canonical isolated database
         shell: bash
         run: |

@@ -9,3 +9,6 @@ Test only candidate UI delta: 8 account states on desktop, 3 on iPad Mini WebKit
 
 ## 46928417830 — terminal failure in synthetic fixture
 8/8 tests, typecheck, isolated canonical replay, all 13 exact SQL checks, build and browser installation PASS. Browser scenario setup failed before first scenario: PostgreSQL 42P08, text versus stato_domanda parameter $3. Correct explicit enum cast in synthetic INSERT and CASE only. No application, schema, ACL, test expectations or dependency change. Manual pipeline 46926946582 active and 46926946580 pending at acquisition. Freeze harness-only fix with [skip ci] until sequential gate is available. No deploy. Prior positive checks retained; browser gate still open.
+
+## Residual browser-only gate
+Manual 46926946582 completed success and 46926946580 completed skipped; latest repo runs show no active job before launch. The application and static tests are unchanged from 46928417830. Reuse 8/8 tests and typecheck with a diff guard; rebuild isolated database and candidate because prior disposable environment has been stopped. Retain all 13 fingerprint checks in existing setup, no new SQL, no production deployment. Browser must pass all 15 scenarios and unchanged synthetic data snapshot before GO.
