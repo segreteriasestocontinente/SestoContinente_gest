@@ -33,7 +33,7 @@ try{
   await root.query("insert into public.ruoli_utente(utente_id,ruolo) values($1,'socio')",[user.id]);
   await root.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'titolare')",[user.id,person]);
   if(active)await root.query("insert into public.adesioni(persona_id,stagione_id,stato) values($1,$2,'attiva')",[person,season]);
-  if(state)await root.query("insert into public.richieste(utente_id,persona_id,stato,nome,cognome,data_nascita,luogo_nascita,indirizzo,cap,comune,telefono,presa_visione,flag_statuto,flag_privacy,versione_statuto,versione_privacy,data_accettazione,inviata_il,nota_pubblica,stato_nascita) values($1,$2,$3,'QA',$4,'1990-01-01','Roma','Via QA','00100','Roma','0000000000',true,true,true,'TEST-COLLAUDO-1','TEST-COLLAUDO-1',now(),case when $3='bozza' then null else now() end,'QA sintetica','Italia')",[user.id,person,state,'UX '+name]);
+  if(state)await root.query("insert into public.richieste(utente_id,persona_id,stato,nome,cognome,data_nascita,luogo_nascita,indirizzo,cap,comune,telefono,presa_visione,flag_statuto,flag_privacy,versione_statuto,versione_privacy,data_accettazione,inviata_il,nota_pubblica,stato_nascita) values($1,$2,$3::public.stato_domanda,'QA',$4,'1990-01-01','Roma','Via QA','00100','Roma','0000000000',true,true,true,'TEST-COLLAUDO-1','TEST-COLLAUDO-1',now(),case when $3::public.stato_domanda='bozza'::public.stato_domanda then null else now() end,'QA sintetica','Italia')",[user.id,person,state,'UX '+name]);
   cases.push({name,state,active,label,target,heading,email,password,person,user:user.id});
  }
  const ids=cases.map(c=>c.user),people=cases.map(c=>c.person);

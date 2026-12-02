@@ -6,3 +6,6 @@ Candidate only. Do not deploy before focused TypeScript, unit and authenticated 
 
 ## Focused gate
 Test only candidate UI delta: 8 account states on desktop, 3 on iPad Mini WebKit and 4 on iPhone 13 WebKit. Authenticated synthetic fixtures, actual clicks to existing form/status/tessere, no application submission; state/link snapshot unchanged. Geometry, first-viewport CTA, no horizontal overflow, existing 4 destinations and CdA link. Reuse certified isolated schema setup (13 SQL checks); no new SQL and no repeat of G4 browser/benchmark/rollback. Device emulation is not a physical-device check. Gate pending until pipeline terminal success.
+
+## 46928417830 — terminal failure in synthetic fixture
+8/8 tests, typecheck, isolated canonical replay, all 13 exact SQL checks, build and browser installation PASS. Browser scenario setup failed before first scenario: PostgreSQL 42P08, text versus stato_domanda parameter $3. Correct explicit enum cast in synthetic INSERT and CASE only. No application, schema, ACL, test expectations or dependency change. Manual pipeline 46926946582 active and 46926946580 pending at acquisition. Freeze harness-only fix with [skip ci] until sequential gate is available. No deploy. Prior positive checks retained; browser gate still open.
