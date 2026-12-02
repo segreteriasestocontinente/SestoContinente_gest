@@ -5,3 +5,10 @@
 - SEMPL008 C01–C06: targeted evidence positive; exceptional correction deliberately restricted to demonstrably unlinked pending records, no transfers of historical relations. C07 D18 and expanded-schema application fallback still to verify.
 - SEMPL005/006: new guided transition contract, no changes to CdA functions. Confirmation attests an actual operator verification; no statutory facts inferred. Existing manual direct staff permissions from the baseline are not claimed to be replaced by the new RPC. No fabricated consent, quote, certificate, or card renewal. A ceased current record is not silently reopened.
 - All new test outcomes NOT RUN until pipeline completion. Final integrated G4, full acceptance mapping and production release gate remain open.
+
+## Consolidation through 3948a49
+- 46715190799: SQL/API/authorization/renewal/concurrency, desktop and WebKit phone/tablet PASS; fallback 99131d8 PASS, ordinary save works and structural reassignment rejected. Focused member detail median -7.46%, p95 -15.92%; editor +1.98%, -6.77%. Queue D18 failed initially.
+- 46717019343: reproduced queue D18 over 123 paired samples (+0.12% median, +6.01% p95).
+- 46718756630 / 3948a49: 3 x 41 pairs PASS individually and pooled: -1.275% median, -9.483% p95. Card payload 3083 -> 2975 bytes in same fixture; equivalence, CdA restriction, guided action and card queue PASS.
+- SEMPL-008/005/006 targeted functional, security and residual performance gate passed. No final package G4 or release certification claimed.
+- SEMPL-004 candidate: read-only presentation of independent membership, financial and latest medical/card indicators. No new data sources, schema, privileges, or inferred attendance eligibility. Unknown reads remain unknown. Contextual links reuse existing modules and permission gates; overall acceptance and performance pending.
