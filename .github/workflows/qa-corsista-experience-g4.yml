@@ -97,7 +97,7 @@ jobs:
           set -euo pipefail
           git worktree add --detach "$RUNNER_TEMP/g4-baseline" 2aff83e70a6494df819edf85f004a2be878124dc
           cd "$RUNNER_TEMP/g4-baseline"
-          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+          npm ci --no-audit --no-fund
           NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run build
       - name: Install browser engine
         run: npx playwright install --with-deps chromium
