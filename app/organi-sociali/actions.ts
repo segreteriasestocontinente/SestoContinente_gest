@@ -109,8 +109,8 @@ async function finalizza(supabase:Awaited<ReturnType<typeof requireBoard>>['supa
  let pdf:Buffer;
  try{pdf=await convertVerbaleDocx(Buffer.from(await word.arrayBuffer()),{data:verbale.data_consiglio,oggetto:verbale.oggetto});}catch{fail('pdf');}
  const percorso=`${id}/definitivo.pdf`;
- const {error:pdfErr}=await supabase.storage.from('sesto-cda').upload(percorso,pdf,{contentType:'application/pdf',upsert:false});
- if(pdfErr&&!/already exists|duplicate/i.test(pdfErr.message))fail('pdf');
+ const bucket=supabase.storage.from('sesto-cda');
+ if(!await medicalUploadReady(pdf,()=>bucket.upload(percorso,pdf,{contentType:'application/pdf',upsert:false}),()=>bucket.download(percorso)))fail('pdf');
  const {error:final}=await supabase.rpc('finalizza_verbale_cda',{p_verbale:id,p_percorso_pdf:percorso});
  if(final){const {data}=await supabase.from('cda_verbali').select('stato').eq('id',id).maybeSingle();if(data?.stato!=='approvato')fail('finalizzazione');}
 }
