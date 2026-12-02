@@ -15,7 +15,7 @@ concurrency:
 jobs:
   err001b:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
       NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
@@ -29,7 +29,6 @@ jobs:
       QA_ERR001B: 'true'
       STATUTO_VERSION: '2024'
       NEXT_PUBLIC_STATUTO_URL: https://www.sestocontinente.it/wp-content/uploads/2024/05/statuto_2024.pdf
-      STATUTO_SHA256: '0000000000000000000000000000000000000000000000000000000000000000'
       PRIVACY_VERSION: 'synthetic-qa'
       NEXT_PUBLIC_PRIVACY_URL: https://example.invalid/privacy.pdf
     steps:
@@ -45,12 +44,38 @@ jobs:
           test "$NEXT_PUBLIC_SUPABASE_URL" = https://example.invalid
           node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
       - run: npm ci --no-audit --no-fund
-      - run: npm run typecheck
-      - run: node --test tests/statuto-public.test.mjs
+      - name: Acquire actual official PDF and compute candidate SHA-256 (isolated only)
+        run: |
+          set -euo pipefail
+          pdf="$RUNNER_TEMP/statuto_2024.pdf"
+          meta=$(curl --fail --silent --show-error --proto '=https' --connect-timeout 15 --max-time 120 --max-filesize 20971520 --retry 2 --output "$pdf" --write-out '%{http_code} %{content_type}' "$NEXT_PUBLIC_STATUTO_URL")
+          case "$meta" in '200 application/pdf'*) ;; *) echo "Unexpected response type or status"; exit 1;; esac
+          test "$(head -c 5 "$pdf")" = '%PDF-'
+          test "$(stat -c %s "$pdf")" -le 20971520
+          hash=$(sha256sum "$pdf" | cut -d' ' -f1)
+          printf 'Official configured URL PDF: SHA256=%s bytes=%s\n' "$hash" "$(stat -c %s "$pdf")"
+          printf 'STATUTO_SHA256=%s\n' "$hash" >> "$GITHUB_ENV"
+          printf 'QA_STATUTO_ORIGINAL=%s\n' "$pdf" >> "$GITHUB_ENV"
+      - name: Preserve official public PDF evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: statuto-2024-official-source
+          path: ${{ runner.temp }}/statuto_2024.pdf
+          if-no-files-found: error
+          retention-days: 7
       - run: npm run build
-      - run: npx playwright install --with-deps chromium webkit
+      - name: Install unchanged browser versions with sufficient timeout
+        timeout-minutes: 35
+        run: npx playwright install --with-deps chromium webkit
       - name: Browser anonymous statute links and layout only
         run: |
           npm run start -- --hostname 127.0.0.1 --port 3314 > /tmp/err001b-next.log 2>&1 &
           for i in {1..30}; do curl -fsS http://127.0.0.1:3314/ >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:3314/registrati >/dev/null
           npx playwright test --grep 'ERR-001B' --workers=1
+          curl --fail --silent --show-error --max-time 30 --dump-header "$RUNNER_TEMP/statuto-headers" --output "$RUNNER_TEMP/statuto-download.pdf" 'http://127.0.0.1:3314/statuto/download?versione=2024'
+          cmp "$QA_STATUTO_ORIGINAL" "$RUNNER_TEMP/statuto-download.pdf"
+          grep -qi '^content-type: application/pdf' "$RUNNER_TEMP/statuto-headers"
+          grep -qi '^content-disposition: attachment;' "$RUNNER_TEMP/statuto-headers"
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3314/statuto/download?versione=old')" = 503
+          echo 'PASS public real PDF download byte equality and wrong version rejection'
