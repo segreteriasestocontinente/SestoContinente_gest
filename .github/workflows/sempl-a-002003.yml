@@ -1,10 +1,11 @@
-name: SEMPL A - SEMPL002/003 atomic decisions
+name: SEMPL A - SEMPL003 Chromium causal profile (not D18)
 on:
   push:
     branches: ['sempl/v1.1-package-a']
     paths:
       - '.github/workflows/sempl-a-002003.yml'
       - 'scripts/qa-sempl002003.mjs'
+      - 'scripts/qa-sempl003-chromium-profile.mjs'
       - 'docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql'
 permissions:
   contents: read
@@ -44,6 +45,9 @@ jobs:
           node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
           git diff --exit-code 99131d875cc78d2b91a2a4b31784ce563d048115 HEAD -- package.json package-lock.json vercel.json
           git diff --exit-code 3948a49a472451c3a7f90cd7f29e339dcd239a0b HEAD -- supabase package.json package-lock.json vercel.json docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql
+          git diff --exit-code 7c718577e751545b78f3f1a2a5ee80f9ec521998 HEAD -- app components lib supabase package.json package-lock.json vercel.json docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql
+          node --check scripts/qa-sempl003-chromium-profile.mjs
+          node --check scripts/qa-sempl002003.mjs
       - run: npm ci --no-audit --no-fund
       - name: Integrated TypeScript for changed code
         run: npm run typecheck
@@ -139,7 +143,7 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/sempl-fallback" 875f78994b2df0762606dc05ee03192937e0de26
           (cd "$RUNNER_TEMP/sempl-fallback"; npm ci --no-audit --no-fund; npm run build)
       - run: npx playwright install --with-deps chromium
-      - name: SEMPL002/003 approved detail latency attribution only
+      - name: SEMPL003 Chromium causal profile only - no D18 benchmark
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -159,7 +163,7 @@ jobs:
             done
             curl -fsS "http://127.0.0.1:$port/accedi" >/dev/null
           done
-          node scripts/qa-sempl002003.mjs approved-diagnostic
+          node scripts/qa-sempl002003.mjs approved-profile
       - name: Stop disposable environment
         if: always()
         run: supabase stop --no-backup || true

@@ -83,7 +83,8 @@ try{
  const staff=await login(f.accounts.segreteria),admin=await login(f.accounts.amministratore),instructor=await login(f.accounts.istruttore),member=await login(f.accounts.socio),anon=client(e.NEXT_PUBLIC_SUPABASE_ANON_KEY);
  const existing=await fixture('2',{existing:true});
  const diagnostic=mode==='approved-diagnostic';
- const residual=mode==='approved-residual'||diagnostic;
+ const profile=mode==='approved-profile';
+ const residual=mode==='approved-residual'||diagnostic||profile;
  const bench=residual?null:await fixture('7',{state:'in_verifica'});
  if(residual){
   const before=await position(existing.personId);
@@ -152,6 +153,18 @@ try{
  console.log('PASS SEMPL002/003 direct decision and persisted continuity on desktop, phone and tablet');
  assert.deepEqual(await linkedSnapshot(),f.before);
  }
+ if(profile){
+  const before=await position(existing.personId);
+  const {profileApproved}=await import('./qa-sempl003-chromium-profile.mjs');
+  await profileApproved({chromium,expect,session,origin,baseline,path:detail(existing.request),workDir:e.QA_WORK_DIR,assertCandidate:async page=>{
+   const region=page.getByRole('region',{name:'Prossimo passaggio'});
+   await expect(region.getByText('da perfezionare',{exact:true})).toBeVisible();
+   await expect(region.getByRole('link',{name:'Prosegui alla scheda socio · Adesioni'})).toHaveAttribute('href','/gestionale/soci/'+existing.personId+'?tab=adesioni');
+   await expect(region.getByRole('link',{name:'Torna alle domande',exact:true})).toHaveAttribute('href','/gestionale/richieste');
+  }});
+  assert.deepEqual(await position(existing.personId),before);
+  assert.deepEqual(await linkedSnapshot(),f.before);
+ }else{
  // Focused incremental reads on equivalent review and approved pages.
  const a=await session(chromium,{width:1440,height:1000},baseline,'segreteria'),b=await session(chromium,{width:1440,height:1000},origin,'segreteria');
  try{
@@ -190,4 +203,5 @@ try{
   assert.ok(results.every(x=>x.pooled.withinD18&&x.blocks.every(b=>b.withinD18)),'SEMPL002/003 D18 tolerance exceeded; no sample discarded');
   console.log('PASS SEMPL002/003 focused D18');
  }finally{await a.browser.close();await b.browser.close();}
+ }
 }finally{await db.end();}
