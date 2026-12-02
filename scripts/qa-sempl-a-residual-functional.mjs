@@ -109,7 +109,7 @@ async function denyLegacy(api,x,operation,label){
 try{
  assert.deepEqual(await linkedSnapshot(),f.before);
  const staff=await login(f.accounts.segreteria),admin=await login(f.accounts.amministratore),instructor=await login(f.accounts.istruttore),member=await login(f.accounts.socio),anon=client(e.NEXT_PUBLIC_SUPABASE_ANON_KEY);
- if(!['guard-residual','compat-residual'].includes(mode)){
+ if(!['guard-residual','compat-residual','save-residual'].includes(mode)){
  await check('002.C04-legacy-invalid-declarations',async()=>{
   const x=await fixture('1',{state:'in_verifica',valid:false});
   await denyLegacy(staff,x,legacy,'legacy fresh approval invalid declarations');
@@ -146,7 +146,7 @@ try{
   assert.equal((await practice(y.request)).persona_id,y.personId);assert.deepEqual(await position(y.personId),old);
  });
  }
- if(mode!=='compat-residual'){
+ if(!['compat-residual','save-residual'].includes(mode)){
  await check('005.C04-direct-activation-without-confirmation',async()=>{
   const p=await person('legacy pending'),id=await adhesion(p,f.season),before=await readRow(id);
   await rejectWrite(await staff.from('adesioni').update({stato:'attiva'}).eq('id',id).select('id'),()=>readRow(id),before,'direct staff activation without confirmation');
@@ -171,7 +171,7 @@ try{
   for(const api of [instructor,member,anon])await rejectWrite(await api.from('adesioni').update({stato:'attiva'}).eq('id',id).select('id'),()=>readRow(id),before,'nonstaff direct activation');
  });
  }
- await check('compat-guard-guided-and-board',async()=>{
+ if(mode!=='save-residual')await check('compat-guard-guided-and-board',async()=>{
   // Positive paths are necessary to verify the new guard, not a repetition of the old approval suite.
   const p=await person('guard guided'),id=await adhesion(p,f.season);
   const guided=(confirm,request=randomUUID())=>staff.rpc('transizione_adesione_sempl',{p_tipo:'attiva',p_persona:p,p_stagione:f.season,p_id:id,p_revisione:1,p_conferma:confirm,p_richiesta:request});
@@ -253,7 +253,38 @@ sys.stdout.buffer.write(b.getvalue())`]);
    const current=await val('select to_jsonb(a) from public.adesioni a where persona_id=$1 and stagione_id=$2',[p,f.season]);assert.equal(current.stato,'da_perfezionare');
    await expect(page.getByRole('heading',{name:'Adesione della stagione corrente'})).toBeVisible();
    const activate=page.locator('details').filter({has:page.locator('input[name=tipo_adesione][value=attiva]')}).last();
-   await activate.locator('summary').click();await activate.locator('input[name=conferma_adesione]').check();await activate.getByRole('button',{name:'Conferma attivazione',exact:true}).click();
+   // Observe actual form state after the preceding persisted transition, before
+   // attempting a new confirmation. No forced click, reload or synthetic submit.
+   const form=activate.locator('form'),confirmation=activate.locator('input[name=conferma_adesione]'),submit=activate.getByRole('button',{name:'Conferma attivazione',exact:true});
+   const activationState=async phase=>{
+    const state=await activate.evaluate(el=>{
+     const form=el.querySelector('form'),check=form?.querySelector('input[name=conferma_adesione]'),button=form?.querySelector('button[type=submit]'),kind=form?.querySelector('input[name=tipo_adesione]'),revision=form?.querySelector('input[name=revisione_sempl]');
+     const rect=button?.getBoundingClientRect(),hit=rect&&rect.width&&rect.height?document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2):null;
+     return {open:el.open,busy:form?.getAttribute('aria-busy'),confirmation:check?.checked,confirmationDisabled:check?.matches(':disabled'),submitDisabled:button?.matches(':disabled'),kind:kind?.value,revision:revision?.value,buttonVisible:Boolean(rect?.width&&rect?.height),hitTag:hit?.tagName??null,hitWithinButton:Boolean(hit&&button?.contains(hit)),formError:Boolean(form?.querySelector('[role=alert]')),openDialogs:document.querySelectorAll('dialog[open]').length,discardDialog:Boolean(document.querySelector('.sc-discard-dialog[open]'))};
+    }).catch(()=>({detached:true}));
+    console.log(JSON.stringify({type:'SEMPL_A_ACTIVATION_STATE',phase,...state}));
+    return state;
+   };
+   await activationState('after-registration');
+   await expect(form).toHaveAttribute('aria-busy','false',{timeout:10000});
+   await expect(activate.locator('input[name=adesione_id]')).toHaveValue(current.id);
+   await expect(activate.locator('input[name=revisione_sempl]')).toHaveValue(String(current.revisione_sempl));
+   // Confirmation belongs to the new operation, not the preceding registration.
+   await activationState('settled-before-confirmation');
+   assert.equal(await confirmation.isChecked(),false,'New activation inherited registration confirmation');
+   if(!(await activate.evaluate(el=>el.open)))await activate.locator('summary').click();
+   await expect(confirmation).toBeVisible();
+   await confirmation.check();
+   await activationState('after-explicit-confirmation');
+   try{
+    await expect(submit).toBeEnabled({timeout:5000});
+    await submit.click({timeout:10000});
+   }catch(err){
+    await activationState('click-failure');
+    const actual=await readRow(current.id);
+    console.log(JSON.stringify({type:'SEMPL_A_ACTIVATION_PERSISTED',state:actual.stato,revision:actual.revisione_sempl}));
+    throw err;
+   }
    await page.waitForURL(u=>u.pathname===path&&u.searchParams.get('msg')==='adesione_attivata');
    await expect(page.getByText('Adesione già attiva.',{exact:true})).toBeVisible();
    assert.equal((await readRow(current.id)).stato,'attiva');assert.deepEqual(await readRow(old.id),old);
@@ -269,7 +300,7 @@ sys.stdout.buffer.write(b.getvalue())`]);
    }
   }finally{await browser.close();}
  });
- if(!['guard-residual','compat-residual'].includes(mode))for(const [engine,viewport,label] of [[chromium,{width:1440,height:1000},'Chromium'],[webkit,{width:390,height:844},'WebKit-phone'],[webkit,{width:834,height:1112},'WebKit-tablet']]){
+ if(!['guard-residual','compat-residual','save-residual'].includes(mode))for(const [engine,viewport,label] of [[chromium,{width:1440,height:1000},'Chromium'],[webkit,{width:390,height:844},'WebKit-phone'],[webkit,{width:834,height:1112},'WebKit-tablet']]){
   await check('007.C05-history-'+label,async()=>{
    const p=await person('history '+label),id=await adhesion(p,f.season),path='/gestionale/soci/'+p;
    const {browser,page}=await session(engine,viewport,origin,'segreteria');
