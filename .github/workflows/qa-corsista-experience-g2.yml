@@ -36,9 +36,22 @@ jobs:
         with:
           version: 3.4.0
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/corsista-experience-g1.test.mjs tests/corsista-experience-g2.test.mjs
-      - run: npm run typecheck
-      - run: npm run build
+      - name: Reuse green checks when only QA workflow changed
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 757fc3ffb390930d06995838f33f0b8a46fe4f19 HEAD > "$RUNNER_TEMP/g2-changed.txt"
+          if grep -Fxv -e '.github/workflows/qa-corsista-experience-g2.yml' "$RUNNER_TEMP/g2-changed.txt"; then
+            echo 'app_changed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'app_changed=false' >> "$GITHUB_OUTPUT"
+            echo 'Reuse passing G1/G2 unit tests and typecheck from 46719472983; build with local Supabase config remains mandatory.'
+          fi
+      - if: steps.scope.outputs.app_changed == 'true'
+        run: node --test tests/corsista-experience-g1.test.mjs tests/corsista-experience-g2.test.mjs
+      - if: steps.scope.outputs.app_changed == 'true'
+        run: npm run typecheck
       - name: Recreate canonical isolated database
         shell: bash
         run: |
@@ -68,6 +81,15 @@ jobs:
           psql "$QA_DB_URL" -XAt -v ON_ERROR_STOP=1 -c "select coalesce(to_jsonb(proacl),'null'::jsonb) from pg_proc where oid='sesto_riserva_privata.blocchi(uuid,date,boolean)'::regprocedure" > "$QA_WORK_DIR/g1-original-acl.json"
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/CORSISTA_UX03_PREFLIGHT_CANDIDATE.sql
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Build with verified local Supabase configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$NEXT_PUBLIC_SUPABASE_URL" in http://127.0.0.1:54321|http://localhost:54321) ;; *) echo "Invalid local API"; exit 1 ;; esac
+          test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+          test "$NEXT_PUBLIC_SUPABASE_ANON_KEY" != qa-placeholder-not-a-credential
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          npm run build
       - name: Install browser engines
         run: npx playwright install --with-deps chromium webkit
       - name: Authenticated G2 browser and ICS checks
