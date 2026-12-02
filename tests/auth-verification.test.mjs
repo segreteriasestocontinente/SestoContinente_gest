@@ -20,3 +20,7 @@ test('resend handles success, rejection, throttling and transport exceptions wit
     assert.deepEqual(categories,expected);
   }
 });
+
+test('configured callback discards a stale path and query without changing the configured origin',()=>{
+  assert.equal(signupVerificationCallback('https://public.example/old?next=https://other.example'),'https://public.example/auth/callback?next=%2Frichiesta%2Fnuova');
+});
