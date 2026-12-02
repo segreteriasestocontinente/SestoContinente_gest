@@ -1,4 +1,4 @@
-name: SEMPL A - SEMPL007 focused continuity
+name: SEMPL A - four residual functional criteria
 on:
   push:
     branches: ['sempl/v1.1-package-a']
@@ -9,6 +9,7 @@ on:
       - 'scripts/qa-sempl003-d18-environment.py'
       - 'scripts/qa-sempl001.mjs'
       - 'scripts/qa-sempl007.mjs'
+      - 'scripts/qa-sempl-a-residual-functional.mjs'
       - 'docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql'
 permissions:
   contents: read
@@ -49,7 +50,7 @@ jobs:
           git diff --exit-code 99131d875cc78d2b91a2a4b31784ce563d048115 HEAD -- package.json package-lock.json vercel.json
           git diff --exit-code 3948a49a472451c3a7f90cd7f29e339dcd239a0b HEAD -- supabase package.json package-lock.json vercel.json docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql
           git diff --exit-code 7c718577e751545b78f3f1a2a5ee80f9ec521998 HEAD -- supabase package.json package-lock.json vercel.json docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql
-          node --check scripts/qa-sempl007.mjs
+          node --check scripts/qa-sempl-a-residual-functional.mjs
           node --check scripts/qa-sempl003-chromium-profile.mjs
           node --check scripts/qa-sempl002003.mjs
       - run: npm ci --no-audit --no-fund
@@ -147,7 +148,7 @@ jobs:
           set -euo pipefail
           npm run build
       - run: npx playwright install --with-deps chromium webkit
-      - name: SEMPL007 scoped editing and recovery only
+      - name: Four residual criteria and legacy compatibility only
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -163,7 +164,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/qa-sempl007.mjs
+          node scripts/qa-sempl-a-residual-functional.mjs
       - name: Stop disposable environment
         if: always()
         run: supabase stop --no-backup || true
