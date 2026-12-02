@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import AppShell from '@/components/AppShell';
+import PwaRegistration from '@/components/PwaRegistration';
 import {getNavigationAccess} from '@/lib/navigation-access';
 import './globals.css';
 import './design-tokens.css';
@@ -25,14 +26,15 @@ import './marine-premium-public.css';
 import './marine-premium-private.css';
 import './marine-premium-operations.css';
 import './marine-premium-members.css';
-export const viewport: Viewport = {width:'device-width', initialScale:1, viewportFit:'cover'};
+export const viewport: Viewport = {width:'device-width', initialScale:1, viewportFit:'cover', themeColor:'#102b40'};
 export const metadata: Metadata = {
   title: { default: 'Sesto Continente | Gestionale', template: '%s | Sesto Continente' },
   description: 'Area riservata del gestionale associativo Sesto Continente.',
   robots: { index: false, follow: false },
-  icons: { icon: [{ url: '/brand/favicon.png', type: 'image/png', sizes: '128x128' }], apple: '/brand/favicon.png' },
+  manifest:'/manifest.webmanifest', appleWebApp:{capable:true,statusBarStyle:'default',title:'Sesto Continente'},
+  icons: { icon: [{ url: '/brand/favicon.png', type: 'image/png', sizes: '128x128' }], apple: '/pwa-icon/192' },
 };
 export default async function RootLayout({children}:{children:React.ReactNode}) {
   const access=await getNavigationAccess();
-  return <html lang="it"><body><AppShell access={access}>{children}</AppShell></body></html>;
+  return <html lang="it"><body><PwaRegistration/><AppShell access={access}>{children}</AppShell></body></html>;
 }
