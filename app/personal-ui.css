@@ -37,3 +37,43 @@
 .sc-corsista-profile-summary>summary .sc-icon{width:20px;height:20px;color:var(--sc-secretariat)}
 @media(max-width:850px){.sc-corsista-refinement .sc-corsista-priority-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.sc-corsista-hero{grid-template-columns:minmax(0,1fr);padding:16px;gap:14px;border-radius:16px}.sc-corsista-hero-actions{min-width:0}.sc-corsista-primary{width:100%;white-space:normal}.sc-corsista-refinement .sc-corsista-priority-grid>.sc-card,.sc-corsista-refinement .sc-corsista-preview>.sc-card{padding:12px}}
+
+/* Adaptive Dashboard v1.1 — only personal dashboard and existing user rail. */
+.sc-user-rail{align-self:start;position:sticky;top:88px;display:grid;gap:12px;min-width:0}
+.sc-user-rail>.sc-user-sidebar{position:static}
+.sc-personal-nereia .sc-nereia-project{background:#fff;box-shadow:none;padding:10px;gap:8px;align-items:center}
+.sc-personal-nereia .sc-nereia-project img{width:42px}
+.sc-personal-nereia .sc-nereia-project strong{font-size:14px}
+.sc-personal-nereia .sc-nereia-project span{font-size:12px;line-height:1.35}
+.sc-mobile-menu .sc-personal-nereia{margin:12px 0}
+.sc-marine-private .sc-adaptive-dashboard{gap:18px}
+.sc-adaptive-dashboard .sc-adaptive-status{display:grid;gap:10px;min-width:0}
+.sc-adaptive-status>h2{font-size:19px;margin:0;color:var(--sc-navy)}
+.sc-adaptive-person{display:grid;gap:8px;min-width:0;scroll-margin-top:100px}
+.sc-adaptive-person-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;font-size:16px;margin:0}
+.sc-adaptive-person-name small{font-weight:400;color:var(--sc-muted)}
+.sc-adaptive-person-nav{display:flex;flex-wrap:wrap;gap:8px}
+.sc-adaptive-person-nav a{min-height:44px;display:flex;align-items:center;padding:6px 12px;border:1px solid var(--sc-border);border-radius:10px;background:#fff;color:var(--sc-teal-ink);text-decoration:none}
+.sc-adaptive-status-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sc-adaptive-dashboard .sc-adaptive-status-grid .sc-person-status{min-width:0;display:flex;align-items:flex-start;flex-direction:row;padding:14px;gap:10px;border:1px solid #dfe8ed;box-shadow:none;border-radius:14px}
+.sc-adaptive-dashboard .sc-adaptive-membership{background:#fff4e3;--sc-accent:#94601c}
+.sc-adaptive-status-grid .sc-person-status>div{flex:1;min-width:0;display:grid;gap:5px;width:auto}
+.sc-adaptive-status-grid .sc-person-status h3{margin:0;font-size:16px}
+.sc-adaptive-status-grid .sc-person-status p{margin:0;line-height:1.35}
+.sc-adaptive-status-link{display:flex;align-items:center;min-height:44px;overflow-wrap:anywhere;font-weight:650;font-size:14px;color:var(--sc-teal-ink)}
+.sc-adaptive-dashboard .sc-corsista-lesson{padding:16px;border:1px solid #dfe8ed;border-radius:16px;box-shadow:none}
+.sc-adaptive-dashboard .sc-corsista-lesson h3{margin:8px 0}
+.sc-adaptive-dashboard .sc-corsista-lesson p{margin:6px 0}
+.sc-adaptive-dashboard .sc-corsista-preview{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sc-adaptive-dashboard.sc-corsista-refinement .sc-corsista-preview>.sc-card{box-shadow:none;border:1px solid #dfe8ed;border-top-width:2px;border-radius:14px;padding:12px}
+.sc-adaptive-preview-title{font-size:17px;margin:0 0 8px}
+.sc-adaptive-preview-title>a{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;color:var(--sc-navy);text-decoration:none}
+.sc-adaptive-preview-title>a:hover{text-decoration:underline}
+.sc-adaptive-preview-title>a .sc-icon{flex:none;color:var(--sc-teal-ink);width:18px;height:18px}
+.sc-adaptive-dashboard .sc-corsista-preview>.sc-card>p{margin:0}
+.sc-adaptive-secondary{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.sc-adaptive-secondary:empty{display:none}
+@media(max-width:1000px){.sc-user-rail{display:none}}
+@media(max-width:800px){.sc-adaptive-dashboard .sc-corsista-preview,.sc-adaptive-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.sc-marine-private .sc-adaptive-dashboard{gap:12px}.sc-adaptive-dashboard .sc-corsista-preview,.sc-adaptive-status-grid{grid-template-columns:minmax(0,1fr)}.sc-adaptive-dashboard .sc-adaptive-status-grid .sc-person-status{padding:10px}.sc-adaptive-dashboard .sc-corsista-lesson{padding:12px}.sc-adaptive-person-nav a{flex:1 1 auto}}
+@media print{.sc-user-rail{display:none!important}}
