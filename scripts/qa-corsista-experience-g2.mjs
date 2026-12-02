@@ -50,17 +50,23 @@ try{
  const login=async(page,account)=>{await page.goto(origin+'/accedi');await page.locator('input[name=email]').first().fill(account.email);await page.locator('input[name=password]').fill(account.password);await page.getByRole('button',{name:'Accedi',exact:true}).click();await page.waitForURL(u=>!['/accedi','/smista'].includes(u.pathname),{timeout:30000});};
  for(const [name,engine,options] of [['desktop',chromium,{viewport:{width:1440,height:1000}}],['tablet',webkit,{...devices['iPad Mini']}],['mobile',webkit,{...devices['iPhone 13']}]]) {
   const browser=await engine.launch({headless:true});try{const ctx=await browser.newContext(options);try{
-   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await login(page,member);
-   await page.goto(origin+'/area-personale');const next=page.locator('section').filter({has:page.getByRole('heading',{name:'Prossima lezione',exact:true})});
-   await expect(next.getByText('QA G2 lezione futura',{exact:false})).toBeVisible();await next.getByRole('link',{name:'Apri corso',exact:true}).click();await expect(page).toHaveURL(new RegExp('/area-personale/corsi/'+request));
+   const page=await ctx.newPage(),errors=[],navigationTrace=[];let phase='login';
+   const safeRoute=raw=>{try{const u=new URL(raw);return u.pathname.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,'[id]');}catch{return '[unavailable]';}};
+   const note=(kind,r)=>{if(!r.url().includes('/area-personale/corsi'))return;navigationTrace.push({phase,kind,route:safeRoute(r.url()),rsc:new URL(r.url()).searchParams.has('_rsc')});};
+   page.on('request',r=>note('request',r));page.on('requestfailed',r=>note('failed',r));
+   page.on('response',r=>{if(r.url().includes('/area-personale/corsi'))navigationTrace.push({phase,kind:'response',route:safeRoute(r.url()),status:r.status(),rsc:new URL(r.url()).searchParams.has('_rsc')});});
+   page.on('pageerror',e=>{errors.push(e.message);console.log('G2 browser error phase',name,phase);});
+   await login(page,member);
+   phase='dashboard';await page.goto(origin+'/area-personale');const next=page.locator('section').filter({has:page.getByRole('heading',{name:'Prossima lezione',exact:true})});
+   await expect(next.getByText('QA G2 lezione futura',{exact:false})).toBeVisible();phase='open-course';await next.getByRole('link',{name:'Apri corso',exact:true}).click();await expect(page).toHaveURL(new RegExp('/area-personale/corsi/'+request));
    await expect(page.getByRole('heading',{name:'Lezioni e presenze',exact:true})).toBeVisible();await expect(page.getByText('QA G2 lezione futura',{exact:true})).toBeVisible();await expect(page.getByRole('heading',{name:'Materiali didattici',exact:true})).toBeVisible();
-   await page.goto(origin+'/area-personale/calendario');await expect(page.getByText('QA G2 lezione futura',{exact:false})).toBeVisible();await expect(page.getByRole('heading',{name:'Calendario personale',exact:true})).toBeVisible();
+   phase='calendar';await page.goto(origin+'/area-personale/calendario');await expect(page.getByText('QA G2 lezione futura',{exact:false})).toBeVisible();await expect(page.getByRole('heading',{name:'Calendario personale',exact:true})).toBeVisible();
    const exported=await ctx.request.get(origin+'/area-personale/calendario/esporta');assert.equal(exported.status(),200);assert.match(exported.headers()['cache-control'],/no-store/);const ics=await exported.text();assert.ok(ics.includes('UID:lesson-'+lesson+'@sesto-continente'));assert.ok(ics.includes('T110000Z')||ics.includes('T100000Z'));
-   await page.goto(origin+'/area-personale/profilo?persona='+family);await expect(page.getByRole('heading',{name:'Portafoglio personale',exact:true})).toBeVisible();await expect(page.locator('input[name=persona_id]').first()).toHaveValue(family);await expect(page.locator('input[name=persona_id][value="'+member.person+'"]')).toHaveCount(0);
-   await page.getByRole('link',{name:'Quote e saldi',exact:true}).click();await expect(page).toHaveURL(new RegExp('persona='+family));await expect(page.getByText('QA Familiare G2',{exact:true})).toBeVisible();
-   await page.goto(origin+'/area-personale/profilo?persona='+teacher.person);await expect(page.getByText('Profilo non disponibile. Seleziona un profilo collegato.',{exact:true})).toBeVisible();await expect(page.locator('input[name=persona_id]')).toHaveCount(0);
-   const other=await browser.newContext(options);try{const p=await other.newPage();await login(p,teacher);const res=await p.goto(origin+'/area-personale/corsi/'+request);assert.equal(res.status(),404);const ex=await other.request.get(origin+'/area-personale/calendario/esporta');if(ex.ok())assert.ok(!(await ex.text()).includes('UID:lesson-'+lesson+'@sesto-continente'));}finally{await other.close();}
-   assert.deepEqual(errors,[]);console.log('PASS G2 '+name+': dashboard, course detail, ICS, authorized wallet, cross-account isolation');
+   phase='wallet';await page.goto(origin+'/area-personale/profilo?persona='+family);await expect(page.getByRole('heading',{name:'Portafoglio personale',exact:true})).toBeVisible();await expect(page.locator('input[name=persona_id]').first()).toHaveValue(family);await expect(page.locator('input[name=persona_id][value="'+member.person+'"]')).toHaveCount(0);
+   phase='wallet-balances';await page.getByRole('link',{name:'Quote e saldi',exact:true}).click();await expect(page).toHaveURL(new RegExp('persona='+family));await expect(page.getByText('QA Familiare G2',{exact:true})).toBeVisible();
+   phase='wallet-denied';await page.goto(origin+'/area-personale/profilo?persona='+teacher.person);await expect(page.getByText('Profilo non disponibile. Seleziona un profilo collegato.',{exact:true})).toBeVisible();await expect(page.locator('input[name=persona_id]')).toHaveCount(0);
+   phase='other-account';const other=await browser.newContext(options);try{const p=await other.newPage();await login(p,teacher);const res=await p.goto(origin+'/area-personale/corsi/'+request);assert.equal(res.status(),404);const ex=await other.request.get(origin+'/area-personale/calendario/esporta');if(ex.ok())assert.ok(!(await ex.text()).includes('UID:lesson-'+lesson+'@sesto-continente'));}finally{await other.close();}
+   if(errors.length)console.log('G2 course navigation trace',name,JSON.stringify(navigationTrace));assert.deepEqual(errors,[]);console.log('PASS G2 '+name+': dashboard, course detail, ICS, authorized wallet, cross-account isolation');
   }finally{await ctx.close();}}finally{await browser.close();}
  }
 }finally{await root.end();}
