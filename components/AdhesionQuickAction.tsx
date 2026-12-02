@@ -1,4 +1,5 @@
 import EditForm from '@/components/EditForm';
+import CancelEditButton from '@/components/CancelEditButton';
 import {guidedAdhesionAction} from '@/app/gestionale/soci/adesioni-actions';
 import type {GuidedChoice} from '@/lib/adhesion-workflow';
 export default function AdhesionQuickAction({choice,persona}:{choice:GuidedChoice;persona:string}){
@@ -13,6 +14,6 @@ export default function AdhesionQuickAction({choice,persona}:{choice:GuidedChoic
   <p><strong>{choice.season.nome}</strong> · {transition?'Attivazione dell’adesione esistente':'Nuova adesione da perfezionare; lo storico resta invariato'}.</p>
   <p className="tiny muted">Quote, tesseramenti, certificati e dichiarazioni devono essere verificati separatamente. Nessun rinnovo automatico.</p>
   <label className="check-label"><input type="checkbox" name="conferma_adesione" required/><span>{transition?'Ho verificato le condizioni associative e statutarie applicabili e l’eventuale delibera; confermo l’attivazione.':'Confermo di registrare questa adesione da perfezionare, senza attivarla.'}</span></label>
-  <button type="submit" className="button">{transition?'Conferma attivazione':'Registra adesione da perfezionare'}</button>
+  <div className="form-actions"><button type="submit" className="button">{transition?'Conferma attivazione':'Registra adesione da perfezionare'}</button><CancelEditButton/></div>
  </EditForm></details>;
 }

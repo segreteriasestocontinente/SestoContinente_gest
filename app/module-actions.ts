@@ -32,6 +32,7 @@ export async function saveModuleRecord(form:FormData) {
  const personDestination=creatingPerson?text(form,'destinazione_anagrafica'):'';
  if(creatingPerson&&(!uuid.test(personRequest)||!['anagrafica','adesioni'].includes(personDestination)))return {error:'Riapri il modulo e scegli come proseguire dopo il salvataggio.'};
  if(id && (!uuid.test(id)||module.appendOnly)) redirect(errorPath(key,'permessi'));
+ if(key==='anagrafiche'&&id)return {error:'Usa l’editor della scheda persona, che verifica anche le modifiche concorrenti.',href:'/gestionale/soci/'+id+'?tab=anagrafica&modifica=1'};
  // Le modifiche a lezioni esistenti passano dall'editor atomico di orario e corsie.
  if(key==='calendario'&&id)redirect(`/gestionale/calendario-visivo/${id}`);
  if(key==='calendario'&&!id)return {error:'Usa il modulo guidato Nuova lezione dal calendario.',href:'/gestionale/calendario-visivo?nuovo=1'};
@@ -178,6 +179,8 @@ export async function saveModuleRecord(form:FormData) {
    const checked=validateAdhesionEdit(id,form.get('adesione_attesa'),previous.data,changes);
    if(!checked.ok)return {error:checked.error,field:checked.field};
    expectedAdhesion=checked.expected;
+   const context=text(form,'return_persona');
+   if(context&&context!==expectedAdhesion.persona_id)return {error:'L’adesione non appartiene alla scheda selezionata. Riapri la scheda corretta.'};
    changes.verbale_cda_id=checked.verbale;
   }
   if(changes.stato==='attiva'&&previous?.data?.stato!=='attiva'){
@@ -333,8 +336,10 @@ export async function saveModuleRecord(form:FormData) {
   const constraint=['23505','23P01','23503','23514'].includes(error.code??'');
   return {error:constraint?'Controlla duplicati, date e collegamenti.':'Impossibile salvare le modifiche.'};
  }
+ // Ordinary notes do not change membership eligibility or financial state.
+ const noteOnly=key==='adesioni'&&expectedAdhesion!==null&&changes.stato===expectedAdhesion.stato&&changes.verbale_cda_id===expectedAdhesion.verbale_cda_id;
  revalidatePath(`/gestionale/moduli/${key}`);
- revalidatePath('/gestionale');
+ if(!noteOnly)revalidatePath('/gestionale');
  if(key==='anagrafiche'&&!id){
   const href=createdMemberHref(savedRecord,personDestination);
   if(!href)return {error:'Esito non verificabile: controlla l’archivio anagrafico prima di riprovare.'};
@@ -342,7 +347,7 @@ export async function saveModuleRecord(form:FormData) {
   redirect(href);
  }
  if(key==='adesioni'){
-  revalidatePath('/gestionale/soci');revalidatePath('/gestionale/corsi');revalidatePath('/area-personale');revalidatePath('/area-personale/corsi');
+  if(!noteOnly){revalidatePath('/gestionale/soci');revalidatePath('/gestionale/corsi');revalidatePath('/area-personale');revalidatePath('/area-personale/corsi');revalidatePath('/gestionale/adesioni-da-gestire');}
   if(typeof changes.persona_id==='string'&&uuid.test(changes.persona_id))revalidatePath('/gestionale/soci/'+changes.persona_id);
  }
  if(['piscine','corsie','prenotazioni'].includes(key)){
