@@ -28,3 +28,6 @@ Totale 51 interventi, 353 criteri invariati. Sequenza A–H salvo dipendenze doc
 - Restano vincolanti D01, D18, le altre decisioni pertinenti non ancora approvate, RPC prestazionali OFF/OFF, zero upgrade, preservazione dati, nessun deploy o scrittura in produzione senza autorizzazione specifica.
 
 La certificazione cumulativa finale del progetto non viene soppressa: riusa le evidenze dei rilasci e verifica le interazioni pertinenti non coperte, senza audit ridondanti.
+
+## Amendment — production anomalies 2026-12-02
+[Integrated anomaly register](SEMPL_ERR_PRODUZIONE.md) is mandatory alongside original matrices. P0 ERR-002 blocks first release; ERR-001B/003 dependencies A; ERR-001A B with A privacy compatibility gate. A must align to current production CdA v1.4 2aff83e, preserving concurrent work, before release. Supplemental criteria tracked separately, all original 353 unchanged. D18 remains mandatory. No exception to per-release authorization.
