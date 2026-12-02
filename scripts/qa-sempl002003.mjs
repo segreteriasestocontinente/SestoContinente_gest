@@ -120,7 +120,7 @@ try{
    assert.equal(persisted.stato,'approvata');if(x.personId)assert.equal(persisted.persona,x.personId);
    const p=await position(persisted.persona);assert.equal(p.adesioni.length,1);if(x.adhesionId)assert.equal(p.adesioni[0].id,x.adhesionId);assert.equal(p.adesioni[0].stato,'da_perfezionare');assert.equal(p.tesseramenti,0);assert.equal(p.pagamenti,0);
    await expect(page.getByRole('link',{name:'Prosegui alla scheda socio · Adesioni'})).toHaveAttribute('href','/gestionale/soci/'+persisted.persona+'?tab=adesioni');
-   await expect(page.getByRole('link',{name:'Torna alle domande'})).toHaveAttribute('href','/gestionale/richieste');
+   await expect(page.getByRole('region',{name:'Prossimo passaggio'}).getByRole('link',{name:'Torna alle domande',exact:true})).toHaveAttribute('href','/gestionale/richieste');
    await page.getByRole('link',{name:'Prosegui alla scheda socio · Adesioni'}).click();await page.waitForURL(u=>u.pathname==='/gestionale/soci/'+persisted.persona&&u.searchParams.get('tab')==='adesioni');
    await expect(page.getByRole('heading',{name:'Adesione della stagione corrente'})).toBeVisible();
    assert.deepEqual((await events(x)).map(e=>e.evento),['presa_in_carico','approvata']);
