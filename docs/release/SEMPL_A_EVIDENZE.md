@@ -34,3 +34,7 @@
 ## SEMPL002/003 SQL syntax correction
 - 46847027140 / 387e99a: TypeScript, canonical replay and SEMPL008/005/006 migrations PASS. Candidate SEMPL002/003 migration aborted atomically: SQL syntax error at end of input in PL/pgSQL IF containing an unparenthesized CASE expression (function body line 37). Browser/API/D18 not reached.
 - Parenthesize CASE within the IF comparison only. No change to business logic, security, transaction or benchmark. Retest pending.
+
+## SEMPL002/003 fixture correction
+- 46851257766 / 08602e0: TypeScript, replay, all three candidate migrations and candidate/fallback builds PASS. Functional run stopped at qa-sempl002003.mjs:53 while preparing the invalid-declarations fixture, P0001 from verifica_dichiarazioni_domanda_v12. This is correct database behavior, not an application defect. No atomic approval/browser/D18 conclusion reached.
+- Fix only the disposable local QA fixture: first assert real invalid INSERT rejection and absence of persisted row; reconstruct a synthetic pre-v12 submitted record in a transaction with only the named declarations trigger temporarily disabled; restore it before COMMIT, assert enabled and invalid flags preserved. No production/LAB access or application/SQL migration changes. All existing negative approval assertions, state/trace checks, D18 and 54 original criteria unchanged. Retest pending.

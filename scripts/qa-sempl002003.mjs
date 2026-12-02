@@ -50,7 +50,25 @@ async function fixture(tag,{state='inviata',existing=false,valid=true}={}){
   personId=await val("insert into public.persone(nome,cognome,data_nascita,codice_fiscale,email) values($1,$2,'1990-01-01',$3,$4) returning id",[name,surname,cf,email]);
   adhesionId=await adhesion(personId,f.season,'da_perfezionare');
  }
- await db.query("insert into public.richieste(id,utente_id,stato,nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,cap,comune,telefono,presa_visione,informativa_versione,flag_statuto,flag_privacy,versione_statuto,versione_privacy,inviata_il) values($1,$2,$3,$4,$5,'1990-01-01','Reggio Emilia',$6,'Via QA','42100','Reggio Emilia','000',$7,'QA',$7,$7,'QA','QA',now())",[request,user.id,state,name,surname,cf,valid]);
+ const insert=()=>db.query("insert into public.richieste(id,utente_id,stato,nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,cap,comune,telefono,presa_visione,informativa_versione,flag_statuto,flag_privacy,versione_statuto,versione_privacy,inviata_il) values($1,$2,$3,$4,$5,'1990-01-01','Reggio Emilia',$6,'Via QA','42100','Reggio Emilia','000',$7,'QA',$7,$7,'QA','QA',now())",[request,user.id,state,name,surname,cf,valid]);
+ if(valid){await insert();}
+ else {
+  // A new invalid submission MUST be rejected by the real guard. Only then
+  // reconstruct a pre-v12 historical row in the disposable local database.
+  await assert.rejects(insert(),err=>err.code==='P0001'&&/Dichiarazioni Statuto \/ informativa obbligatorie/.test(err.message));
+  assert.equal(await val("select count(*)::int from public.richieste where id=$1",[request]),0);
+  assert.equal(await val("select tgenabled::text from pg_trigger where tgrelid='public.richieste'::regclass and tgname='dichiarazioni_obbligatorie_v12'"),'O');
+  await db.query('BEGIN');
+  try{
+   await db.query('ALTER TABLE public.richieste DISABLE TRIGGER dichiarazioni_obbligatorie_v12');
+   await insert();
+   await db.query('ALTER TABLE public.richieste ENABLE TRIGGER dichiarazioni_obbligatorie_v12');
+   await db.query('COMMIT');
+  }catch(err){await db.query('ROLLBACK');throw err;}
+  assert.equal(await val("select tgenabled::text from pg_trigger where tgrelid='public.richieste'::regclass and tgname='dichiarazioni_obbligatorie_v12'"),'O');
+  assert.equal(await val("select flag_statuto is false and flag_privacy is false from public.richieste where id=$1",[request]),true);
+  console.log('PASS new invalid submission rejected; synthetic pre-v12 row restored with declarations guard enabled before all approval tests');
+ }
  const row=await val("select jsonb_build_object('id',id,'stato',stato,'modificato_il',modificato_il) from public.richieste where id=$1",[request]);
  return {request,personId,adhesionId,row,email,password,user:user.id,name,surname};
 }
