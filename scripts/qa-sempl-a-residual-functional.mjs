@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {createClient} from '@supabase/supabase-js';
 import pg from 'pg';
 import {PDFDocument} from 'pdf-lib';
+import {execFileSync} from 'node:child_process';
 const e=process.env,mode=process.argv[2],url=new URL(e.NEXT_PUBLIC_SUPABASE_URL),dbUrl=new URL(e.QA_DB_URL);
 assert.equal(e.QA_ISOLATED_ENV,'true');assert.equal(e.MEMBER_QA_LOCAL_ONLY,'1');
 assert.equal(e.SC_STRUCTURAL_RPC+'/'+e.SC_STRUCTURAL_RPC_RELEASE,'false/false');
@@ -108,7 +109,7 @@ async function denyLegacy(api,x,operation,label){
 try{
  assert.deepEqual(await linkedSnapshot(),f.before);
  const staff=await login(f.accounts.segreteria),admin=await login(f.accounts.amministratore),instructor=await login(f.accounts.istruttore),member=await login(f.accounts.socio),anon=client(e.NEXT_PUBLIC_SUPABASE_ANON_KEY);
- if(mode!=='guard-residual'){
+ if(!['guard-residual','compat-residual'].includes(mode)){
  await check('002.C04-legacy-invalid-declarations',async()=>{
   const x=await fixture('1',{state:'in_verifica',valid:false});
   await denyLegacy(staff,x,legacy,'legacy fresh approval invalid declarations');
@@ -145,6 +146,7 @@ try{
   assert.equal((await practice(y.request)).persona_id,y.personId);assert.deepEqual(await position(y.personId),old);
  });
  }
+ if(mode!=='compat-residual'){
  await check('005.C04-direct-activation-without-confirmation',async()=>{
   const p=await person('legacy pending'),id=await adhesion(p,f.season),before=await readRow(id);
   await rejectWrite(await staff.from('adesioni').update({stato:'attiva'}).eq('id',id).select('id'),()=>readRow(id),before,'direct staff activation without confirmation');
@@ -168,6 +170,7 @@ try{
   const p=await person('legacy role'),id=await adhesion(p,f.season),before=await readRow(id);
   for(const api of [instructor,member,anon])await rejectWrite(await api.from('adesioni').update({stato:'attiva'}).eq('id',id).select('id'),()=>readRow(id),before,'nonstaff direct activation');
  });
+ }
  await check('compat-guard-guided-and-board',async()=>{
   // Positive paths are necessary to verify the new guard, not a repetition of the old approval suite.
   const p=await person('guard guided'),id=await adhesion(p,f.season);
@@ -181,6 +184,7 @@ try{
   assert.equal((await readRow(id)).note,'QA nota legittima');
   const pending=await person('guard pending'),pendingId=await ok(staff.from('adesioni').insert({persona_id:pending,stagione_id:f.season,stato:'da_perfezionare'}).select('id').single());
   assert.equal((await readRow(pendingId.id)).stato,'da_perfezionare');
+  console.log('PASS guard guided activation, confirmation, idempotent retry, ordinary note and pending insert');
   const boardPerson=await person('guard board voter');
   const email=randomUUID()+'@example.invalid',password='LocalQA-'+randomUUID();
   const {user}=await ok(service.auth.admin.createUser({email,password,email_confirm:true}));
@@ -188,15 +192,38 @@ try{
   await db.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'titolare')",[user.id,boardPerson]);
   await db.query("insert into public.cda_componenti(persona_id,carica,dal,al) values($1,'Presidente',current_date-1,(current_date-1+interval '4 years')::date)",[boardPerson]);
   const board=await login({email,password}),candidatePerson=await person('guard board membership'),candidateId=await adhesion(candidatePerson,f.season);
-  const minutes=await val("insert into public.cda_verbali(data_consiglio,oggetto,tipo,stato,percorso_docx,creato_da) values(current_date,'QA guard delibera','Approvazione Adesioni Soci','bozza',$1,$2) returning id",['qa/'+randomUUID()+'.docx',f.accounts.amministratore.user]);
+  const docPath='qa/'+randomUUID()+'.docx';
+  // A real minimal OOXML document, generated locally using the standard library.
+  const word=execFileSync('python3',['-c',`import io,sys,zipfile
+b=io.BytesIO()
+with zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED) as z:
+ z.writestr('[Content_Types].xml','<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+ z.writestr('_rels/.rels','<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+ z.writestr('word/document.xml','<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Verbale sintetico QA</w:t></w:r></w:p></w:body></w:document>')
+sys.stdout.buffer.write(b.getvalue())`]);
+  await ok(staff.storage.from('sesto-cda').upload(docPath,word,{contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));
+  const minutes=await val("insert into public.cda_verbali(data_consiglio,oggetto,tipo,stato,percorso_docx,creato_da) values(current_date,'QA guard delibera','Approvazione Adesioni Soci','bozza',$1,$2) returning id",[docPath,f.accounts.amministratore.user]);
   await ok(staff.rpc('prepara_verbale_cda',{p_verbale:minutes,p_adesioni:[candidateId]}));
   const pendingRow=await readRow(candidateId);
   assert.equal((await staff.rpc('transizione_adesione_sempl',{p_tipo:'attiva',p_persona:candidatePerson,p_stagione:f.season,p_id:candidateId,p_revisione:pendingRow.revisione_sempl,p_conferma:true,p_richiesta:randomUUID()})).error?.code,'P3913');
   assert.deepEqual(await readRow(candidateId),pendingRow);
-  assert.equal(await ok(board.rpc('vota_verbale_cda',{p_verbale:minutes})),true);
+  // The old RPC is intentionally revoked in patch 0019. Never grant it.
+  assert.equal((await board.rpc('vota_verbale_cda',{p_verbale:minutes})).error?.code,'42501');
+  assert.ok((await board.rpc('approva_versione_cda',{p_verbale:minutes,p_docx:docPath})).error,'Approval without document read must fail');
+  assert.equal(await val('select count(*)::int from public.cda_voti where verbale_id=$1',[minutes]),0);
+  f.accounts.qaBoard={email,password};
+  const view=await session(chromium,{width:1440,height:1000},origin,'qaBoard');
+  try{
+   const response=await view.page.request.get(origin+'/organi-sociali/documento/'+minutes+'?tipo=docx',{maxRedirects:0});
+   assert.equal(response.status(),200,'Authenticated document read must succeed');
+   assert.equal(createHash('sha256').update(await response.body()).digest('hex'),createHash('sha256').update(word).digest('hex'));
+   assert.equal(await val('select count(*)::int from public.cda_letture where verbale_id=$1 and utente_id=$2 and percorso_docx=$3',[minutes,user.id,docPath]),1);
+  }finally{await view.browser.close();delete f.accounts.qaBoard;}
+  assert.equal(await ok(board.rpc('approva_versione_cda',{p_verbale:minutes,p_docx:docPath})),true);
+  console.log('PASS legacy revoked vote denied; approval before read denied; actual authenticated document route records reading; authorized version vote accepted');
   const pdf=await PDFDocument.create();pdf.addPage();const bytes=Buffer.from(await pdf.save()),pdfPath=minutes+'/definitivo.pdf';
-  await ok(service.storage.from('sesto-cda').upload(pdfPath,bytes,{contentType:'application/pdf'}));
-  await ok(staff.rpc('finalizza_verbale_cda',{p_verbale:minutes,p_percorso_pdf:pdfPath}));
+  await ok(board.storage.from('sesto-cda').upload(pdfPath,bytes,{contentType:'application/pdf'}));
+  await ok(board.rpc('finalizza_verbale_cda',{p_verbale:minutes,p_percorso_pdf:pdfPath}));
   const approved=await readRow(candidateId);assert.equal(approved.stato,'attiva');assert.equal(approved.verbale_cda_id,minutes);
   assert.equal(await val('select stato from public.cda_verbali where id=$1',[minutes]),'approvato');
   assert.equal(await val('select count(*)::int from public.cda_voti where verbale_id=$1',[minutes]),1);
@@ -212,7 +239,7 @@ try{
    const panel=page.locator('dialog[data-sc-panel][open]');
    await panel.locator('select[name=stagione_id]').selectOption(f.otherSeason);
    await panel.getByRole('button',{name:'Registra adesione',exact:true}).click();
-   await page.waitForURL(u=>u.pathname===path&&u.searchParams.get('msg')==='adesione_creata');
+   await page.waitForURL(u=>u.pathname===path&&u.searchParams.get('tab')==='adesioni'&&u.searchParams.get('msg')==='adesione_creata');
    const old=await val("select to_jsonb(a) from public.adesioni a where persona_id=$1 and stagione_id=$2",[p,f.otherSeason]);assert.equal(old.stato,'da_perfezionare');
    await page.getByRole('row').filter({hasText:await val('select nome from public.stagioni where id=$1',[f.otherSeason])}).getByText('Da perfezionare',{exact:false}).first().waitFor({state:'visible'});
    // Previous timeout occurred after a successful manual save. Record and assert the
@@ -242,7 +269,7 @@ try{
    }
   }finally{await browser.close();}
  });
- if(mode!=='guard-residual')for(const [engine,viewport,label] of [[chromium,{width:1440,height:1000},'Chromium'],[webkit,{width:390,height:844},'WebKit-phone'],[webkit,{width:834,height:1112},'WebKit-tablet']]){
+ if(!['guard-residual','compat-residual'].includes(mode))for(const [engine,viewport,label] of [[chromium,{width:1440,height:1000},'Chromium'],[webkit,{width:390,height:844},'WebKit-phone'],[webkit,{width:834,height:1112},'WebKit-tablet']]){
   await check('007.C05-history-'+label,async()=>{
    const p=await person('history '+label),id=await adhesion(p,f.season),path='/gestionale/soci/'+p;
    const {browser,page}=await session(engine,viewport,origin,'segreteria');

@@ -1,4 +1,4 @@
-name: SEMPL A - activation guard and remaining functional check
+name: SEMPL A - authorized CdA compatibility and successful save closure
 on:
   push:
     branches: ['sempl/v1.1-package-a']
@@ -160,7 +160,7 @@ jobs:
           set -euo pipefail
           npm run build
       - run: npx playwright install --with-deps chromium webkit
-      - name: Three activation bypasses, compatibility and remaining save diagnostic
+      - name: Authorized CdA document approval and combined save residual
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -176,7 +176,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/qa-sempl-a-residual-functional.mjs guard-residual
+          node scripts/qa-sempl-a-residual-functional.mjs compat-residual
       - name: Stop disposable environment
         if: always()
         run: supabase stop --no-backup || true

@@ -240,7 +240,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
     </tbody></table></div>:<None>Non risultano adesioni per questa persona.</None>}
     {pager(membershipResult,"adesioni")}
     {newSeasons.length>0&&<Drawer title="Registra adesione per una nuova stagione" trigger="Registrazione manuale per altra stagione" primary>
-     <EditForm action={createMemberAdhesion} className="stack"><input type="hidden" name="id" value={id}/>
+     <EditForm action={createMemberAdhesion} successHref={'/gestionale/soci/'+id+'?tab=adesioni&msg=adesione_creata'} resetOnSuccess className="stack"><input type="hidden" name="id" value={id}/>
       <label>Stagione<select name="stagione_id" required defaultValue=""><option value="">Seleziona stagione</option>
        {newSeasons.map(s=><option key={s.id} value={s.id}>{s.nome}{s.attiva?' · attiva':''}</option>)}</select></label>
       <p className="tiny muted">La nuova adesione sarà «da perfezionare». Non verranno creati pagamenti o tesseramenti automatici.</p>

@@ -76,7 +76,8 @@ export async function createMemberAdhesion(form:FormData){
  if(error)return {error:error.code==='23505'?'Per questa stagione esiste già un’adesione.':'Adesione non registrata. Controlla i dati e riprova.'};
  revalidatePath('/gestionale/soci');
  revalidatePath(`/gestionale/soci/${id}`);
- redirect(memberUrl(id,'adesione_creata'));
+ // Return confirmed success to EditForm so its scoped saved event dismisses the drawer.
+ // Validation and write failures still return EditFailure and preserve the draft.
 }
 
 export async function updateMemberEmergency(form:FormData){
