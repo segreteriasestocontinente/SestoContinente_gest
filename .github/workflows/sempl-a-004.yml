@@ -67,7 +67,22 @@ jobs:
           if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
           if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
           python3 scripts/qa-local-config.py
-          supabase start > "$RUNNER_TEMP/sempl-local.log" 2>&1 || { echo "Local Supabase startup failed"; grep -E 'ERROR:|SQLSTATE|Applying migration|syntax error' "$RUNNER_TEMP/sempl-local.log" | tail -20; exit 1; }
+          if ! supabase start > "$RUNNER_TEMP/sempl-local.log" 2>&1; then
+            echo "Local Supabase startup failed; sanitized diagnostics (no hosted credentials)"
+            python3 - "$RUNNER_TEMP/sempl-local.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          relevant = re.compile(r"error|fail|unhealthy|health.?check|timed? out|timeout|fatal|panic|denied|rate limit|no space|refused|not found|shutdown|stopping|starting|exited|unable|connection reset|unexpected", re.I)
+          sensitive = re.compile(r"password|secret|token|api.?key|service.?role|anon.?key|authorization|credential|bearer|private.?key|postgres(?:ql)?://|database.?url|sb_secret_|sb_publishable_|eyJ[A-Za-z0-9_-]+\.", re.I)
+          selected = [(i, line) for i, line in enumerate(lines) if relevant.search(line) and not line.startswith("Applying migration")]
+          for i, line in selected[-80:]:
+              print(f"{i+1}: " + ("[redacted sensitive diagnostic]" if sensitive.search(line) else line[:1000]))
+          print(f"Matched {len(selected)} diagnostic lines; full log remains on disposable runner only.")
+          PY
+            docker ps -a --format '{{.Names}} {{.Status}}' || true
+            exit 1
+          fi
           status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
           supabase status --output env > "$status"
           work=$(mktemp -d "$RUNNER_TEMP/sempl.XXXXXX")
