@@ -41,12 +41,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only a4c61cd5c97e8b911085ed6277538eeba3de3082 HEAD > "$RUNNER_TEMP/g2-changed.txt"
-          if grep -Fxv -e '.github/workflows/qa-corsista-experience-g2.yml' -e 'scripts/qa-corsista-experience-g2.mjs' "$RUNNER_TEMP/g2-changed.txt"; then
+          git diff --name-only bb6657975067a9acbbb326ac09e7e01138a7f6ad HEAD > "$RUNNER_TEMP/g2-changed.txt"
+          if grep -Fxv -e '.github/workflows/qa-corsista-experience-g2.yml' -e 'scripts/qa-corsista-experience-g2.mjs' -e 'scripts/qa-corsista-g2-residual.mjs' -e 'docs/corsista-experience/G2.md' "$RUNNER_TEMP/g2-changed.txt"; then
             echo 'app_changed=true' >> "$GITHUB_OUTPUT"
           else
             echo 'app_changed=false' >> "$GITHUB_OUTPUT"
-            echo 'Reuse passing G1/G2 unit tests and typecheck from 46844865929; build with local Supabase config remains mandatory.'
+            echo 'Reuse passing G1/G2 unit tests and typecheck from 46844865929 and browser evidence from 46845665182; build with local Supabase config remains mandatory.'
           fi
       - if: steps.scope.outputs.app_changed == 'true'
         run: node --test tests/corsista-experience-g1.test.mjs tests/corsista-experience-g2.test.mjs
@@ -92,21 +92,32 @@ jobs:
           npm run build
       - name: Install browser engines
         run: npx playwright install --with-deps chromium webkit
-      - name: Authenticated G2 browser and ICS checks
+      - name: Build certified G1 baseline for residual comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/g2-baseline" 18407d6163714e277a8d3c9dc451b07c3ee165e1
+          cd "$RUNNER_TEMP/g2-baseline"
+          npm ci --no-audit --no-fund
+          NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run build
+      - name: Residual G2 scenarios, benchmark and rollback
         shell: bash
         run: |
           set -euo pipefail
           case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) exit 1 ;; esac
           npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/g2-next.log" 2>&1 &
           server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
+          (cd "$RUNNER_TEMP/g2-baseline" && NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run start -- --hostname 127.0.0.1 --port 3315) > "$RUNNER_TEMP/g2-baseline.log" 2>&1 &
+          baseline=$!
+          trap 'kill "$server" "$baseline" 2>/dev/null || true' EXIT
           for i in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null && curl -fsS http://127.0.0.1:3315/accedi >/dev/null; then break; fi
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node --check scripts/qa-corsista-experience-g2.mjs
-          node scripts/qa-corsista-experience-g2.mjs
+          curl -fsS http://127.0.0.1:3315/accedi >/dev/null
+          node --check scripts/qa-corsista-g2-residual.mjs
+          node scripts/qa-corsista-g2-residual.mjs
       - name: Stop isolated database
         if: always()
         run: supabase stop --no-backup || true
