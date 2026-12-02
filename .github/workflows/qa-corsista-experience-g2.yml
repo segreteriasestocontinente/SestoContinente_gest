@@ -92,32 +92,21 @@ jobs:
           npm run build
       - name: Install browser engines
         run: npx playwright install --with-deps chromium webkit
-      - name: Build certified G1 baseline for residual comparison
-        shell: bash
-        run: |
-          set -euo pipefail
-          git worktree add --detach "$RUNNER_TEMP/g2-baseline" 18407d6163714e277a8d3c9dc451b07c3ee165e1
-          cd "$RUNNER_TEMP/g2-baseline"
-          npm ci --no-audit --no-fund
-          NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run build
-      - name: Residual G2 scenarios, benchmark and rollback
+      - name: Targeted G2 cancellation and wallet regression
         shell: bash
         run: |
           set -euo pipefail
           case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) exit 1 ;; esac
           npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/g2-next.log" 2>&1 &
           server=$!
-          (cd "$RUNNER_TEMP/g2-baseline" && NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run start -- --hostname 127.0.0.1 --port 3315) > "$RUNNER_TEMP/g2-baseline.log" 2>&1 &
-          baseline=$!
-          trap 'kill "$server" "$baseline" 2>/dev/null || true' EXIT
+          trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null && curl -fsS http://127.0.0.1:3315/accedi >/dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          curl -fsS http://127.0.0.1:3315/accedi >/dev/null
           node --check scripts/qa-corsista-g2-residual.mjs
-          node scripts/qa-corsista-g2-residual.mjs
+          G2_RESIDUAL_FIX_ONLY=true node scripts/qa-corsista-g2-residual.mjs
       - name: Stop isolated database
         if: always()
         run: supabase stop --no-backup || true

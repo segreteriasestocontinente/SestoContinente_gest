@@ -32,10 +32,16 @@ export async function personalAgenda({supabase,user}:Session,includeEvents=true)
  const items:AgendaItem[]=validLessons.map(({l,e,cancelled,related})=>{const p=pools.data?.find(x=>x.id===l.piscina_id);return {id:l.id,kind:'lesson',title:e.nome+' · '+l.titolo,start:l.inizio,end:l.fine,location:p?[p.nome,p.indirizzo].filter(Boolean).join(' · '):'',cancelled,courseId:e.id,enrollmentIds:related.map(x=>x.id)};});
  let eventError=false;
  if(eventAccess.data===true&&!eventAccess.error){
-  const reg=await tutteLePagine((a,b)=>supabase.from('eventi_soci_iscrizioni').select('evento_id,persona_id,stato').eq('utente_id',user.id).eq('stato','approvata').order('id').range(a,b));
-  const events=await readCourseChunks((reg.data??[]).filter(x=>ids.includes(x.persona_id)).map(x=>x.evento_id),(g,a,b)=>supabase.from('eventi_soci').select('id,titolo,dal,al,destinazione,stato').in('id',g).gte('al',todayRome()).order('dal').order('id').range(a,b));
+  const reg=await tutteLePagine((a,b)=>supabase.from('eventi_soci_iscrizioni').select('evento_id,persona_id,stato').eq('utente_id',user.id).in('stato',['approvata','annullata']).order('id').range(a,b));
+  const ownRegistrations=(reg.data??[]).filter(x=>ids.includes(x.persona_id));
+  const events=await readCourseChunks(ownRegistrations.map(x=>x.evento_id),(g,a,b)=>supabase.from('eventi_soci').select('id,titolo,dal,al,destinazione,stato').in('id',g).gte('al',todayRome()).order('dal').order('id').range(a,b));
   eventError=Boolean(reg.error||events.error);
-  for(const e of events.data??[])items.push({id:e.id,kind:'event',title:e.titolo,start:e.dal,end:e.al,location:e.destinazione??'',cancelled:e.stato==='annullato'});
+  // Cancellation overwrites both pending and approved registrations. Show only own
+  // cancelled registrations for cancelled events, never as confirmed participation.
+  for(const e of events.data??[]){
+   if(!ownRegistrations.some(r=>r.evento_id===e.id&&(r.stato==='approvata'||(r.stato==='annullata'&&e.stato==='annullato'))))continue;
+   items.push({id:e.id,kind:'event',title:e.titolo,start:e.dal,end:e.al,location:e.destinazione??'',cancelled:e.stato==='annullato'});
+  }
  }
  return {items:items.sort((a,b)=>a.start.localeCompare(b.start)||a.id.localeCompare(b.id)),error:Boolean(editions.error||eligibility.error||lessons.error||pools.error||eventAccess.error||eventError)};
 }

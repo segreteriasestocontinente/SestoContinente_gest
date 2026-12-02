@@ -12,7 +12,7 @@ test('G2 calendar export: UTC, inclusive all-day period, cancellation, escaping 
 });
 test('G2 uses session-owned links, authoritative attendance and private calendar export',()=>{
  const agenda=read('lib/personal-agenda.ts'),detail=read('app/area-personale/corsi/[id]/page.tsx'),exporter=read('app/area-personale/calendario/esporta/route.ts');
- assert.match(agenda,/eq\('utente_id',user.id\)/);assert.match(agenda,/reservationState\(x.esito\).state==='idonea'/);assert.match(agenda,/eq\('stato','approvata'\)/);assert.match(agenda,/ids.includes\(x.persona_id\)/);assert.match(detail,/!ids.includes\(enrollment.persona_id\)/);assert.match(detail,/readDidactic\?\[e.edizione_id\]:\[\]/);assert.match(exporter,/private, no-store/);assert.match(exporter,/if\(result.error\)/);
+ assert.match(agenda,/eq\('utente_id',user.id\)/);assert.match(agenda,/reservationState\(x.esito\).state==='idonea'/);assert.match(agenda,/in\('stato',\['approvata','annullata'\]\)/);assert.match(agenda,/r\.stato==='annullata'&&e\.stato==='annullato'/);assert.match(agenda,/ids.includes\(x.persona_id\)/);assert.match(detail,/!ids.includes\(enrollment.persona_id\)/);assert.match(detail,/readDidactic\?\[e.edizione_id\]:\[\]/);assert.match(exporter,/private, no-store/);assert.match(exporter,/if\(result.error\)/);
  for(const src of [agenda,detail,exporter])assert.doesNotMatch(src,/createAuthAdmin|service_role|nota_didattica|\.insert\(|\.update\(|\.delete\(/);
 });
 test('G2 selected family is checked before fetching personal forms or wallet data',()=>{
