@@ -37,7 +37,7 @@ function mock({auth={},legal={configured:true,testMode:false,statutoVersion:'1',
  const calls=[];const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:prior,error:null})};
  const db={auth,from:()=>q,rpc:async(name,payload)=>{calls.push({name,payload});return {error:rpcError};}};
  const actions=load('app/actions.ts',{
-  '@/lib/application-input':input,'@/lib/registrazione':{informativaRegistrazione:()=>({url:'https://example.test/privacy',versione:'1',test:false})},'@/lib/scelte':{versioneImmagini:'1'},'@/lib/codice-fiscale':{validaCF:()=>true},
+  '@/lib/application-input':input,'@/lib/auth-verification':load('lib/auth-verification.ts'),'@/lib/registrazione':{informativaRegistrazione:()=>({url:'https://example.test/privacy',versione:'1',test:false})},'@/lib/scelte':{versioneImmagini:'1'},'@/lib/codice-fiscale':{validaCF:()=>true},
   'next/navigation':{redirect},'next/cache':{revalidatePath:()=>{}},'@/lib/supabase/server':{createClient:async()=>db},'@/lib/security':{requireUser:async()=>({supabase:db,user})},
   '@/lib/application-config':{applicationLegalConfig:()=>legal,isTestApplication:r=>String(r.versione_privacy).startsWith('TEST-')},'@/lib/application-review':{},'@/lib/verifica-anagrafica':{},'@/lib/province-comuni':load('lib/province-comuni.ts')
  });return {actions,calls};

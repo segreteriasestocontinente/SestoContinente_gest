@@ -15,7 +15,7 @@ type RequestDraft = {
   telefono: string; nome_tutore: string | null; cognome_tutore: string | null;
   parentela_tutore: string | null; presa_visione: boolean;flag_statuto?:boolean;flag_privacy?:boolean;immagini_scelta?:boolean|null;emergenza_nome?:string;emergenza_telefono?:string;
 };
-export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,legalConfigured,testMode,statutoUrl,privacyUrl,statutoVersion,privacyVersion }: {saved?:RequestDraft|null;sceltaRegistrata?:boolean|null;sceltaAttesa?:string|null;legalConfigured:boolean;testMode:boolean;statutoUrl:string;privacyUrl:string;statutoVersion:string;privacyVersion:string}) {
+export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,legalConfigured,testMode,statutoUrl,statutoDownloadUrl,privacyUrl,statutoVersion,privacyVersion }: {saved?:RequestDraft|null;sceltaRegistrata?:boolean|null;sceltaAttesa?:string|null;legalConfigured:boolean;testMode:boolean;statutoUrl:string;statutoDownloadUrl?:string;privacyUrl:string;statutoVersion:string;privacyVersion:string}) {
   const reviewDialog=useRef<HTMLDialogElement>(null),reviewButton=useRef<HTMLButtonElement>(null),formRef=useRef<HTMLFormElement>(null),reviewTrigger=useRef<HTMLButtonElement|null>(null);
   const [review,setReview]=useState<FormData|null>(null);
   const [birth, setBirth] = useState(saved?.data_nascita ?? '');
@@ -91,6 +91,7 @@ export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,le
       </div>
     </fieldset>
     <div id="dichiarazioni" className="section-head"><span className="step">03</span><div><h2>Privacy e dichiarazioni</h2><p className="muted">{testMode?'Ambiente di prova: inserire esclusivamente dati inventati.':'Controlla i dati e le dichiarazioni prima di inviare la richiesta.'}</p></div></div>
+    {!testMode&&statutoDownloadUrl&&<p><a href={statutoDownloadUrl}>Scarica lo Statuto (PDF)</a></p>}
     <label className="check-label"><input name="flag_statuto" type="checkbox" required defaultChecked={saved?.flag_statuto??false}/><span>{testMode?"Simulo la presa visione dello ":"Dichiaro di aver preso visione dello "}{statutoUrl?<a href={statutoUrl} target="_blank" rel="noopener noreferrer">{testMode?"Statuto di prova":"Statuto associativo"}</a>:<strong>Statuto non disponibile</strong>}{testMode?" (solo collaudo).":" e di accettarne le disposizioni."} *</span></label>
     <label className="check-label"><input name="flag_privacy" type="checkbox" required defaultChecked={saved?.flag_privacy??false}/><span>{testMode?"Simulo la lettura dell’":"Dichiaro di aver ricevuto e letto l’"}{privacyUrl?<a href={privacyUrl} target="_blank" rel="noopener noreferrer">{testMode?"informativa di prova":"informativa privacy"}</a>:<strong>informativa non disponibile</strong>}{testMode?" (solo collaudo).":" e confermo il trattamento dei dati personali necessario alla gestione della domanda e del rapporto associativo, secondo quanto indicato nell’informativa."} *</span></label>
     <SceltaImmagini value={sceltaRegistrata} test={testMode} applicantMinor={minor} expectedId={sceltaAttesa??null}/>

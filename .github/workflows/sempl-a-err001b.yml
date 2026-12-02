@@ -1,0 +1,56 @@
+name: SEMPL A - ERR-001B official statute targeted gate
+on:
+  push:
+    branches: ['sempl/v1.1-package-a']
+    paths:
+      - '.github/workflows/sempl-a-err001b.yml'
+      - 'lib/statuto-public.ts'
+      - 'app/statuto/download/route.ts'
+      - 'tests/statuto-public.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: sempl-a-isolated
+  cancel-in-progress: false
+jobs:
+  err001b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      SESTO_TEST_MODE: 'false'
+      SESTO_LEGAL_MANAGED: 'false'
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      SESTO_EMAIL_MODE: simulate
+      QA_ERR001B: 'true'
+      STATUTO_VERSION: '2024'
+      NEXT_PUBLIC_STATUTO_URL: https://www.sestocontinente.it/wp-content/uploads/2024/05/statuto_2024.pdf
+      STATUTO_SHA256: '0000000000000000000000000000000000000000000000000000000000000000'
+      PRIVACY_VERSION: 'synthetic-qa'
+      NEXT_PUBLIC_PRIVACY_URL: https://example.invalid/privacy.pdf
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Guard isolation
+        run: |
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          test "$NEXT_PUBLIC_SUPABASE_URL" = https://example.invalid
+          node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node --test tests/statuto-public.test.mjs
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Browser anonymous statute links and layout only
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3314 > /tmp/err001b-next.log 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:3314/ >/dev/null && break; sleep 1; done
+          npx playwright test --grep 'ERR-001B' --workers=1

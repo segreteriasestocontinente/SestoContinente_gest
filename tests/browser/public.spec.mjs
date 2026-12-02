@@ -276,3 +276,16 @@ test('F6: pannelli di accesso e registrazione distinti, identità informativa e 
  await page.setViewportSize({width:320,height:568});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
 });
+
+// The dedicated ERR-001B job supplies the configured official URL and a synthetic hash.
+test('ERR-001B public statute links and Marine Premium reflow',async({page})=>{
+ test.skip(process.env.QA_ERR001B!=='true','dedicated synthetic configuration only');
+ await page.goto('/registrati');
+ const view=page.getByRole('link',{name:'Consulta lo Statuto (PDF)',exact:true});
+ const download=page.getByRole('link',{name:'Scarica lo Statuto',exact:true});
+ await expect(view).toHaveAttribute('href','https://www.sestocontinente.it/wp-content/uploads/2024/05/statuto_2024.pdf');
+ await expect(download).toHaveAttribute('href','/statuto/download?versione=2024');
+ await expect(page.locator('.sc-auth-shell.sc-marine-preview')).toBeVisible();
+ await expect(page.locator('input[name=presa_visione]')).not.toBeChecked();
+ for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});await expect(view).toBeVisible();await expect(download).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);}
+});
