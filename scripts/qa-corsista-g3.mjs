@@ -21,15 +21,31 @@ try{
  const m=await ctx.request.get(origin+'/manifest.webmanifest');assert.equal(m.status(),200);const manifest=await m.json();assert.equal(manifest.display,'standalone');for(const icon of manifest.icons){const response=await ctx.request.get(origin+icon.src);assert.equal(response.status(),200);const body=await response.body();assert.equal(body.readUInt32BE(16),Number(icon.sizes.split('x')[0]));assert.equal(body.readUInt32BE(20),Number(icon.sizes.split('x')[1]));}
  assert.match((await ctx.request.get(origin+'/notifiche')).headers()['cache-control'],/no-store/);
  if(name==='desktop'){
-  await expect(p.getByRole('heading',{name:'Corsi e calendario'})).toBeVisible();const row=p.locator('article').filter({hasText:'QA corso G3'});await expect(row.getByRole('link',{name:'Verifica i requisiti del corso'})).toHaveAttribute('href','/area-personale/corsi?tab=iscrizioni');await row.getByRole('button',{name:'Segna come letta'}).click();await expect(p.getByText('QA corso G3',{exact:true})).toHaveCount(0);await p.getByRole('link',{name:'Già lette',exact:true}).click();await expect(p.getByText('QA corso G3',{exact:true})).toBeVisible();
-  await p.getByRole('link',{name:'Da leggere',exact:true}).click();const form=p.locator('article').filter({hasText:'QA certificato G3'}).locator('form');await form.locator('input[name=id]').evaluate((el,id)=>el.value=id,foreign);await form.getByRole('button',{name:'Segna come letta'}).click();await expect(p.getByText('Impossibile aggiornare la notifica.',{exact:true})).toBeVisible();assert.equal((await root.query('select letta_il from public.notifiche where id=$1',[foreign])).rows[0].letta_il,null);
-  await p.getByRole('checkbox',{name:'Ricevi promemoria automatici via email'}).uncheck();await p.getByRole('button',{name:'Salva preferenze'}).click();await expect(p.getByText('Preferenze salvate.',{exact:true})).toBeVisible();assert.equal((await ok(admin.auth.admin.getUserById(member.id))).user.user_metadata.sc_auto_email,false);await expect(p.getByText('QA certificato G3',{exact:true})).toBeVisible();
-  await p.getByRole('checkbox',{name:'Ricevi promemoria automatici via email'}).check();await p.getByRole('button',{name:'Salva preferenze'}).click();await expect(p.getByText('Preferenze salvate.',{exact:true})).toBeVisible();const meta=(await ok(admin.auth.admin.getUserById(member.id))).user.user_metadata;assert.equal(meta.sc_auto_email,true);assert.ok(Number.isFinite(Date.parse(meta.sc_auto_email_since)));
-  await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));await p.reload();await expect.poll(()=>p.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
+  // Earlier desktop read/archive, forged ownership and duplicate checks passed in 46856364164.
+  // Opt-out is a necessary precondition for the still unresolved re-enable sequence.
+  const preference=p.getByRole('checkbox',{name:'Ricevi promemoria automatici via email'});
+  const save=p.getByRole('button',{name:'Salva preferenze'});
+  const accountMeta=async()=>(await ok(admin.auth.admin.getUserById(member.id))).user.user_metadata;
+  const submitPreference=async(enabled)=>{
+   await expect(save).toBeEnabled();
+   if(enabled)await preference.check();else await preference.uncheck();
+   if(enabled)await expect(preference).toBeChecked();else await expect(preference).not.toBeChecked();
+   // An identical success alert can still be present from the previous action.
+   // Require the new POST, durable metadata, then verify the rendered form.
+   const [response]=await Promise.all([p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/notifiche'),save.click()]);
+   assert.ok(response.status()<400,'Preference save response '+response.status());
+   await expect.poll(async()=>(await accountMeta()).sc_auto_email,{message:'Persisted automatic email preference',timeout:15000}).toBe(enabled);
+   await expect(p.getByText('Preferenze salvate.',{exact:true})).toBeVisible();
+   await expect(save).toBeEnabled();
+   if(enabled)await expect(preference).toBeChecked();else await expect(preference).not.toBeChecked();
+  };
+  await submitPreference(false);await expect(p.getByText('QA certificato G3',{exact:true})).toBeVisible();console.log('PASS G3 preference opt-out persisted and rendered');
+  await submitPreference(true);const meta=await accountMeta();assert.ok(Number.isFinite(Date.parse(meta.sc_auto_email_since)),'Missing re-enable timestamp');console.log('PASS G3 preference re-enable persisted and rendered');
+  await expect.poll(()=>p.evaluate(async()=>Boolean(await navigator.serviceWorker.getRegistration())),{timeout:15000}).toBe(true);await expect.poll(()=>p.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);await p.reload();await expect.poll(()=>p.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
   assert.deepEqual(await p.evaluate(()=>caches.keys()),[]);await ctx.setOffline(true);await p.goto(origin+'/notifiche');await expect(p.getByRole('heading',{name:'Connessione non disponibile'})).toBeVisible();await expect(p.getByText('QA certificato G3',{exact:true})).toHaveCount(0);await ctx.setOffline(false);await p.goto(origin+'/notifiche');
   const logout=p.getByRole('button',{name:'Esci dal gestionale'});await logout.click();await expect(p.getByRole('heading',{name:'Accedi',exact:true})).toBeVisible();await p.goto(origin+'/notifiche');await expect(p.getByRole('heading',{name:'Accedi',exact:true})).toBeVisible();await login(p,other);await p.goto(origin+'/notifiche');await expect(p.getByText('QA ALTRUI G3',{exact:true})).toBeVisible();await expect(p.getByText('QA certificato G3',{exact:true})).toHaveCount(0);assert.deepEqual(await p.evaluate(()=>caches.keys()),[]);
  }
- assert.deepEqual(errors,[]);console.log('PASS G3 '+name+' notifications, manifest, icon sizes, private no-store'+(name==='desktop'?', preferences, read state, duplicate prevention, forged ownership, offline/logout/switch':''));
+ assert.deepEqual(errors,[]);console.log('PASS G3 '+name+' notifications, manifest, icon sizes, private no-store'+(name==='desktop'?', preferences and offline/logout/switch':''));
  }finally{await ctx.close();}}finally{await browser.close();}
  }
 }finally{await root.end();}

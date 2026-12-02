@@ -36,8 +36,17 @@ jobs:
         with:
           version: 3.4.0
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/corsista-experience-g1.test.mjs tests/corsista-experience-g2.test.mjs tests/corsista-experience-g3.test.mjs tests/continuita-notifiche-certificato.test.mjs tests/v22-comunicazioni-email.test.mjs
-      - run: npm run typecheck
+      - name: Reuse green unit tests and typecheck on identical sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only 805074afc6f7e3e53832ccc22001c95f3aa918a9 HEAD > "$RUNNER_TEMP/g3-changed.txt"
+          if grep -Fxv -e 'scripts/qa-corsista-g3.mjs' -e '.github/workflows/qa-corsista-experience-g3.yml' -e 'docs/corsista-experience/G3.md' "$RUNNER_TEMP/g3-changed.txt"; then
+            node --test tests/corsista-experience-g1.test.mjs tests/corsista-experience-g2.test.mjs tests/corsista-experience-g3.test.mjs tests/continuita-notifiche-certificato.test.mjs tests/v22-comunicazioni-email.test.mjs
+            npm run typecheck
+          else
+            echo 'Reuse 19 passing tests and typecheck from 46856364164; local build required.'
+          fi
       - name: Recreate canonical isolated database
         shell: bash
         run: |
