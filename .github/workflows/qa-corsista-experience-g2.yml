@@ -36,17 +36,17 @@ jobs:
         with:
           version: 3.4.0
       - run: npm ci --no-audit --no-fund
-      - name: Reuse green checks when only QA workflow changed
+      - name: Reuse green checks when only QA harness changed
         id: scope
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only 757fc3ffb390930d06995838f33f0b8a46fe4f19 HEAD > "$RUNNER_TEMP/g2-changed.txt"
-          if grep -Fxv -e '.github/workflows/qa-corsista-experience-g2.yml' "$RUNNER_TEMP/g2-changed.txt"; then
+          git diff --name-only a4c61cd5c97e8b911085ed6277538eeba3de3082 HEAD > "$RUNNER_TEMP/g2-changed.txt"
+          if grep -Fxv -e '.github/workflows/qa-corsista-experience-g2.yml' -e 'scripts/qa-corsista-experience-g2.mjs' "$RUNNER_TEMP/g2-changed.txt"; then
             echo 'app_changed=true' >> "$GITHUB_OUTPUT"
           else
             echo 'app_changed=false' >> "$GITHUB_OUTPUT"
-            echo 'Reuse passing G1/G2 unit tests and typecheck from 46719472983; build with local Supabase config remains mandatory.'
+            echo 'Reuse passing G1/G2 unit tests and typecheck from 46844865929; build with local Supabase config remains mandatory.'
           fi
       - if: steps.scope.outputs.app_changed == 'true'
         run: node --test tests/corsista-experience-g1.test.mjs tests/corsista-experience-g2.test.mjs
@@ -105,6 +105,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node --check scripts/qa-corsista-experience-g2.mjs
           node scripts/qa-corsista-experience-g2.mjs
       - name: Stop isolated database
         if: always()

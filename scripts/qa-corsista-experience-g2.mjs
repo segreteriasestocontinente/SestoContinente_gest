@@ -64,9 +64,24 @@ try{
    phase='calendar';await page.goto(origin+'/area-personale/calendario');await expect(page.getByText('QA G2 lezione futura',{exact:false})).toBeVisible();await expect(page.getByRole('heading',{name:'Calendario personale',exact:true})).toBeVisible();
    const exported=await ctx.request.get(origin+'/area-personale/calendario/esporta');assert.equal(exported.status(),200);assert.match(exported.headers()['cache-control'],/no-store/);const ics=await exported.text();assert.ok(ics.includes('UID:lesson-'+lesson+'@sesto-continente'));assert.ok(ics.includes('T110000Z')||ics.includes('T100000Z'));
    phase='wallet';await page.goto(origin+'/area-personale/profilo?persona='+family);await expect(page.getByRole('heading',{name:'Portafoglio personale',exact:true})).toBeVisible();await expect(page.locator('input[name=persona_id]').first()).toHaveValue(family);await expect(page.locator('input[name=persona_id][value="'+member.person+'"]')).toHaveCount(0);
-   phase='wallet-balances';await page.getByRole('link',{name:'Quote e saldi',exact:true}).click();await expect(page).toHaveURL(new RegExp('persona='+family));await expect(page.getByText('QA Familiare G2',{exact:true})).toBeVisible();
-   phase='wallet-denied';await page.goto(origin+'/area-personale/profilo?persona='+teacher.person);await expect(page.getByText('Profilo non disponibile. Seleziona un profilo collegato.',{exact:true})).toBeVisible();await expect(page.locator('input[name=persona_id]')).toHaveCount(0);
+   phase='wallet-balances';const balanceURL=origin+'/area-personale?tab=quote&persona='+family;
+   await page.getByRole('link',{name:'Quote e saldi',exact:true}).click();
+   await expect(page).toHaveURL(balanceURL);
+   await expect(page.getByText('QA Familiare G2',{exact:true})).toBeVisible();
+   // Negative direct-URL case is independent of the preceding client navigation.
+   // Keep the balances page alive in the same authenticated context: no cancellation
+   // of an in-flight RSC/fallback navigation and no suppressed page errors.
+   phase='wallet-denied';const deniedPage=await ctx.newPage();
+   deniedPage.on('pageerror',e=>{errors.push(e.message);console.log('G2 browser error phase',name,'wallet-denied-page');});
+   deniedPage.on('request',r=>note('request',r));deniedPage.on('requestfailed',r=>note('failed',r));
+   deniedPage.on('response',r=>{if(relevant(r))navigationTrace.push({phase,kind:'denied-response',route:safeRoute(r.url()),status:r.status(),rsc:new URL(r.url()).searchParams.has('_rsc')});});
+   await deniedPage.goto(origin+'/area-personale/profilo?persona='+teacher.person);
+   await expect(deniedPage.getByText('Profilo non disponibile. Seleziona un profilo collegato.',{exact:true})).toBeVisible();
+   await expect(deniedPage.locator('input[name=persona_id]')).toHaveCount(0);
    phase='other-account';const other=await browser.newContext(options);try{const p=await other.newPage();await login(p,teacher);const res=await p.goto(origin+'/area-personale/corsi/'+request);assert.equal(res.status(),404);const ex=await other.request.get(origin+'/area-personale/calendario/esporta');if(ex.ok())assert.ok(!(await ex.text()).includes('UID:lesson-'+lesson+'@sesto-continente'));}finally{await other.close();}
+   phase='wallet-balances-final';
+   await expect(page).toHaveURL(balanceURL);
+   await expect(page.getByText('QA Familiare G2',{exact:true})).toBeVisible();
    if(errors.length)console.log('G2 private navigation trace',name,JSON.stringify(navigationTrace.slice(-100)));assert.deepEqual(errors,[]);console.log('PASS G2 '+name+': dashboard, course detail, ICS, authorized wallet, cross-account isolation');
   }finally{await ctx.close();}}finally{await browser.close();}
  }
