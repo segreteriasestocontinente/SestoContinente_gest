@@ -79,7 +79,10 @@ jobs:
           work=$(mktemp -d "$RUNNER_TEMP/sempl.XXXXXX")
           python3 scripts/qa-local-status.py "$status" "$work"
       - name: Focused declarations version and revocation tests
-        run: node --test --test-name-pattern='Versione documenti|Revoca:|Dichiarazioni: la versione mancante' tests/v29-public-auth.test.mjs
+        env:
+          SESTO_TEST_MODE: 'false'
+        run: |
+          node --test --test-name-pattern='Versione documenti|Revoca:|Dichiarazioni: la versione mancante' tests/v29-public-auth.test.mjs
       - name: Build authenticated residual candidate
         env:
           SESTO_TEST_MODE: 'false'
