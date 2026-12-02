@@ -84,7 +84,8 @@ try{
  const existing=await fixture('2',{existing:true});
  const diagnostic=mode==='approved-diagnostic';
  const profile=mode==='approved-profile';
- const residual=mode==='approved-residual'||diagnostic||profile;
+ const stable=mode==='approved-stable';
+ const residual=mode==='approved-residual'||diagnostic||profile||stable;
  const bench=residual?null:await fixture('7',{state:'in_verifica'});
  if(residual){
   const before=await position(existing.personId);
@@ -166,13 +167,51 @@ try{
   assert.deepEqual(await linkedSnapshot(),f.before);
  }else{
  // Focused incremental reads on equivalent review and approved pages.
- const a=await session(chromium,{width:1440,height:1000},baseline,'segreteria'),b=await session(chromium,{width:1440,height:1000},origin,'segreteria');
+ // Stable mode uses separate authenticated contexts in the same Chromium process.
+ // Preserve the original navigation metric, warmups, sample count and all-block rule.
+ const a=await session(chromium,{width:1440,height:1000},baseline,'segreteria');
+ let b;
+ if(stable){
+  assert.ok(e.QA_BROWSER_CPUS&&e.QA_SERVER_CPUS,'CPU partition not configured');
+  const status=await readFile('/proc/self/status','utf8');
+  const allowed=status.match(/^Cpus_allowed_list:\s*(.+)$/m)?.[1];
+  console.log(JSON.stringify({type:'D18_BROWSER_AFFINITY',actual:allowed,expected:e.QA_BROWSER_CPUS}));
+  const expand=s=>s.split(',').flatMap(part=>{const [a,b]=part.split('-').map(Number);return Array.from({length:(b??a)-a+1},(_,i)=>a+i);}).sort((a,b)=>a-b);
+  assert.deepEqual(expand(allowed),expand(e.QA_BROWSER_CPUS));
+  const context=await a.browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage();
+  b={browser:a.browser,context,page};
+  await page.goto(origin+'/accedi');await page.locator('input[name=email]').first().fill(f.accounts.segreteria.email);await page.locator('input[name=password]').fill(f.accounts.segreteria.password);
+  await page.getByRole('button',{name:'Accedi',exact:true}).click();
+  await page.waitForURL(u=>u.origin===origin&&!['/accedi','/smista','/'].includes(u.pathname),{timeout:30000});
+ }else b=await session(chromium,{width:1440,height:1000},origin,'segreteria');
  try{
   const pages={base:a.page,candidate:b.page},hosts={base:baseline,candidate:origin};
   const pct=(x,q)=>[...x].sort((a,b)=>a-b)[Math.ceil(x.length*q)-1];
   function summarize(m){const bm=pct(m.base,.5),cm=pct(m.candidate,.5),bp=pct(m.base,.95),cp=pct(m.candidate,.95);const medianDelta=(cm/bm-1)*100,p95Delta=(cp/bp-1)*100;return {n:m.base.length,baselineMedian:bm,candidateMedian:cm,baselineP95:bp,candidateP95:cp,medianDelta,p95Delta,withinD18:medianDelta<=3&&p95Delta<=5};}
   const results=[];
   const navigation={base:[],candidate:[]};
+  if(stable){
+   // A/A controls use identical baseline code, independently logged in contexts,
+   // and the same metric and alternating order as A/B. One prespecified control.
+   const controlContext=await a.browser.newContext({viewport:{width:1440,height:1000}}),control=await controlContext.newPage();
+   try{
+    await control.goto(baseline+'/accedi');await control.locator('input[name=email]').first().fill(f.accounts.segreteria.email);await control.locator('input[name=password]').fill(f.accounts.segreteria.password);
+    await control.getByRole('button',{name:'Accedi',exact:true}).click();await control.waitForURL(u=>u.origin===baseline&&!['/accedi','/smista','/'].includes(u.pathname),{timeout:30000});
+    const controlPages={base:a.page,candidate:control},m={base:[],candidate:[]},path=detail(existing.request);
+    for(let i=0;i<46;i++)for(const key of i%2?['candidate','base']:['base','candidate']){
+     const p=controlPages[key],start=performance.now(),response=await p.goto(baseline+path,{waitUntil:'domcontentloaded'});
+     assert.equal(response?.status(),200);assert.equal(new URL(p.url()).pathname,path);await expect(p.getByRole('heading',{level:1}).first()).toBeVisible();
+     const elapsed=performance.now()-start;if(i>=5)m[key].push(elapsed);
+    }
+    const aa=summarize(m);
+    console.log(JSON.stringify({type:'SEMPL003_D18_AA_CONTROL',...aa}));
+    // Both arms are identical; use the same tolerances symmetrically as a qualification
+    // of measurement repeatability, not a new acceptance criterion for the application.
+    const reverse=summarize({base:m.candidate,candidate:m.base});
+    console.log(JSON.stringify({type:'SEMPL003_D18_AA_REVERSE',...reverse}));
+    assert.ok(aa.withinD18&&reverse.withinD18,'A/A control failed: environment not qualified; no A/B acceptance run');
+   }finally{await controlContext.close();}
+  }
   for(const [route,path] of (residual?[['approved',detail(existing.request)]]:[['review',detail(bench.request)],['approved',detail(existing.request)]])){
    async function measure(k,record){const page=pages[k],start=performance.now(),response=await page.goto(hosts[k]+path,{waitUntil:'domcontentloaded'});assert.equal(response?.status(),200);assert.equal(new URL(page.url()).pathname,path);await expect(page.getByRole('heading',{level:1}).first()).toBeVisible();const elapsed=performance.now()-start;
     if(diagnostic&&record){const nav=await page.evaluate(()=>{const n=performance.getEntriesByType('navigation')[0];return {ttfb:n.responseStart-n.requestStart,download:n.responseEnd-n.responseStart,dom:n.domContentLoadedEventStart-n.responseEnd,transfer:n.transferSize,resources:performance.getEntriesByType('resource').length};});navigation[k].push({elapsed,...nav});}return elapsed;}
@@ -202,6 +241,6 @@ try{
   }
   assert.ok(results.every(x=>x.pooled.withinD18&&x.blocks.every(b=>b.withinD18)),'SEMPL002/003 D18 tolerance exceeded; no sample discarded');
   console.log('PASS SEMPL002/003 focused D18');
- }finally{await a.browser.close();await b.browser.close();}
+ }finally{await a.browser.close();if(b.browser!==a.browser)await b.browser.close();}
  }
 }finally{await db.end();}
