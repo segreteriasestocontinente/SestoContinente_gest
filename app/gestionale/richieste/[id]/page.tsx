@@ -40,12 +40,15 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     }
     checks.push(declarationCheck(r),seasonCheck(season.count,Boolean(season.error)),duplicate);
   }
-  const approvedPosition=r.stato==='approvata'&&r.persona_id?await supabase.from('adesioni').select('id,stato,stagione_id,stagioni!inner(attiva)').eq('persona_id',r.persona_id).eq('stagioni.attiva',true).limit(2):null;
-  const approvedAdhesion=approvedPosition&&!approvedPosition.error&&approvedPosition.data?.length===1?approvedPosition.data[0]:null;
-  const {data:events,error:eventError,count:eventCount}=await supabase.from('eventi_pratica').select('id,evento,creato_il,nota_interna',{count:'exact'}).eq('richiesta_id',r.id).order('creato_il',{ascending:false}).order('id',{ascending:false}).range((page-1)*size,page*size-1);
   let documentQuery=supabase.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('utente_id',r.utente_id);
   documentQuery=r.persona_id?documentQuery.eq('persona_id',r.persona_id):documentQuery.is('persona_id',null);
-  const documents=await documentQuery.order('caricato_il',{ascending:false}).order('id').limit(20);
+  const eventQuery=supabase.from('eventi_pratica').select('id,evento,creato_il,nota_interna',{count:'exact'}).eq('richiesta_id',r.id).order('creato_il',{ascending:false}).order('id',{ascending:false}).range((page-1)*size,page*size-1);
+  const documentRead=documentQuery.order('caricato_il',{ascending:false}).order('id').limit(20);
+  // Only the approved detail had a new serial read; keep identical scoped queries and error semantics.
+  const [approvedPosition,{data:events,error:eventError,count:eventCount},documents]=r.stato==='approvata'&&r.persona_id
+    ?await Promise.all([supabase.from('adesioni').select('id,stato,stagione_id,stagioni!inner(attiva)').eq('persona_id',r.persona_id).eq('stagioni.attiva',true).limit(2),eventQuery,documentRead])
+    :[null,await eventQuery,await documentRead] as const;
+  const approvedAdhesion=approvedPosition&&!approvedPosition.error&&approvedPosition.data?.length===1?approvedPosition.data[0]:null;
   return <>
     <PageHeader eyebrow={'Pratica #'+r.id.slice(0,8).toUpperCase()} title={displayName(r.nome)+' '+displayName(r.cognome)} area="secretariat" icon="clipboard" marine description="Valutazione della domanda di adesione" actions={<StatusBadge tone={statusTone(r.stato)}>{statoLabel[r.stato as Stato]}</StatusBadge>}/>
     {isTestApplication(r)&&<Alert tone="warning" title="COLLAUDO">Pratica simulata, non attestazione di documenti ufficiali. {r.stato==='approvata'?'Approvazione simulata: dati registrati nel database in uso.':''}</Alert>}

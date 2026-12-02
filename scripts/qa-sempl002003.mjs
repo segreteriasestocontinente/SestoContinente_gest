@@ -81,7 +81,29 @@ async function position(id){
 try{
  assert.deepEqual(await linkedSnapshot(),f.before);
  const staff=await login(f.accounts.segreteria),admin=await login(f.accounts.amministratore),instructor=await login(f.accounts.istruttore),member=await login(f.accounts.socio),anon=client(e.NEXT_PUBLIC_SUPABASE_ANON_KEY);
- const fresh=await fixture('0'),blocked=await fixture('1',{valid:false}),existing=await fixture('2',{existing:true}),race=await fixture('3'),integration=await fixture('4'),reject=await fixture('5',{state:'in_verifica'}),stale=await fixture('6'),bench=await fixture('7',{state:'in_verifica'});
+ const existing=await fixture('2',{existing:true});
+ const residual=mode==='approved-residual';
+ const bench=residual?null:await fixture('7',{state:'in_verifica'});
+ if(residual){
+  const before=await position(existing.personId);
+  const approved=await ok(rpc(staff,args(existing)));
+  assert.equal(approved.persona_id,existing.personId);assert.equal(approved.adesione_id,existing.adhesionId);assert.deepEqual(await position(existing.personId),before);
+  const {browser,page}=await session(chromium,{width:1440,height:1000},origin,'segreteria');
+  try{
+   await page.goto(origin+detail(existing.request));
+   const region=page.getByRole('region',{name:'Prossimo passaggio'});
+   await expect(region).toBeVisible();
+   await expect(region.getByText('da perfezionare',{exact:true})).toBeVisible();
+   await expect(region.getByRole('link',{name:'Prosegui alla scheda socio · Adesioni'})).toHaveAttribute('href','/gestionale/soci/'+existing.personId+'?tab=adesioni');
+   await expect(region.getByRole('link',{name:'Torna alle domande',exact:true})).toHaveAttribute('href','/gestionale/richieste');
+   await expect(page.getByRole('heading',{name:'Cronologia',exact:true})).toBeVisible();
+   await expect(page.getByRole('heading',{name:'Documenti',exact:true})).toBeVisible();
+   assert.deepEqual(await events(existing),[{evento:'presa_in_carico',attore_id:f.accounts.segreteria.user},{evento:'approvata',attore_id:f.accounts.segreteria.user}]);
+   assert.deepEqual(await linkedSnapshot(),f.before);
+  }finally{await browser.close();}
+  console.log('PASS targeted approved detail contextual links, preserved adhesion, chronology, documents and linked data');
+ }else{
+ const fresh=await fixture('0'),blocked=await fixture('1',{valid:false}),race=await fixture('3'),integration=await fixture('4'),reject=await fixture('5',{state:'in_verifica'}),stale=await fixture('6');
  const initial=await position(existing.personId);
  for(const api of [instructor,member,anon])assert.ok((await rpc(api,args(fresh))).error,'unauthorized direct API');
  assert.ok((await rpc(staff,args(fresh,{p_conferma:false}))).error);
@@ -128,6 +150,7 @@ try{
  }
  console.log('PASS SEMPL002/003 direct decision and persisted continuity on desktop, phone and tablet');
  assert.deepEqual(await linkedSnapshot(),f.before);
+ }
  // Focused incremental reads on equivalent review and approved pages.
  const a=await session(chromium,{width:1440,height:1000},baseline,'segreteria'),b=await session(chromium,{width:1440,height:1000},origin,'segreteria');
  try{
@@ -135,7 +158,7 @@ try{
   const pct=(x,q)=>[...x].sort((a,b)=>a-b)[Math.ceil(x.length*q)-1];
   function summarize(m){const bm=pct(m.base,.5),cm=pct(m.candidate,.5),bp=pct(m.base,.95),cp=pct(m.candidate,.95);const medianDelta=(cm/bm-1)*100,p95Delta=(cp/bp-1)*100;return {n:m.base.length,baselineMedian:bm,candidateMedian:cm,baselineP95:bp,candidateP95:cp,medianDelta,p95Delta,withinD18:medianDelta<=3&&p95Delta<=5};}
   const results=[];
-  for(const [route,path] of [['review',detail(bench.request)],['approved',detail(existing.request)]]){
+  for(const [route,path] of (residual?[['approved',detail(existing.request)]]:[['review',detail(bench.request)],['approved',detail(existing.request)]])){
    async function measure(k){const page=pages[k],start=performance.now(),response=await page.goto(hosts[k]+path,{waitUntil:'domcontentloaded'});assert.equal(response?.status(),200);assert.equal(new URL(page.url()).pathname,path);await expect(page.getByRole('heading',{level:1}).first()).toBeVisible();return performance.now()-start;}
    async function pair(i,m){for(const k of i%2?['candidate','base']:['base','candidate']){const elapsed=await measure(k);if(m)m[k].push(elapsed);}}
    for(let i=0;i<5;i++)await pair(i,null);

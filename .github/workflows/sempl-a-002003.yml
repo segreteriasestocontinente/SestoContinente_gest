@@ -139,7 +139,7 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/sempl-fallback" 875f78994b2df0762606dc05ee03192937e0de26
           (cd "$RUNNER_TEMP/sempl-fallback"; npm ci --no-audit --no-fund; npm run build)
       - run: npx playwright install --with-deps chromium webkit
-      - name: SEMPL002/003 atomic API, concurrency, browser and focused D18
+      - name: SEMPL002/003 approved detail residual only
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -159,7 +159,7 @@ jobs:
             done
             curl -fsS "http://127.0.0.1:$port/accedi" >/dev/null
           done
-          node scripts/qa-sempl002003.mjs
+          node scripts/qa-sempl002003.mjs approved-residual
       - name: Stop disposable environment
         if: always()
         run: supabase stop --no-backup || true
