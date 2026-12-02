@@ -1,4 +1,4 @@
-name: SEMPL A - four residual functional criteria
+name: SEMPL A - activation guard and remaining functional check
 on:
   push:
     branches: ['sempl/v1.1-package-a']
@@ -10,6 +10,7 @@ on:
       - 'scripts/qa-sempl001.mjs'
       - 'scripts/qa-sempl007.mjs'
       - 'scripts/qa-sempl-a-residual-functional.mjs'
+      - 'docs/release/SEMPL_A_ATTIVAZIONE_GUARD_CANDIDATE.sql'
       - 'docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql'
 permissions:
   contents: read
@@ -138,6 +139,17 @@ jobs:
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
           psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
           sha256sum "$migration"
+      - name: Apply direct activation guard only to local database
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*|*localhost:54322/postgres*) ;; *) exit 1;; esac
+          supabase migration new sempl_a_attivazione_guard
+          migration=$(find supabase/migrations -maxdepth 1 -name '*_sempl_a_attivazione_guard.sql')
+          test -f "$migration"
+          cp docs/release/SEMPL_A_ATTIVAZIONE_GUARD_CANDIDATE.sql "$migration"
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          sha256sum "$migration"
       - name: Build candidate for focused functional gate
         env:
           SESTO_TEST_MODE: 'false'
@@ -148,7 +160,7 @@ jobs:
           set -euo pipefail
           npm run build
       - run: npx playwright install --with-deps chromium webkit
-      - name: Four residual criteria and legacy compatibility only
+      - name: Three activation bypasses, compatibility and remaining save diagnostic
         env:
           SESTO_TEST_MODE: 'false'
           SESTO_LEGAL_MANAGED: 'true'
@@ -164,7 +176,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:3314/accedi >/dev/null
-          node scripts/qa-sempl-a-residual-functional.mjs
+          node scripts/qa-sempl-a-residual-functional.mjs guard-residual
       - name: Stop disposable environment
         if: always()
         run: supabase stop --no-backup || true

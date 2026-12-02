@@ -5,6 +5,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createClient} from '@supabase/supabase-js';
 import pg from 'pg';
+import {PDFDocument} from 'pdf-lib';
 const e=process.env,mode=process.argv[2],url=new URL(e.NEXT_PUBLIC_SUPABASE_URL),dbUrl=new URL(e.QA_DB_URL);
 assert.equal(e.QA_ISOLATED_ENV,'true');assert.equal(e.MEMBER_QA_LOCAL_ONLY,'1');
 assert.equal(e.SC_STRUCTURAL_RPC+'/'+e.SC_STRUCTURAL_RPC_RELEASE,'false/false');
@@ -107,6 +108,7 @@ async function denyLegacy(api,x,operation,label){
 try{
  assert.deepEqual(await linkedSnapshot(),f.before);
  const staff=await login(f.accounts.segreteria),admin=await login(f.accounts.amministratore),instructor=await login(f.accounts.istruttore),member=await login(f.accounts.socio),anon=client(e.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+ if(mode!=='guard-residual'){
  await check('002.C04-legacy-invalid-declarations',async()=>{
   const x=await fixture('1',{state:'in_verifica',valid:false});
   await denyLegacy(staff,x,legacy,'legacy fresh approval invalid declarations');
@@ -142,6 +144,7 @@ try{
   const old=await position(y.personId);await ok(legacyLink(staff,y));
   assert.equal((await practice(y.request)).persona_id,y.personId);assert.deepEqual(await position(y.personId),old);
  });
+ }
  await check('005.C04-direct-activation-without-confirmation',async()=>{
   const p=await person('legacy pending'),id=await adhesion(p,f.season),before=await readRow(id);
   await rejectWrite(await staff.from('adesioni').update({stato:'attiva'}).eq('id',id).select('id'),()=>readRow(id),before,'direct staff activation without confirmation');
@@ -165,6 +168,41 @@ try{
   const p=await person('legacy role'),id=await adhesion(p,f.season),before=await readRow(id);
   for(const api of [instructor,member,anon])await rejectWrite(await api.from('adesioni').update({stato:'attiva'}).eq('id',id).select('id'),()=>readRow(id),before,'nonstaff direct activation');
  });
+ await check('compat-guard-guided-and-board',async()=>{
+  // Positive paths are necessary to verify the new guard, not a repetition of the old approval suite.
+  const p=await person('guard guided'),id=await adhesion(p,f.season);
+  const guided=(confirm,request=randomUUID())=>staff.rpc('transizione_adesione_sempl',{p_tipo:'attiva',p_persona:p,p_stagione:f.season,p_id:id,p_revisione:1,p_conferma:confirm,p_richiesta:request});
+  const old=await readRow(id);assert.equal((await guided(false)).error?.code,'P3910');assert.deepEqual(await readRow(id),old);
+  const req=randomUUID(),done=await ok(guided(true,req));assert.equal(done.id,id);assert.equal(done.stato,'attiva');
+  assert.equal((await readRow(id)).stato,'attiva');
+  assert.equal((await ok(guided(true,req))).ripetizione,true);
+  // Ordinary legacy note edits (even on active records) and pending creation remain possible.
+  await ok(staff.from('adesioni').update({stato:'attiva',note:'QA nota legittima'}).eq('id',id).select('id').single());
+  assert.equal((await readRow(id)).note,'QA nota legittima');
+  const pending=await person('guard pending'),pendingId=await ok(staff.from('adesioni').insert({persona_id:pending,stagione_id:f.season,stato:'da_perfezionare'}).select('id').single());
+  assert.equal((await readRow(pendingId.id)).stato,'da_perfezionare');
+  const boardPerson=await person('guard board voter');
+  const email=randomUUID()+'@example.invalid',password='LocalQA-'+randomUUID();
+  const {user}=await ok(service.auth.admin.createUser({email,password,email_confirm:true}));
+  await db.query("insert into public.ruoli_utente(utente_id,ruolo) values($1,'consigliere_cda')",[user.id]);
+  await db.query("insert into public.collegamenti_persone(utente_id,persona_id,relazione) values($1,$2,'titolare')",[user.id,boardPerson]);
+  await db.query("insert into public.cda_componenti(persona_id,carica,dal,al) values($1,'Presidente',current_date-1,(current_date-1+interval '4 years')::date)",[boardPerson]);
+  const board=await login({email,password}),candidatePerson=await person('guard board membership'),candidateId=await adhesion(candidatePerson,f.season);
+  const minutes=await val("insert into public.cda_verbali(data_consiglio,oggetto,tipo,stato,percorso_docx,creato_da) values(current_date,'QA guard delibera','Approvazione Adesioni Soci','bozza',$1,$2) returning id",['qa/'+randomUUID()+'.docx',f.accounts.amministratore.user]);
+  await ok(staff.rpc('prepara_verbale_cda',{p_verbale:minutes,p_adesioni:[candidateId]}));
+  const pendingRow=await readRow(candidateId);
+  assert.equal((await staff.rpc('transizione_adesione_sempl',{p_tipo:'attiva',p_persona:candidatePerson,p_stagione:f.season,p_id:candidateId,p_revisione:pendingRow.revisione_sempl,p_conferma:true,p_richiesta:randomUUID()})).error?.code,'P3913');
+  assert.deepEqual(await readRow(candidateId),pendingRow);
+  assert.equal(await ok(board.rpc('vota_verbale_cda',{p_verbale:minutes})),true);
+  const pdf=await PDFDocument.create();pdf.addPage();const bytes=Buffer.from(await pdf.save()),pdfPath=minutes+'/definitivo.pdf';
+  await ok(service.storage.from('sesto-cda').upload(pdfPath,bytes,{contentType:'application/pdf'}));
+  await ok(staff.rpc('finalizza_verbale_cda',{p_verbale:minutes,p_percorso_pdf:pdfPath}));
+  const approved=await readRow(candidateId);assert.equal(approved.stato,'attiva');assert.equal(approved.verbale_cda_id,minutes);
+  assert.equal(await val('select stato from public.cda_verbali where id=$1',[minutes]),'approvato');
+  assert.equal(await val('select count(*)::int from public.cda_voti where verbale_id=$1',[minutes]),1);
+  const download=await ok(service.storage.from('sesto-cda').download(pdfPath));assert.equal(createHash('sha256').update(Buffer.from(await download.arrayBuffer())).digest('hex'),createHash('sha256').update(bytes).digest('hex'));
+  console.log('PASS new guard compatibility: confirmed guided transition, idempotent retry, ordinary legacy edit and pending insert, actual CdA prepare/vote/finalize with PDF');
+ });
  await check('007.C01-manual-guided-and-emergency-save',async()=>{
   const p=await person('combined saves'),path='/gestionale/soci/'+p;
   const {browser,page}=await session(chromium,{width:1440,height:1000},origin,'segreteria');
@@ -177,6 +215,10 @@ try{
    await page.waitForURL(u=>u.pathname===path&&u.searchParams.get('msg')==='adesione_creata');
    const old=await val("select to_jsonb(a) from public.adesioni a where persona_id=$1 and stagione_id=$2",[p,f.otherSeason]);assert.equal(old.stato,'da_perfezionare');
    await page.getByRole('row').filter({hasText:await val('select nome from public.stagioni where id=$1',[f.otherSeason])}).getByText('Da perfezionare',{exact:false}).first().waitFor({state:'visible'});
+   // Previous timeout occurred after a successful manual save. Record and assert the
+   // drawer lifecycle before attempting the next action; no speculative app patch.
+   console.log(JSON.stringify({type:'SEMPL_A_MANUAL_SAVE',state:old.stato,openPanels:await page.locator('dialog[data-sc-panel][open]').count(),msg:new URL(page.url()).searchParams.get('msg')}));
+   await expect(panel,'Successful manual save must dismiss its modal before the next action').toHaveCount(0,{timeout:5000});
    const guided=page.locator('details').filter({has:page.locator('input[name=tipo_adesione][value=nuova_ammissione]')}).last();
    await guided.locator('summary').click();await guided.locator('input[name=conferma_adesione]').check();
    await guided.getByRole('button',{name:'Registra adesione da perfezionare',exact:true}).click();
@@ -200,7 +242,7 @@ try{
    }
   }finally{await browser.close();}
  });
- for(const [engine,viewport,label] of [[chromium,{width:1440,height:1000},'Chromium'],[webkit,{width:390,height:844},'WebKit-phone'],[webkit,{width:834,height:1112},'WebKit-tablet']]){
+ if(mode!=='guard-residual')for(const [engine,viewport,label] of [[chromium,{width:1440,height:1000},'Chromium'],[webkit,{width:390,height:844},'WebKit-phone'],[webkit,{width:834,height:1112},'WebKit-tablet']]){
   await check('007.C05-history-'+label,async()=>{
    const p=await person('history '+label),id=await adhesion(p,f.season),path='/gestionale/soci/'+p;
    const {browser,page}=await session(engine,viewport,origin,'segreteria');
