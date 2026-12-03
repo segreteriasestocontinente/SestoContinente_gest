@@ -5,9 +5,9 @@ on:
     paths:
       - '.github/workflows/sempl-d18-correction.yml'
       - 'scripts/qa-sempl-d18-correction.mjs'
-      - 'app/gestionale/moduli/[modulo]/page.tsx'
-      - 'app/gestionale/richieste/[id]/page.tsx'
-      - 'app/gestionale/soci/[id]/page.tsx'
+      - 'app/gestionale/moduli/**/page.tsx'
+      - 'app/gestionale/richieste/**/page.tsx'
+      - 'app/gestionale/soci/**/page.tsx'
 permissions:
   contents: read
 concurrency:
