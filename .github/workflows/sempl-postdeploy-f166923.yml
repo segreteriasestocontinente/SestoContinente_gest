@@ -1,0 +1,26 @@
+name: SEMPL A - post-deploy public smoke f166923
+on:
+  push:
+    branches: ['qa/sempl-a-postdeploy-f166923']
+    paths:
+      - '.github/workflows/sempl-postdeploy-f166923.yml'
+      - 'scripts/qa-sempl-postdeploy-f166923.py'
+permissions:
+  contents: read
+concurrency:
+  group: sempl-a-postdeploy-f166923
+  cancel-in-progress: false
+jobs:
+  public-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm no automatic deployment and test public routes
+        run: |
+          set -euo pipefail
+          node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
+          git diff --exit-code f1669239590a6b98a81a6371f731db6e7303d070 HEAD -- app components lib public supabase package.json package-lock.json vercel.json
+          python3 scripts/qa-sempl-postdeploy-f166923.py
