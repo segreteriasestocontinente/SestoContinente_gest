@@ -1,5 +1,5 @@
 {
-  "status": "NO_GO",
+  "status": "BETA_PREPARATION_NO_PRODUCTION_GO",
   "execute": false,
   "scope": "Package A + integrated supplemental changes only",
   "frozen": "f1669239590a6b98a81a6371f731db6e7303d070",
@@ -100,15 +100,15 @@
     "note": "Prepared only; retain existing approved privacy, legal, CdA, SMTP and canonical settings, verify runtime without secret disclosure. No production modification."
   },
   "blocking": [
-    "D18 integrated qualification and all criteria",
     "physical device confirmation on exact candidate",
-    "release-time reconciliation and configuration",
-    "compatible recovery artifact and remaining rollout/rollback boundaries",
+    "release-time reconciliation and actual configuration",
+    "compatible recovery artifact and controlled rollout/rollback boundaries",
     "specific deployment authorization"
   ],
   "acceptedUncertified": [
     "full backup and restore",
-    "external SMTP delivery"
+    "external SMTP delivery",
+    "D18 performance certification for this Beta only"
   ],
   "evidence": {
     "medical": [
@@ -128,5 +128,22 @@
     "runtimeRestart": 47092909217,
     "d18Frozen": 47086000867,
     "d18Correction": 47089553662
+  },
+  "betaDecision": {
+    "date": "2026-12-03",
+    "scope": "Package A Beta only",
+    "D18": "accepted_uncertified_performance_risk_not_release_blocker_for_this_beta",
+    "recommendedReleaseSha": "f1669239590a6b98a81a6371f731db6e7303d070",
+    "correction": "retain_separate_not_certified",
+    "authorization": "none_for_deploy_or_production_writes",
+    "preserveAllCriteria": true
+  },
+  "latestReadOnly": {
+    "liveDeployment": "dpl_7JD1u1cy9zrjS4vaJuTonvU5J5c2",
+    "liveSha": "6754b9a794c18cfcff6f401f1879fa192d3fbc3c",
+    "exactFrozenDeploymentsReturned": 0,
+    "statutePinPresent": false,
+    "medicalBucketPublic": false,
+    "scope": "targeted catalog and metadata only, refresh before authorization"
   }
 }
