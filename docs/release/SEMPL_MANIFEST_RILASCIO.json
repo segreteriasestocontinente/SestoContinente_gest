@@ -1,0 +1,132 @@
+{
+  "status": "NO_GO",
+  "execute": false,
+  "scope": "Package A + integrated supplemental changes only",
+  "frozen": "f1669239590a6b98a81a6371f731db6e7303d070",
+  "correction": {
+    "sha": "ec92bb9f672a2250be85c81d07c498f179bf8748",
+    "status": "separate_unqualified"
+  },
+  "productionReference": "6754b9a794c18cfcff6f401f1879fa192d3fbc3c",
+  "criteria": {
+    "original": 353,
+    "supplemental": 24,
+    "total": 377,
+    "packageA": {
+      "E": 46,
+      "R": 0,
+      "P": 8
+    }
+  },
+  "migrationInventory": {
+    "observedProduction": 32,
+    "canonicalLocal": 33,
+    "note": "Different inventories; no count-only inference. Refresh exact catalog and migration history before authorized release.",
+    "preliminaryOnly": true,
+    "exclude": [
+      "CORSISTA_UX03_PREFLIGHT_CANDIDATE.sql (already equal)",
+      "G4_BASELINE_PRE_CDA_QA.sql",
+      "G4_BASELINE_POST_CDA_QA.sql",
+      "canonical replay",
+      "performance RPC migrations"
+    ],
+    "ordered": [
+      {
+        "order": 1,
+        "path": "docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql",
+        "gitBlobSha": "15e1f7bbcb2e580fa2aad5fbc34b17a109c22e38",
+        "bytes": 9321,
+        "transaction": "external"
+      },
+      {
+        "order": 2,
+        "path": "docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql",
+        "gitBlobSha": "3ff7b2bb6edcf2320ba528f72d242bd916e93c8b",
+        "bytes": 7704,
+        "transaction": "external"
+      },
+      {
+        "order": 3,
+        "path": "docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql",
+        "gitBlobSha": "ef5aa327a8bb3e7f8a8b8a028641ec95630c948d",
+        "bytes": 5948,
+        "transaction": "external"
+      },
+      {
+        "order": 4,
+        "path": "docs/release/SEMPL_A_ATTIVAZIONE_GUARD_CANDIDATE.sql",
+        "gitBlobSha": "d74934c044398d8eccb865d0d07a2431bf1019da",
+        "bytes": 1304,
+        "transaction": "external"
+      },
+      {
+        "order": 5,
+        "path": "docs/cda-v14/release/05_ERR003_QUEUE_CANDIDATE.sql",
+        "gitBlobSha": "569537797cc29fa3cb058e26eabd3d7fd97de287",
+        "bytes": 55232,
+        "transaction": "embedded"
+      },
+      {
+        "order": 6,
+        "path": "docs/cda-v14/release/06_ERR003_DOCUMENTS_CANDIDATE.sql",
+        "gitBlobSha": "585910dc85400d3dedc8a7a8823c0fd638461e67",
+        "bytes": 33090,
+        "transaction": "embedded"
+      },
+      {
+        "order": 7,
+        "path": "docs/cda-v14/release/07_ERR003_DOCUMENT_REFINEMENT_CANDIDATE.sql",
+        "gitBlobSha": "d86641f8b3999d65f55ec703a331821f5cfc4a30",
+        "bytes": 28552,
+        "transaction": "embedded"
+      },
+      {
+        "order": 8,
+        "path": "docs/release/SEMPL_ERR001A_SANITARIA_CANDIDATE.sql",
+        "gitBlobSha": "0b18eb8bbb7bbe9f06641cb3fa3cda5c2f201eea",
+        "bytes": 7368,
+        "transaction": "embedded"
+      }
+    ]
+  },
+  "configuration": {
+    "STATUTO_VERSION": "2024",
+    "NEXT_PUBLIC_STATUTO_URL": "https://www.sestocontinente.it/wp-content/uploads/2024/05/statuto_2024.pdf",
+    "STATUTO_SHA256": "8a70618930c4adf30d0de6a5e847fdf77bd9dbafaab548f5b7f15888ca10f9ac",
+    "SC_STRUCTURAL_RPC": "false",
+    "SC_STRUCTURAL_RPC_RELEASE": "false",
+    "SESTO_TEST_MODE": "false",
+    "gitDeploymentEnabled": false,
+    "note": "Prepared only; retain existing approved privacy, legal, CdA, SMTP and canonical settings, verify runtime without secret disclosure. No production modification."
+  },
+  "blocking": [
+    "D18 integrated qualification and all criteria",
+    "physical device confirmation on exact candidate",
+    "release-time reconciliation and configuration",
+    "compatible recovery artifact and remaining rollout/rollback boundaries",
+    "specific deployment authorization"
+  ],
+  "acceptedUncertified": [
+    "full backup and restore",
+    "external SMTP delivery"
+  ],
+  "evidence": {
+    "medical": [
+      46988546265,
+      47078964290,
+      47083083289
+    ],
+    "statute": [
+      46932995073,
+      46933296213
+    ],
+    "cda": [
+      46951615362,
+      46977907396,
+      46979355803
+    ],
+    "runtimeRestart": 47092909217,
+    "d18Frozen": 47086000867,
+    "d18Correction": 47089553662
+  }
+}
