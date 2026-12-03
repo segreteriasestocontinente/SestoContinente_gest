@@ -91,7 +91,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
   const {data:ultimaScelta,error:consentError}=titolare?await supabase.from('scelte_iscrizione').select('id,scelta,versione,registrata_il,origine').eq('utente_id',titolare).eq('tipo','immagini').order('id',{ascending:false}).limit(1).maybeSingle():{data:null,error:null};
   const consenso=ultimaScelta&&titolare&&ultimaScelta.versione===(applicationLegalConfig(titolare).testMode?'TEST-COLLAUDO-1':versioneImmagini)?ultimaScelta:null;
   const previousConsent=consenso?.scelta===false&&titolare?await supabase.from('scelte_iscrizione').select('id',{head:true,count:'exact'}).eq('utente_id',titolare).eq('tipo','immagini').eq('versione',consenso.versione).eq('scelta',true).lt('id',consenso.id):null;
-  return {domanda,applicationError,consentError,consenso,previousConsent};
+  return {domanda,applicationError,consentError,consenso,previousConsent,ultimaScelta};
  })();
  const [seasonsResult,allMemberships,membershipResult,balanceResult,paymentResult,enrollmentResult,certResult,patentResult,qualificationResult,assignmentResult,documentResult,guardianResult,wardResult,equipmentResult,courseBalancesResult]=await Promise.all([
   supabase.from('stagioni').select('id,nome,attiva,dal,al').order('dal',{ascending:false}),
@@ -161,7 +161,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const currentCard=await currentCardRead;
  const {data:corrections,error:correctionError}=tab==='anagrafica'?await supabase.from('rettifiche_anagrafiche').select('id,nome,cognome,data_nascita,luogo_nascita,provincia_nascita,stato_nascita,sesso_cf,codice_fiscale,creata_il,revisione').eq('persona_id',id).eq('stato','in_attesa'):{data:[],error:null};
  const {data:emergenza,error:emergencyError}=tab==='anagrafica'?await supabase.from('contatti_emergenza').select('nominativo,telefono').eq('persona_id',id).maybeSingle():{data:null,error:null};
- const {domanda,applicationError,consentError,consenso,previousConsent}=await declarationsRead;
+ const {domanda,applicationError,consentError,consenso,previousConsent,ultimaScelta}=await declarationsRead;
  const newestCert=certs[0];
  const today=romeDay(new Date().toISOString());
  const certLabel=(c:Cert)=>c.stato_certificato==='valido'&&c.scade_il>=today&&c.scade_il<=shiftDay(today,30)?'in_scadenza':c.stato_certificato;
