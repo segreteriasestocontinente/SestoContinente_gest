@@ -5,6 +5,19 @@ export function reservationState(value:unknown){
  const x=value&&typeof value==='object'?value as Record<string,unknown>:{};
  const state=typeof x.stato==='string'&&Object.hasOwn(labels,x.stato)?x.stato:'non_verificabile';
  return {state,label:labels[state]??'Idoneità non verificabile',tone:state==='idonea'?'success' as const:state==='storica'?'neutral' as const:state==='sospesa'?'danger' as const:'warning' as const,
-  blocks:Array.isArray(x.blocchi)?x.blocchi.filter((k):k is string=>typeof k==='string').map(k=>reasons[k]??'Requisito da verificare'):[],
+  blocks:Array.isArray(x.blocchi)?x.blocchi.filter((k):k is string=>typeof k==='string').map(k=>Object.hasOwn(reasons,k)?reasons[k]:'Requisito da verificare'):[],
+  blockDetails:Array.isArray(x.blocchi)?x.blocchi.filter((k):k is string=>typeof k==='string').map(code=>({code,label:Object.hasOwn(reasons,code)?reasons[code]:'Requisito da verificare'})):[],
   name:[x.cognome,x.nome].filter((k):k is string=>typeof k==='string'&&Boolean(k)).join(' ')};
+}
+
+/** Presentation only: these links neither change nor approve any requirement. */
+export function reservationBlockAction(code:string,personId:string):{href?:string;label:string}{
+ switch(code){
+  case 'certificato_medico':return {href:'/area-personale/certificato?persona='+encodeURIComponent(personId),label:'Consulta o rinnova il certificato'};
+  case 'adesione':case 'tesseramento':return {href:'/area-personale?tab=tessere',label:'Consulta adesione e tessere; se necessario contatta la segreteria'};
+  case 'brevetto_propedeutico':return {href:'/area-personale/profilo',label:'Consulta o registra un brevetto esterno'};
+  case 'eta_non_verificata':return {href:'/area-personale/profilo',label:'Verifica i dati anagrafici'};
+  case 'dati_non_verificabili':return {href:'/area-personale/corsi?tab=iscrizioni',label:'Riprova'};
+  default:return {label:'Contatta la segreteria per la verifica'};
+ }
 }

@@ -31,7 +31,7 @@ export function personalEnrollmentAvailability(input:{unavailable:boolean;isDire
   const messages:Record<string,string>={in_attesa:'Richiesta già inviata: in attesa di approvazione.',iscritto:'Iscrizione già confermata.',concluso:'Iscrizione conclusa.',ritirato:'Iscrizione ritirata. Per riprenderla, contatta la segreteria.',respinto:'Richiesta respinta. Per una nuova valutazione, contatta la segreteria.'};
   return {allowed:false,message:Object.hasOwn(messages,input.existingState)?messages[input.existingState]:'Iscrizione già registrata.',destination:'iscrizioni'};
  }
- if(input.isDirector)return {allowed:false,message:'Il direttore non può essere allievo dello stesso corso.'};
+ if(input.isDirector)return {allowed:false,message:'L’istruttore responsabile non può essere allievo dello stesso corso.'};
  if(input.isInstructor)return {allowed:false,message:'Per partecipare come allievo, chiedi alla segreteria una deroga motivata.'};
  if(!input.hasEligibleMembership)return {allowed:false,message:'Non risulta un’adesione utilizzabile per la stagione del corso. Contatta la segreteria per regolarizzarla.',destination:'tessere'};
  return {allowed:true,message:''};

@@ -2,6 +2,7 @@ import {NextResponse} from 'next/server';
 import {createClient} from '@supabase/supabase-js';
 import {deliverMail,currentMailMode} from '@/lib/email-service';
 import {validEmail} from '@/lib/email-tools';
+import {automaticEmailAllowed,externalNotificationSubject,externalNotificationBody} from '@/lib/account-notifications';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=60;
@@ -52,6 +53,7 @@ export async function GET(request:Request){
    const {data:account,error:accountError}=await db.auth.admin.getUserById(n.utente_id);
    const u=account?.user,recipient=validEmail(u?.email);
    if(accountError||!u||!recipient||!u.email_confirmed_at||('deleted_at' in u&&u.deleted_at)||('banned_until' in u&&typeof u.banned_until==='string'&&Date.parse(u.banned_until)>Date.now())){skipped++;continue;}
+   if(!automaticEmailAllowed(u.user_metadata,n.creata_il)){skipped++;continue;}
    if(n.tipo==='quota_associativa'||n.tipo==='quota_corso'){
     const id=String(n.riferimento??'').split(':')[0];
     const {data:balance,error}=await db.from(n.tipo==='quota_associativa'?'saldi_quote':'saldi_corsi').select('residuo,persona_id').eq('id',id).maybeSingle();
@@ -60,7 +62,7 @@ export async function GET(request:Request){
     if(linkError||!linked){skipped++;continue;}
    }
    attempted++;
-   const result=await deliverMail({recipients:[recipient],subject:n.titolo,body:`${n.messaggio}${process.env.NEXT_PUBLIC_SITE_URL?`\n\nAccedi al gestionale: ${process.env.NEXT_PUBLIC_SITE_URL}`:''}`,key:`notifica/${n.id}`});
+   const result=await deliverMail({recipients:[recipient],subject:externalNotificationSubject,body:externalNotificationBody,key:`notifica/${n.id}`});
    if(!result.error&&result.mode==='live'&&result.accepted===1){const {error}=await db.from('notifiche').update({email_inviata_il:new Date().toISOString()}).eq('id',n.id);if(error)failed++;else sent++;}
    else {failed++;if(result.error){stop=true;break;}}
    // Resend applica anche rate limit per richieste al secondo.

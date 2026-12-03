@@ -1,0 +1,124 @@
+name: QA Corsista Experience G4 - isolated OFF OFF
+on:
+  push:
+    branches: ['qa/corsista-experience-g4']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: corsista-experience-g4-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  focused:
+    if: github.ref == 'refs/heads/qa/corsista-experience-g4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      CDA_V14_BETA: '1'
+      QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
+      SESTO_TEST_MODE: 'true'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - run: npm ci --no-audit --no-fund
+      - name: Reuse green checks when only isolated baseline harness changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only ace126e7ede56a051bad9fd879f656386645c582 HEAD > "$RUNNER_TEMP/g4-changed.txt"
+          if grep -Fxv -e '.github/workflows/qa-corsista-experience-g4.yml' -e 'docs/corsista-experience/G4.md' -e 'docs/corsista-experience/G4_BASELINE_PRE_CDA_QA.sql' -e 'docs/corsista-experience/G4_BASELINE_POST_CDA_QA.sql' "$RUNNER_TEMP/g4-changed.txt"; then
+            node --test tests/corsista-experience-g1.test.mjs tests/corsista-experience-g2.test.mjs tests/corsista-experience-g3.test.mjs tests/continuita-notifiche-certificato.test.mjs tests/v22-comunicazioni-email.test.mjs tests/corsista-experience-g4.test.mjs
+            npm run typecheck
+          else
+            echo 'Reuse 20 passing tests and typecheck from 46862040909; remaining SQL, build, benchmark and rollback are mandatory.'
+          fi
+      - name: Recreate canonical isolated database
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/riserva-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/riserva-historical"
+          cp -a "$RUNNER_TEMP/riserva-canonical" supabase/migrations
+          if [ ! -f supabase/config.toml ]; then supabase init; fi
+          supabase start > "$RUNNER_TEMP/riserva-start.log" 2>&1 || { echo "Local Supabase startup failed"; exit 1; }
+          status=$(mktemp)
+          chmod 600 "$status"
+          trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sesto-riserva.XXXXXX")
+          chmod 700 "$work"
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Apply candidates to isolated database
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) echo "Non-local DB forbidden"; exit 1 ;; esac
+          test "$QA_ISOLATED_ENV" = true
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED.sql P322_AUDIT_OPERATIVO.sql P322_TESSERAMENTI_DIFFERENZIALE.sql COURSE_RESPONSIBLE_CANDIDATE.sql COURSE_RESERVATION_PHASE1_CANDIDATE.sql COURSE_RESERVATION_PHASE2_CANDIDATE.sql CONT013_PRESENZE_CAS_CANDIDATE.sql; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/corsista-experience/G4_BASELINE_PRE_CDA_QA.sql
+          for candidate in 01_SCHEMA_BETA.sql 02_GATEWAY_BETA.sql 03_DOCUMENTI_BETA.sql 04_COMPLETAMENTO_BETA.sql; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/cda-v14/release/$candidate"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/corsista-experience/G4_BASELINE_POST_CDA_QA.sql
+          psql "$QA_DB_URL" -XAt -v ON_ERROR_STOP=1 -c "select pg_get_functiondef('sesto_riserva_privata.blocchi(uuid,date,boolean)'::regprocedure)" > "$QA_WORK_DIR/g1-original-blocchi.sql"
+          psql "$QA_DB_URL" -XAt -v ON_ERROR_STOP=1 -c "select coalesce(to_jsonb(proacl),'null'::jsonb) from pg_proc where oid='sesto_riserva_privata.blocchi(uuid,date,boolean)'::regprocedure" > "$QA_WORK_DIR/g1-original-acl.json"
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/CORSISTA_UX03_PREFLIGHT_CANDIDATE.sql
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Build with verified local Supabase configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$NEXT_PUBLIC_SUPABASE_URL" in http://127.0.0.1:54321|http://localhost:54321) ;; *) echo "Invalid local API"; exit 1 ;; esac
+          test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+          test "$NEXT_PUBLIC_SUPABASE_ANON_KEY" != qa-placeholder-not-a-credential
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          npm run build
+      - name: Build current production baseline locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/g4-baseline" 2aff83e70a6494df819edf85f004a2be878124dc
+          cd "$RUNNER_TEMP/g4-baseline"
+          npm ci --no-audit --no-fund
+          NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run build
+      - name: Install browser engine
+        run: npx playwright install --with-deps chromium
+      - name: Integrated G4 compatibility performance and rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/*|*localhost:54322/*) ;; *) exit 1 ;; esac
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/g4-next.log" 2>&1 &
+          server=$!
+          (cd "$RUNNER_TEMP/g4-baseline" && NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3315 npm run start -- --hostname 127.0.0.1 --port 3315) > "$RUNNER_TEMP/g4-baseline.log" 2>&1 &
+          baseline=$!
+          trap 'kill "$server" "$baseline" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null && curl -fsS http://127.0.0.1:3315/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          curl -fsS http://127.0.0.1:3315/accedi >/dev/null
+          node --check scripts/qa-corsista-g4.mjs
+          node scripts/qa-corsista-g4.mjs
+      - name: Stop isolated database
+        if: always()
+        run: supabase stop --no-backup || true
