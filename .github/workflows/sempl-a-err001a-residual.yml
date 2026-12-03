@@ -1,0 +1,148 @@
+name: SEMPL A - ERR001A remaining recovery evidence only
+on:
+  push:
+    branches: ['sempl/v1.1-package-a']
+    paths:
+      - '.github/workflows/sempl-a-err001a-residual.yml'
+      - 'scripts/qa-err001a-residual.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: sempl-a-isolated
+  cancel-in-progress: false
+jobs:
+  medical-residual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: qa-placeholder-not-a-credential
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3314
+      NEXT_TELEMETRY_DISABLED: '1'
+      SC_STRUCTURAL_RPC: 'false'
+      SC_STRUCTURAL_RPC_RELEASE: 'false'
+      QA_ISOLATED_ENV: 'true'
+      MEMBER_QA_LOCAL_ONLY: '1'
+      SESTO_TEST_MODE: 'true'
+      SESTO_EMAIL_MODE: simulate
+      EMAIL_AUTOMATIC_NOTIFICATIONS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Guard isolation and disabled automatic Vercel deploy
+        run: |
+          set -euo pipefail
+          test "$SC_STRUCTURAL_RPC/$SC_STRUCTURAL_RPC_RELEASE" = false/false
+          test "$QA_ISOLATED_ENV" = true
+          test "$NEXT_PUBLIC_SUPABASE_URL" = https://example.invalid
+          node -e "if(require('./vercel.json').git.deploymentEnabled!==false)process.exit(1)"
+          git diff --exit-code 99131d875cc78d2b91a2a4b31784ce563d048115 HEAD -- package.json package-lock.json vercel.json
+          git diff --exit-code 3948a49a472451c3a7f90cd7f29e339dcd239a0b HEAD -- supabase package.json package-lock.json vercel.json docs/release/SEMPL008_ADESIONI_IDENTITA_CANDIDATE.sql docs/release/SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE.sql
+          git diff --exit-code 7c718577e751545b78f3f1a2a5ee80f9ec521998 HEAD -- supabase package.json package-lock.json vercel.json docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql
+          node --check scripts/qa-err001a-residual.mjs
+      - run: npm ci --no-audit --no-fund
+      - name: Integrated TypeScript
+        run: npm run typecheck
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Recreate local schema from certified consolidated replay
+        run: |
+          set -euo pipefail
+          node scripts/stage-release-canonical.mjs "$RUNNER_TEMP/sempl-canonical" --with-acl
+          mv supabase/migrations "$RUNNER_TEMP/sempl-historical"
+          cp -a "$RUNNER_TEMP/sempl-canonical" supabase/migrations
+          if [ ! -f supabase/config.toml ] && [ ! -f supabase/config.jsonc ]; then supabase init; fi
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          python3 scripts/qa-local-config.py
+          if ! supabase start > "$RUNNER_TEMP/sempl-local.log" 2>&1; then
+            echo "Local Supabase startup failed; sanitized diagnostics (no hosted credentials)"
+            python3 - "$RUNNER_TEMP/sempl-local.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          relevant = re.compile(r"error|fail|unhealthy|health.?check|timed? out|timeout|fatal|panic|denied|rate limit|no space|refused|not found|shutdown|stopping|starting|exited|unable|connection reset|unexpected", re.I)
+          sensitive = re.compile(r"password|secret|token|api.?key|service.?role|anon.?key|authorization|credential|bearer|private.?key|postgres(?:ql)?://|database.?url|sb_secret_|sb_publishable_|eyJ[A-Za-z0-9_-]+\.", re.I)
+          selected = [(i, line) for i, line in enumerate(lines) if relevant.search(line) and not line.startswith("Applying migration")]
+          for i, line in selected[-80:]:
+              print(f"{i+1}: " + ("[redacted sensitive diagnostic]" if sensitive.search(line) else line[:1000]))
+          print(f"Matched {len(selected)} diagnostic lines; full log remains on disposable runner only.")
+          PY
+            docker ps -a --format '{{.Names}} {{.Status}}' || true
+            exit 1
+          fi
+          status=$(mktemp); chmod 600 "$status"; trap 'rm -f "$status"' EXIT
+          supabase status --output env > "$status"
+          work=$(mktemp -d "$RUNNER_TEMP/sempl.XXXXXX")
+          python3 scripts/qa-local-status.py "$status" "$work"
+      - name: Apply exact certified baseline deltas and candidate SQL only locally
+        run: |
+          set -euo pipefail
+          case "$QA_DB_URL" in *127.0.0.1:54322/postgres*|*localhost:54322/postgres*) ;; *) exit 1;; esac
+          for candidate in P321_RECUPERO_CERTIFICATI_ACL_HOSTED P322_AUDIT_OPERATIVO P322_TESSERAMENTI_DIFFERENZIALE CONT003B_CONT006_CANDIDATE CONT016_EVENTI_CAS_CANDIDATE COURSE_RESPONSIBLE_CANDIDATE COURSE_RESERVATION_PHASE1_CANDIDATE COURSE_RESERVATION_PHASE2_CANDIDATE CONT013_PRESENZE_CAS_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/release/$candidate.sql"
+          done
+          for candidate in SEMPL008_ADESIONI_IDENTITA_CANDIDATE SEMPL005_006_ADESIONI_FLUSSI_CANDIDATE SEMPL002_003_DOMANDE_CANDIDATE SEMPL_A_ATTIVAZIONE_GUARD_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "docs/release/$candidate.sql"
+          done
+          # Reuse the already reviewed local-only CRLF restoration from Corsista G4.
+          # The original CdA preflight hashes, ACLs and owners must match exactly.
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/corsista-experience/G4_BASELINE_PRE_CDA_QA.sql
+          for candidate in 01_SCHEMA_BETA 02_GATEWAY_BETA 03_DOCUMENTI_BETA 04_COMPLETAMENTO_BETA; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/cda-v14/release/$candidate.sql"
+          done
+          # Refuse any discrepancy with the deployed CdA baseline before ERR003.
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/corsista-experience/G4_BASELINE_POST_CDA_QA.sql
+          for candidate in 05_ERR003_QUEUE_CANDIDATE 06_ERR003_DOCUMENTS_CANDIDATE 07_ERR003_DOCUMENT_REFINEMENT_CANDIDATE; do
+            psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f "docs/cda-v14/release/$candidate.sql"
+          done
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -f docs/release/CORSISTA_UX03_PREFLIGHT_CANDIDATE.sql
+          psql "$QA_DB_URL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Configure synthetic renderer key in disposable runner
+        run: |
+          key=$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")
+          echo "::add-mask::$key"
+          printf 'CDA_V14_RENDER_KEY=%s\n' "$key" >> "$GITHUB_ENV"
+      - name: Build candidate
+        env:
+          CDA_V14_BETA: '1'
+          SESTO_TEST_MODE: 'false'
+          SESTO_LEGAL_MANAGED: 'false'
+          STATUTO_VERSION: '2024'
+          NEXT_PUBLIC_STATUTO_URL: https://www.sestocontinente.it/wp-content/uploads/2024/05/statuto_2024.pdf
+          STATUTO_SHA256: '8a70618930c4adf30d0de6a5e847fdf77bd9dbafaab548f5b7f15888ca10f9ac'
+          PRIVACY_VERSION: 'synthetic-qa'
+          NEXT_PUBLIC_PRIVACY_URL: https://example.invalid/privacy.pdf
+        run: npm run build
+      - name: Install unchanged browser versions
+        timeout-minutes: 35
+        run: npx playwright install --with-deps chromium
+      - name: ERR001A remaining historical link, missing file and actual recovery only
+        env:
+          CDA_V14_BETA: '1'
+          SESTO_TEST_MODE: 'false'
+          SESTO_LEGAL_MANAGED: 'false'
+          STATUTO_VERSION: '2024'
+          NEXT_PUBLIC_STATUTO_URL: https://www.sestocontinente.it/wp-content/uploads/2024/05/statuto_2024.pdf
+          STATUTO_SHA256: '8a70618930c4adf30d0de6a5e847fdf77bd9dbafaab548f5b7f15888ca10f9ac'
+          PRIVACY_VERSION: 'synthetic-qa'
+          NEXT_PUBLIC_PRIVACY_URL: https://example.invalid/privacy.pdf
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3314 > "$RUNNER_TEMP/err001a-next.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3314/accedi >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3314/accedi >/dev/null
+          node scripts/qa-err001a-residual.mjs
+      - name: Stop disposable environment
+        if: always()
+        run: supabase stop --no-backup || true
