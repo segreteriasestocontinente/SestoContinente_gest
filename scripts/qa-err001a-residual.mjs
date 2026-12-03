@@ -53,7 +53,33 @@ const snapshot=async()=>val("select jsonb_build_object('documenti',(select jsonb
 try{
  const admin=await account('amministratore','Residuo Admin'),staff=await account('segreteria','Residuo Staff'),owner=await account('socio','Residuo Titolare'),other=await account('socio','Residuo Estraneo');
  const linked=await document(owner,'ERR001A storico collegato','Collaudo','documenti');
- const link=await ok(service.from('certificati_medici').insert({persona_id:owner.person,documento_id:linked.id,rilasciato_il:await date(-60),scade_il:await date(45)}).select('id').single());
+ // First prove that the current guard does reject a new link-only record.
+ const historical={persona_id:owner.person,documento_id:linked.id,rilasciato_il:await date(-60),scade_il:await date(45)};
+ const rejected=await service.from('certificati_medici').insert(historical).select('id').single();
+ assert.equal(rejected.error?.code,'23514');
+ assert.equal(await val("select count(*)::int from public.certificati_medici where documento_id=$1",[linked.id]),0);
+ // A historical anomaly cannot be created through the present-day API.
+ // Populate precisely one synthetic preexisting record in this disposable local DB.
+ // No application code, migration, production guard or grant is changed.
+ // The trigger is disabled only within this locked fixture transaction and restored
+ // before commit; a failure rolls the entire transaction back.
+ const triggerState=()=>val("select tgenabled::text from pg_trigger where tgrelid='public.certificati_medici'::regclass and tgname='verifica_documento_medico' and tgfoid='public.controlla_certificato()'::regprocedure");
+ assert.equal(await triggerState(),'O');
+ let link;
+ await db.query('BEGIN');
+ try{
+  await db.query('ALTER TABLE public.certificati_medici DISABLE TRIGGER verifica_documento_medico');
+  link={id:await val("insert into public.certificati_medici(persona_id,documento_id,rilasciato_il,scade_il,esito_verifica,idoneita_verificata) values($1,$2,$3,$4,'in_attesa',false) returning id",[owner.person,linked.id,historical.rilasciato_il,historical.scade_il])};
+  await db.query('ALTER TABLE public.certificati_medici ENABLE TRIGGER verifica_documento_medico');
+  assert.equal(await triggerState(),'O');
+  await db.query('COMMIT');
+ }catch(error){await db.query('ROLLBACK');throw error;}
+ assert.equal(await triggerState(),'O');
+ // Independently check restored guard on another ordinary document.
+ const probe=await document(owner,'ERR001A protected new link probe','Collaudo','documenti');
+ const blocked=await service.from('certificati_medici').insert({...historical,documento_id:probe.id}).select('id').single();
+ assert.equal(blocked.error?.code,'23514');
+ console.log('PASS current medical-link guard rejects new invalid links before and after local historical fixture');
  const dal=await date(-1),al=await date(90);
  async function reserve(label,uploaded){
   const bytes=await pdf(label);
