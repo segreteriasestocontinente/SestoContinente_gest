@@ -84,6 +84,15 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  if(!personData)notFound();
  const {data:accountLinks}=isAdmin===true&&['anagrafica','adesioni','famiglia'].includes(tab)?await supabase.from('collegamenti_persone').select('utente_id,relazione').eq('persona_id',id):{data:[]};
  const person=personData as unknown as (Person&{provincia_nascita:string|null;stato_nascita:string|null;provincia_residenza:string|null;stato_residenza:string|null;sesso_cf:string|null;codice_catastale_nascita:string|null;cf_omocodia_verificata:boolean;cf_override_motivo:string|null});
+ // Only the authorized member's adhesion tab reads declarations; start the dependent chain alongside other scoped reads.
+ const declarationsRead=(async()=>{
+  const {data:domanda,error:applicationError}=tab==='adesioni'?await supabase.from('richieste').select('id,utente_id,flag_privacy,versione_privacy,data_accettazione,immagini_scelta,immagini_versione,immagini_il,flag_immagini,versione_statuto,flag_statuto').eq('persona_id',id).order('modificato_il',{ascending:false}).limit(1).maybeSingle():{data:null,error:null};
+  const titolare=tab==='adesioni'?(domanda?.utente_id??accountLinks?.find(a=>a.relazione==='titolare')?.utente_id):undefined;
+  const {data:ultimaScelta,error:consentError}=titolare?await supabase.from('scelte_iscrizione').select('id,scelta,versione,registrata_il,origine').eq('utente_id',titolare).eq('tipo','immagini').order('id',{ascending:false}).limit(1).maybeSingle():{data:null,error:null};
+  const consenso=ultimaScelta&&titolare&&ultimaScelta.versione===(applicationLegalConfig(titolare).testMode?'TEST-COLLAUDO-1':versioneImmagini)?ultimaScelta:null;
+  const previousConsent=consenso?.scelta===false&&titolare?await supabase.from('scelte_iscrizione').select('id',{head:true,count:'exact'}).eq('utente_id',titolare).eq('tipo','immagini').eq('versione',consenso.versione).eq('scelta',true).lt('id',consenso.id):null;
+  return {domanda,applicationError,consentError,consenso,previousConsent};
+ })();
  const [seasonsResult,allMemberships,membershipResult,balanceResult,paymentResult,enrollmentResult,certResult,patentResult,qualificationResult,assignmentResult,documentResult,guardianResult,wardResult,equipmentResult,courseBalancesResult]=await Promise.all([
   supabase.from('stagioni').select('id,nome,attiva,dal,al').order('dal',{ascending:false}),
   tutteLePagine((da,a)=>supabase.from('adesioni').select('id,stagione_id,stato,data_approvazione,note,verbale_cda_id,revisione_sempl,cda_adesioni(verbale_id)').eq('persona_id',id).order('data_approvazione',{ascending:false}).order('id').range(da,a)),
@@ -117,6 +126,14 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const guardians=(guardianData??[]) as unknown as Guardian[];
  const wards=(wardData??[]) as unknown as Guardian[];
  const equipment=(equipmentData??[]) as unknown as Equipment[];
+ const allMembershipRows=(allMemberships.data??[]) as unknown as (Membership&GuidedMembership)[];
+ const newSeasons=memberError?[]:seasons.filter(s=>!s.attiva&&!allMembershipRows.some(m=>m.stagione_id===s.id));
+ const activeSeasons=seasons.filter(s=>s.attiva);
+ const currentSeason=activeSeasons.length===1?activeSeasons[0]:undefined;
+ const active=currentSeason?allMembershipRows.find(m=>m.stagione_id===currentSeason.id):undefined;
+ const guided=memberError?null:guidedAdhesion(seasons,allMembershipRows);
+ // Current-card lookup depends on the active adhesion, not on course/board/reference labels.
+ const currentCardRead=overview&&!memberError&&active?Promise.resolve(supabase.from('tesseramenti').select('id,ente,emessa_il,scade_il,stato,numero_tessera,numero_obbligatorio_snapshot').eq('adesione_id',active.id).order('scade_il',{ascending:false,nullsFirst:false}).order('id').limit(1).maybeSingle()):Promise.resolve({data:null,error:null});
  const editionIds=[...new Set([...enrollments.map(x=>x.edizione_id),...assignments.map(x=>x.edizione_id)])];
  const [{data:editionsData,error:editionsError},cardResult,{data:equipmentNamesData,error:equipmentNamesError},{data:boardMinutes,error:boardError}]=await Promise.all([
   
@@ -141,20 +158,10 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
   return ed?`${ed.nome}${course?` · ${course.tipo}${course.livello?` ${course.livello}`:''}`:''}`:'Edizione non disponibile';
  };
  const equipmentNames=(equipmentNamesData??[]) as unknown as {id:string;codice:string;categoria:string}[];
- const allMembershipRows=(allMemberships.data??[]) as unknown as (Membership&GuidedMembership)[];
- const newSeasons=memberError?[]:seasons.filter(s=>!s.attiva&&!allMembershipRows.some(m=>m.stagione_id===s.id));
- const activeSeasons=seasons.filter(s=>s.attiva);
- const currentSeason=activeSeasons.length===1?activeSeasons[0]:undefined;
- const active=currentSeason?allMembershipRows.find(m=>m.stagione_id===currentSeason.id):undefined;
- const guided=memberError?null:guidedAdhesion(seasons,allMembershipRows);
- const currentCard=overview&&!memberError&&active?await supabase.from('tesseramenti').select('id,ente,emessa_il,scade_il,stato,numero_tessera,numero_obbligatorio_snapshot').eq('adesione_id',active.id).order('scade_il',{ascending:false,nullsFirst:false}).order('id').limit(1).maybeSingle():{data:null,error:null};
+ const currentCard=await currentCardRead;
  const {data:corrections,error:correctionError}=tab==='anagrafica'?await supabase.from('rettifiche_anagrafiche').select('id,nome,cognome,data_nascita,luogo_nascita,provincia_nascita,stato_nascita,sesso_cf,codice_fiscale,creata_il,revisione').eq('persona_id',id).eq('stato','in_attesa'):{data:[],error:null};
  const {data:emergenza,error:emergencyError}=tab==='anagrafica'?await supabase.from('contatti_emergenza').select('nominativo,telefono').eq('persona_id',id).maybeSingle():{data:null,error:null};
- const {data:domanda,error:applicationError}=tab==='adesioni'?await supabase.from('richieste').select('id,utente_id,flag_privacy,versione_privacy,data_accettazione,immagini_scelta,immagini_versione,immagini_il,flag_immagini,versione_statuto,flag_statuto').eq('persona_id',id).order('modificato_il',{ascending:false}).limit(1).maybeSingle():{data:null,error:null};
- const titolare=tab==='adesioni'?(domanda?.utente_id??accountLinks?.find(a=>a.relazione==='titolare')?.utente_id):undefined;
- const {data:ultimaScelta,error:consentError}=titolare?await supabase.from('scelte_iscrizione').select('id,scelta,versione,registrata_il,origine').eq('utente_id',titolare).eq('tipo','immagini').order('id',{ascending:false}).limit(1).maybeSingle():{data:null,error:null};
- const consenso=ultimaScelta&&titolare&&ultimaScelta.versione===(applicationLegalConfig(titolare).testMode?'TEST-COLLAUDO-1':versioneImmagini)?ultimaScelta:null;
- const previousConsent=consenso?.scelta===false&&titolare?await supabase.from('scelte_iscrizione').select('id',{head:true,count:'exact'}).eq('utente_id',titolare).eq('tipo','immagini').eq('versione',consenso.versione).eq('scelta',true).lt('id',consenso.id):null;
+ const {domanda,applicationError,consentError,consenso,previousConsent}=await declarationsRead;
  const newestCert=certs[0];
  const today=romeDay(new Date().toISOString());
  const certLabel=(c:Cert)=>c.stato_certificato==='valido'&&c.scade_il>=today&&c.scade_il<=shiftDay(today,30)?'in_scadenza':c.stato_certificato;

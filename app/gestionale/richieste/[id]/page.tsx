@@ -24,6 +24,12 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
   const {data:r,error:requestError}=await supabase.from('richieste').select('*').eq('id',id).maybeSingle();
   if(requestError)return <Alert tone="danger" announce>Impossibile leggere la pratica. Riprova.</Alert>;
   if(!r) notFound();
+  let documentQuery=supabase.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('utente_id',r.utente_id);
+  documentQuery=r.persona_id?documentQuery.eq('persona_id',r.persona_id):documentQuery.is('persona_id',null);
+  const eventQuery=supabase.from('eventi_pratica').select('id,evento,creato_il,nota_interna',{count:'exact'}).eq('richiesta_id',r.id).order('creato_il',{ascending:false}).order('id',{ascending:false}).range((page-1)*size,page*size-1);
+  const documentRead=documentQuery.order('caricato_il',{ascending:false}).order('id').limit(20);
+  // Independent history/document reads run with review checks, retaining every scope and error.
+  const reviewReads=r.stato==='approvata'&&r.persona_id?null:Promise.all([eventQuery,documentRead]);
   const testMode=isTestApplication(r);
   const checks:ReviewCheck[]=[];
   let existingPerson:ExistingPersonMatch|undefined;
@@ -40,14 +46,10 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     }
     checks.push(declarationCheck(r),seasonCheck(season.count,Boolean(season.error)),duplicate);
   }
-  let documentQuery=supabase.from('documenti').select('id,nome,categoria,caricato_il',{count:'exact'}).eq('utente_id',r.utente_id);
-  documentQuery=r.persona_id?documentQuery.eq('persona_id',r.persona_id):documentQuery.is('persona_id',null);
-  const eventQuery=supabase.from('eventi_pratica').select('id,evento,creato_il,nota_interna',{count:'exact'}).eq('richiesta_id',r.id).order('creato_il',{ascending:false}).order('id',{ascending:false}).range((page-1)*size,page*size-1);
-  const documentRead=documentQuery.order('caricato_il',{ascending:false}).order('id').limit(20);
   // Only the approved detail had a new serial read; keep identical scoped queries and error semantics.
   const [approvedPosition,{data:events,error:eventError,count:eventCount},documents]=r.stato==='approvata'&&r.persona_id
     ?await Promise.all([supabase.from('adesioni').select('id,stato,stagione_id,stagioni!inner(attiva)').eq('persona_id',r.persona_id).eq('stagioni.attiva',true).limit(2),eventQuery,documentRead])
-    :[null,await eventQuery,await documentRead] as const;
+    :[null,...(await reviewReads!)] as const;
   const approvedAdhesion=approvedPosition&&!approvedPosition.error&&approvedPosition.data?.length===1?approvedPosition.data[0]:null;
   return <>
     <PageHeader eyebrow={'Pratica #'+r.id.slice(0,8).toUpperCase()} title={displayName(r.nome)+' '+displayName(r.cognome)} area="secretariat" icon="clipboard" marine description="Valutazione della domanda di adesione" actions={<StatusBadge tone={statusTone(r.stato)}>{statoLabel[r.stato as Stato]}</StatusBadge>}/>

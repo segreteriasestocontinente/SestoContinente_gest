@@ -250,7 +250,11 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
  const references:Record<string,Row[]>={};
  let referenceError=false;
  let enrollmentLoadError=false;
- await Promise.all(refs.map(async table=>{
+ // Scope is established by the visible list. The authoritative snapshot and labels are independent reads.
+ const snapshotRead=modulo==='adesioni'&&openEditorId&&(data??[]).some(row=>row.id===openEditorId)
+  ?Promise.resolve(supabase.from('adesioni').select(adhesionSnapshotColumns).eq('id',openEditorId).maybeSingle())
+  :Promise.resolve(null);
+ const [editorSnapshot]=await Promise.all([snapshotRead,Promise.all(refs.map(async table=>{
   if(modulo==='addebiti'&&table==='iscrizioni_corsi'){
    const columns='id,stato,riserva_autorizzata_il,edizione_id,edizione:edizioni_corsi!inner(id,nome,stato,stagione:stagioni!inner(nome,attiva)),persona:persone!inner(nome,cognome)';
    type Enroll={id:string;stato:string;riserva_autorizzata_il:string|null;edizione_id:string;edizione:{nome:string;stato:string;stagione:{nome:string;attiva:boolean}};persona:{nome:string;cognome:string}};
@@ -324,7 +328,7 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
    const ids=new Set<string>();for(let offset=0;;offset+=500){const {data:batch,error}=await supabase.from('cda_verbali').select('id').eq('stato','approvato').in('tipo',['Approvazione Adesioni Soci','Misto']).order('id').range(offset,offset+499);if(error){referenceError=true;break;}for(const entry of batch??[])ids.add(entry.id);if((batch??[]).length<500)break;}selected=selected.filter(row=>ids.has(row.id));
   }
   references[table]=selected;
- }));
+ }))]);
  if(modulo==='iscrizioni'){
   const eligible:Row[]=[];
   for(let offset=0;;offset+=500){const {data:batch,error:loadError}=await supabase.from('gest_soci_iscrivibili').select('persona_id,stagione_id,nome,cognome').order('cognome').order('nome').order('persona_id').order('stagione_id').range(offset,offset+499);if(loadError){eligible.length=0;enrollmentLoadError=true;break;}eligible.push(...(batch??[]).map(r=>({...r,id:r.persona_id})));if((batch??[]).length<500)break;}
@@ -347,8 +351,9 @@ export default async function ModulePage({params,searchParams}:{params:Promise<{
  let rows=(data??[]) as unknown as Row[];
  // The historical list view keeps its original columns. Fetch the authoritative revision only for the open editor.
  if(modulo==='adesioni'&&openEditorId&&rows.some(r=>r.id===openEditorId)){
-  const {data:current,error:currentError}=await supabase.from('adesioni').select(adhesionSnapshotColumns).eq('id',openEditorId).maybeSingle();
-  rows=rows.map(row=>row.id!==openEditorId?row:currentError||!current?{...row,revisione_sempl:null}:{...row,...current});
+  const current=editorSnapshot?.data;
+  const valid=editorSnapshot&&!editorSnapshot.error&&current&&(!personId||current.persona_id===personId);
+  rows=rows.map(row=>row.id!==openEditorId?row:!valid||!current?{...row,revisione_sempl:null}:{...row,...current});
  }
  const href=(page:number)=>listHref({q,p:String(page),stato,dal,al,persona:personId,stagione:seasonId,edizione:scopedEdition,piscina:scopedPool,corsia_id:scopedLane,lezione:scopedLesson,livello:catalogLevel===null?undefined:String(catalogLevel),vista:modulo==='iscrizioni'?'elenco':undefined,filtro_modulo:selectedFilter?selectedFilter.name+':'+filterValue:undefined,ordine,dir});
  const createHref=()=>{
