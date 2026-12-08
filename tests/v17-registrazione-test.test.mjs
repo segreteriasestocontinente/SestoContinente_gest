@@ -29,7 +29,9 @@ test('Disattivazione esplicita; vecchia allowlist ignorata e nessun valore ambig
 test('Identità dal server, documenti fittizi protetti, tracciatura nelle schermate',()=>{
  const action=read('app/actions.ts'),page=read('app/richiesta/documenti-test/page.tsx');
  assert.match(action,/applicationLegalConfig\(user\.id\)/);assert.match(action,/p_versione_statuto:legal\.statutoVersion/);assert.match(action,/p_versione_immagini:legal\.testMode\?'TEST-COLLAUDO-1':versioneImmagini/);
- assert.match(action,/isTestApplication\(prior\)!==legal\.testMode/);assert.match(page,/requireUser\(\)/);assert.match(page,/!applicationLegalConfig\(user\.id\)\.testMode\)notFound/);
+ assert.match(action,/isTestApplication\(prior\)!==legal\.testMode/);
+ assert.match(page,/!applicationLegalConfig\('00000000-0000-4000-8000-000000000001'\)\.testMode\)notFound/);
+ assert.doesNotMatch(page,/requireUser\(\)/);
  for(const p of ['app/richiesta/stato/page.tsx','app/gestionale/richieste/page.tsx','app/gestionale/richieste/[id]/page.tsx'])assert.match(read(p),/isTestApplication\(r\)/);
 });
 
@@ -38,5 +40,7 @@ test('Un documento ufficiale configurato resta consultabile senza sbloccare ades
  assert.equal(statuto.configured,false);assert.equal(statuto.statutoUrl,real.NEXT_PUBLIC_STATUTO_URL);assert.equal(statuto.privacyUrl,'');
  const unsafe=config(a,{...real,NEXT_PUBLIC_STATUTO_URL:'javascript:alert(1)'});
  assert.equal(unsafe.configured,false);assert.equal(unsafe.statutoUrl,'');assert.equal(unsafe.privacyUrl,real.NEXT_PUBLIC_PRIVACY_URL);
- assert.match(read('app/richiesta/nuova/page.tsx'),/statutoUrl=\{legal.statutoUrl\} privacyUrl=\{legal.privacyUrl\}/);
+ const form=read('app/richiesta/nuova/page.tsx');
+ assert.match(form,/statutoUrl=\{legal.statutoUrl\}/);
+ assert.match(form,/privacyUrl=\{legal.privacyUrl\}/);
 });

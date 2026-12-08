@@ -14,7 +14,8 @@ test('common account actions do not require administrative privileges',()=>{
  assert.match(header,/href=\{homeFor\(access\)\}/);
  assert.match(header,/href="\/area-personale\/profilo"/);
  assert.match(header,/href="\/nuova-password"/);
- assert.match(read('app/nuova-password/page.tsx'),/await requireUser\(\)/);
+ // A confirmed but unfinished registration must also be able to recover its password.
+ assert.match(read('app/nuova-password/page.tsx'),/await requireRegistrationUser\(\)/);
  assert.match(read('app/area-personale/profilo/page.tsx'),/await requireUser\(\)/);
 });
 test('notifications are reachable even without a linked person',()=>{
