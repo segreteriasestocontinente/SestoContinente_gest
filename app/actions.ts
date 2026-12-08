@@ -8,7 +8,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import {signupVerificationCallback,requestSignupVerification} from '@/lib/auth-verification';
-import { requireStaff, requireUser, requireRegistrationUser } from '@/lib/security';
+import { requireStaff, requireRegistrationUser } from '@/lib/security';
 import {applicationLegalConfig,isTestApplication} from '@/lib/application-config';
 import {decisionValidation,isReviewDecision,reviewError,type DecisionResult} from '@/lib/application-review';
 import {identityFromForm,identityFields,verificaAnagrafica,type Identity,type CFResult} from '@/lib/verifica-anagrafica';
@@ -130,7 +130,7 @@ export async function resendVerificationAction(form:FormData){
 export async function newPasswordAction(form: FormData) {
   const password = passwordText(form, 'password');
   if (password.length < 10 || password !== passwordText(form, 'confirm')) return {error:'La password deve avere almeno 10 caratteri e corrispondere alla conferma.',field:'password'};
-  const { supabase } = await requireUser();
+  const { supabase } = await requireRegistrationUser();
   const { error } = await supabase.auth.updateUser({ password });
   if (error) return {error:'Password non aggiornata. Richiedi un nuovo collegamento di recupero se necessario.'};
   return {next:'/smista' as const};
