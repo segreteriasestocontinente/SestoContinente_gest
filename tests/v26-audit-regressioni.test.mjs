@@ -32,7 +32,7 @@ async function route(results,expected,expectedQueries){
   const query={select:()=>query,eq:()=>query,maybeSingle:async()=>results[table],then:(resolve,reject)=>Promise.resolve(results[table]).then(resolve,reject)};
   return query;
  }};
- const {default:smista}=load('app/smista/page.tsx',{'next/navigation':{redirect},'@/lib/security':{requireUser:async()=>({supabase,user:{id:'test'}})}});
+ const {default:smista}=load('app/smista/page.tsx',{'next/navigation':{redirect},'@/lib/security':{requireRegistrationUser:async()=>({supabase,user:{id:'test'},pending:false})}});
  await assert.rejects(smista(),e=>e.message==='redirect:'+expected);
  assert.deepEqual(calls,expectedQueries);
 }

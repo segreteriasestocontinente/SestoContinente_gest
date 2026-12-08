@@ -39,13 +39,13 @@ export async function leggiStorico(adesione:string):Promise<{ok:true;righe:Revis
  }
  return {ok:true,righe};
 }
-export async function salvaEnte(x:Omit<Ente,'id'>&{id?:string}):Promise<Result>{
+export async function salvaEnte(x:Omit<Ente,'id'>&{id?:string}):Promise<Result & {id?:string}>{
  const {supabase}=await requireAdmin();
  if(!x||typeof x.nome!=='string'||!x.nome.trim()||x.nome.length>200||!['globale','stagione','persona','non_univoco'].includes(x.ambito_numero)||!['manuale','fine_stagione','giorni'].includes(x.regola_scadenza)||[x.numero_obbligatorio,x.numero_case_sensitive,x.attivo,x.predefinito].some(v=>typeof v!=='boolean')||x.predefinito&&!x.attivo||x.id&&!uuid.test(x.id)||x.regola_scadenza==='giorni'&&(!Number.isInteger(x.giorni_validita)||Number(x.giorni_validita)<1||Number(x.giorni_validita)>3660))return fail('Controlla denominazione, numerazione e durata.');
  const data={nome:x.nome.trim(),ambito_numero:x.ambito_numero,numero_obbligatorio:x.numero_obbligatorio,numero_case_sensitive:x.numero_case_sensitive,regola_scadenza:x.regola_scadenza,giorni_validita:x.regola_scadenza==='giorni'?x.giorni_validita:null,attivo:x.attivo,predefinito:x.predefinito};
  const r=x.id?await supabase.from('enti_tesseramento_p321').update(data).eq('id',x.id).select('id').single():await supabase.from('enti_tesseramento_p321').insert(data).select('id').single();
  if(r.error)return fail(r.error.code==='23505'?'Denominazione o ente predefinito già presente.':r.error.code==='P3702'?'Identità e regole di numerazione già utilizzate: non sono modificabili.':message(r.error.code));
- refresh();return {ok:true};
+ refresh();return {ok:true,id:r.data.id};
 }
 
 function provaValida(p:ProvaEsterna){return typeof p?.associazione==='string'&&p.associazione.trim().length>0&&p.associazione.length<=200&&typeof p?.riferimento==='string'&&p.riferimento.trim().length>0&&p.riferimento.length<=500;}

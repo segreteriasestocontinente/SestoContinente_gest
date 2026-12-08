@@ -8,7 +8,7 @@ export default function AdhesionQuickAction({choice,persona}:{choice:GuidedChoic
  // details visibility and the EditForm idempotency request ID by remounting only this subtree.
  const operationKey=JSON.stringify([persona,choice.season.id,choice.kind,choice.membership?.id??null,choice.membership?.revisione_sempl??null]);
  return <details key={operationKey} className="sc-advanced-fields"><summary className="sc-button sc-button-secondary">{choice.label}</summary>
- <EditForm action={guidedAdhesionAction} identifyRequest className="stack">
+ <EditForm action={guidedAdhesionAction} identifyRequest className="stack" successHref={'/gestionale/soci/'+persona+'?tab=adesioni&msg='+(transition?'adesione_attivata':'adesione_creata')}>
   <input type="hidden" name="tipo_adesione" value={choice.kind}/>
   <input type="hidden" name="persona_id" value={persona}/>
   <input type="hidden" name="stagione_id" value={choice.season.id}/>

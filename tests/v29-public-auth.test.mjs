@@ -38,7 +38,7 @@ function mock({auth={},legal={configured:true,testMode:false,statutoVersion:'1',
  const db={auth,from:()=>q,rpc:async(name,payload)=>{calls.push({name,payload});return {error:rpcError};}};
  const actions=load('app/actions.ts',{
   '@/lib/application-input':input,'@/lib/auth-verification':load('lib/auth-verification.ts'),'@/lib/registrazione':{informativaRegistrazione:()=>({url:'https://example.test/privacy',versione:'1',test:false})},'@/lib/scelte':{versioneImmagini:'1'},'@/lib/codice-fiscale':{validaCF:()=>true},
-  'next/navigation':{redirect},'next/cache':{revalidatePath:()=>{}},'@/lib/supabase/server':{createClient:async()=>db},'@/lib/security':{requireUser:async()=>({supabase:db,user})},
+  'next/navigation':{redirect},'next/cache':{revalidatePath:()=>{}},'@/lib/supabase/server':{createClient:async()=>db},'@/lib/security':{requireUser:async()=>({supabase:db,user}),requireRegistrationUser:async()=>({supabase:db,user,pending:false})},
   '@/lib/application-config':{applicationLegalConfig:()=>legal,isTestApplication:r=>String(r.versione_privacy).startsWith('TEST-')},'@/lib/application-review':{},'@/lib/verifica-anagrafica':{},'@/lib/province-comuni':load('lib/province-comuni.ts')
  });return {actions,calls};
 }
@@ -46,11 +46,11 @@ test('Registrazione: privacy obbligatoria e checkbox facoltativa negativa; passw
  const writes=[],m=mock({auth:{signUp:async v=>{writes.push(v);return {data:{session:null},error:null};}}});
  const old=process.env.NEXT_PUBLIC_SITE_URL;process.env.NEXT_PUBLIC_SITE_URL='https://example.test';
  try{
-  const base={email:'USER@example.test',password:' password 123 ',confirm:' password 123 ',immagini_checkbox:'1',privacy_versione_vista:'1',immagini_versione_vista:'1'};
+  const base={...{nome:'Mario',cognome:'Rossi',data_nascita:'2000-01-01',luogo_nascita:'Roma',stato_nascita:'Italia',indirizzo:'Via di prova',cap:'00100',comune:'Roma',telefono:'123456789'},email:'USER@example.test',password:' password 123 ',confirm:' password 123 ',immagini_checkbox:'1',privacy_versione_vista:'1',statuto_versione_vista:'1',immagini_versione_vista:'1'};
   assert.ok((await m.actions.registerAction(form(base))).error);assert.equal(writes.length,0);
-  assert.deepEqual(await m.actions.registerAction(form({...base,presa_visione:'on'})),{next:'/registrati?ok=verifica'});
+  assert.deepEqual(await m.actions.registerAction(form({...base,flag_statuto:'on',flag_privacy:'on'})),{next:'/registrati?ok=verifica'});
   assert.equal(writes[0].password,base.password);assert.equal(writes[0].options.data.immagini,'no');
-  assert.deepEqual(await m.actions.registerAction(form({...base,presa_visione:'on',immagini:'si'})),{next:'/registrati?ok=verifica'});
+  assert.deepEqual(await m.actions.registerAction(form({...base,flag_statuto:'on',flag_privacy:'on',immagini:'si'})),{next:'/registrati?ok=verifica'});
   assert.equal(writes[1].options.data.immagini,'si');
  }finally{if(old===undefined)delete process.env.NEXT_PUBLIC_SITE_URL;else process.env.NEXT_PUBLIC_SITE_URL=old;}
 });

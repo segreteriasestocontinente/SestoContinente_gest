@@ -2,14 +2,13 @@
 import {compilaProvincia} from '@/lib/province-comuni';
 
 import {validBirthDate,minorAge,imageChoice} from '@/lib/application-input';
-import {informativaRegistrazione} from '@/lib/registrazione';
 import {versioneImmagini} from '@/lib/scelte';
 import {validaCF} from '@/lib/codice-fiscale';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import {signupVerificationCallback,requestSignupVerification} from '@/lib/auth-verification';
-import { requireStaff, requireUser } from '@/lib/security';
+import { requireStaff, requireUser, requireRegistrationUser } from '@/lib/security';
 import {applicationLegalConfig,isTestApplication} from '@/lib/application-config';
 import {decisionValidation,isReviewDecision,reviewError,type DecisionResult} from '@/lib/application-review';
 import {identityFromForm,identityFields,verificaAnagrafica,type Identity,type CFResult} from '@/lib/verifica-anagrafica';
@@ -29,17 +28,31 @@ export async function registerAction(form: FormData) {
   const supabase = await createClient();
   const callback=signupVerificationCallback(process.env.NEXT_PUBLIC_SITE_URL);
   if (!callback) return {error:'Registrazione temporaneamente non disponibile. Contatta la segreteria.'};
-  const initialLegal=informativaRegistrazione();
-  const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.test?await (await import('@/lib/legal-documents')).managedRegistration(initialLegal):initialLegal,scelta=imageChoice(form);
-  if(asText(form,'privacy_versione_vista')!==legal.versione||asText(form,'immagini_versione_vista')!==(legal.test?'TEST-COLLAUDO-1':versioneImmagini))return {error:'L’informativa è stata aggiornata. Ricarica la registrazione e leggila nuovamente.'};
-  if(!legal.url||form.get('presa_visione')!=='on'||!['','si','no'].includes(scelta))return {error:'Apri l’informativa e conferma la presa visione.',field:'presa_visione'};
+  const initialLegal=applicationLegalConfig('00000000-0000-4000-8000-000000000001');
+  const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.testMode?await (await import('@/lib/legal-documents')).managedLegal(initialLegal):initialLegal,scelta=imageChoice(form);
+  const imageVersion=legal.testMode?'TEST-COLLAUDO-1':versioneImmagini;
+  if(!legal.configured||asText(form,'statuto_versione_vista')!==legal.statutoVersion||asText(form,'privacy_versione_vista')!==legal.privacyVersion||asText(form,'immagini_versione_vista')!==imageVersion)return {error:'I documenti sono cambiati. Ricarica la registrazione e leggili nuovamente.'};
+  if(form.get('flag_statuto')!=='on'||form.get('flag_privacy')!=='on'||!['si','no'].includes(scelta))return {error:'Conferma la lettura dei documenti e la scelta sulle immagini.'};
+  const required=['nome','cognome','luogo_nascita','indirizzo','cap','comune','telefono','stato_nascita'];
+  const missing=required.find(k=>asText(form,k).length<(k==='telefono'?5:k==='cap'?4:2));
+  const birth=asText(form,'data_nascita');
+  if(!validBirthDate(birth)||missing)return {error:'Completa correttamente i dati della domanda.',field:missing??'data_nascita'};
+  if(minorAge(birth)&&(['nome_tutore','cognome_tutore'].some(k=>asText(form,k).length<2)||!['Madre','Padre','Tutore legale'].includes(asText(form,'parentela_tutore'))))return {error:'Completa i dati del tutore.'};
+  const cf=asText(form,'codice_fiscale').toUpperCase();
+  if(cf&&!validaCF(cf))return {error:'Controlla il codice fiscale.',field:'codice_fiscale'};
+  await compilaProvincia(form,'nascita');
+  if(cf){const check=await verificaAnagrafica(identityFromForm(form));if(check.status==='mismatch')return {error:check.message,field:'codice_fiscale'};}
+  // Prefill only: metadata is user-editable and is validated again by the
+  // authenticated application action and the existing SQL transaction.
+  const fields=['nome','cognome','data_nascita','luogo_nascita','codice_fiscale','indirizzo','cap','comune','telefono','stato_nascita','provincia_nascita','sesso_cf','nome_tutore','cognome_tutore','parentela_tutore','emergenza_nome','emergenza_telefono'];
+  const registration=Object.fromEntries(fields.map(k=>[k,asText(form,k).slice(0,250)]));
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data:{presa_visione:'si',versione_privacy:legal.versione,immagini:scelta,versione_immagini:legal.test?'TEST-COLLAUDO-1':versioneImmagini},emailRedirectTo: callback },
+    options: { data:{presa_visione:'si',versione_privacy:legal.privacyVersion,immagini:scelta,versione_immagini:imageVersion,registrazione_domanda:{...registration,flag_statuto:true,flag_privacy:true,versione_statuto:legal.statutoVersion,versione_privacy:legal.privacyVersion}},emailRedirectTo: callback },
   });
   if (error) return {error:'Registrazione non completata. Controlla i dati o riprova.'};
-  return {next:data.session?'/smista' as const:'/registrati?ok=verifica' as const};
+  return {next:data.session?'/richiesta/nuova' as const:'/registrati?ok=verifica' as const};
 }
 
 export async function loginAction(form: FormData) {
@@ -124,10 +137,16 @@ export async function newPasswordAction(form: FormData) {
 }
 
 export async function saveApplicationAction(form: FormData) {
-  const { supabase, user } = await requireUser();
+  const { supabase, user, pending } = await requireRegistrationUser();
   if (!user.email_confirmed_at) return {error:'Conferma prima l’indirizzo email.'};
+  // A committed submission can lose its HTTP response. Return the existing
+  // practice instead of repeating an immutable SQL transition.
+  const {data:already,error:alreadyError}=await supabase.from('richieste').select('stato').eq('utente_id',user.id).maybeSingle();
+  if(alreadyError)return {error:'Impossibile verificare lo stato della domanda. Riprova.'};
+  if(already&&['inviata','in_verifica','approvata','respinta'].includes(already.stato))return {next:already.stato==='inviata'?'/richiesta/stato?msg=inviata':'/richiesta/stato'};
   const birth = asText(form, 'data_nascita');
   const send = asText(form, 'intent') === 'invia';
+  if(pending&&!send)return {error:'Per completare la registrazione controlla e invia la domanda.'};
   if(!validBirthDate(birth))return {error:'Data di nascita non valida.',field:'data_nascita'};
   const required = ['nome','cognome','luogo_nascita','indirizzo','cap','comune','telefono'];
   const missing=required.find(k=>asText(form,k).length<(k==='telefono'?5:k==='cap'?4:2));

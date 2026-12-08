@@ -97,7 +97,8 @@ export default function GlobalCancelButtons(){
   };
   const onSubmit=(event:SubmitEvent)=>{
    const form=event.target;if(!(form instanceof HTMLFormElement))return;
-   if(!bypass.current&&dirtyForms().some(other=>other!==form)){
+   // A local async save can preserve the other open editor; it does not navigate away.
+   if(!bypass.current&&!form.hasAttribute('data-preserve-other-forms')&&dirtyForms().some(other=>other!==form)){
     event.preventDefault();event.stopImmediatePropagation();
     const submitter=event.submitter as HTMLButtonElement|HTMLInputElement|null;
     ask(()=>{if(form.isConnected){allowedUnloadUntil=Date.now()+1000;form.requestSubmit(submitter??undefined);}},submitter);return;

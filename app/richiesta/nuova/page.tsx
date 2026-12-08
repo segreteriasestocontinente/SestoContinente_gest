@@ -6,10 +6,10 @@ import {versioneImmagini} from '@/lib/scelte';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ApplicationForm from '@/components/ApplicationForm';
-import { queryMessage, requireUser } from '@/lib/security';
+import { queryMessage, requireRegistrationUser } from '@/lib/security';
 export default async function NewRequest({searchParams}:{searchParams:Promise<{msg?:string}>}) {
   const { msg } = await searchParams;
-  const {supabase,user} = await requireUser();
+  const {supabase,user,pending} = await requireRegistrationUser();
   if (!user.email_confirmed_at) return <div className="container narrow"><h1>Verifica prima la tua email</h1><p>Per presentare la richiesta devi confermare l'indirizzo utilizzato nella registrazione.</p><Link href="/accedi">Torna all'accesso</Link></div>;
   const {data:request,error:requestError} = await supabase.from('richieste').select('*').eq('utente_id',user.id).maybeSingle();
   if(requestError)return <div className="container narrow"><h1>Domanda non disponibile</h1><p>Impossibile leggere la pratica. Riprova o contatta la segreteria.</p></div>;
@@ -24,6 +24,6 @@ export default async function NewRequest({searchParams}:{searchParams:Promise<{m
     
     {request?.stato==='integrazione_richiesta' && <div className="notice"><strong>Informazioni richieste dalla segreteria:</strong> {request.nota_pubblica}</div>}
     {msg && <div className="notice error" role="alert">{queryMessage(msg)}</div>}
-    <ApplicationForm saved={request?{...request,flag_statuto:request.versione_statuto===legal.statutoVersion&&request.flag_statuto,flag_privacy:request.versione_privacy===legal.privacyVersion&&request.flag_privacy}:null} sceltaRegistrata={scelta?.versione===(legal.testMode?'TEST-COLLAUDO-1':versioneImmagini)?scelta.scelta:null} sceltaAttesa={scelta?String(scelta.id):null} legalConfigured={legal.configured} testMode={legal.testMode} statutoUrl={legal.statutoUrl} statutoDownloadUrl={publicStatuto().downloadUrl} privacyUrl={legal.privacyUrl} statutoVersion={legal.statutoVersion} privacyVersion={legal.privacyVersion} />
+    <ApplicationForm saved={request?{...request,flag_statuto:request.versione_statuto===legal.statutoVersion&&request.flag_statuto,flag_privacy:request.versione_privacy===legal.privacyVersion&&request.flag_privacy}:pending&&user.user_metadata?.registrazione_domanda?{...user.user_metadata.registrazione_domanda,flag_statuto:user.user_metadata.registrazione_domanda.versione_statuto===legal.statutoVersion,flag_privacy:user.user_metadata.registrazione_domanda.versione_privacy===legal.privacyVersion}:null} sceltaRegistrata={scelta?.versione===(legal.testMode?'TEST-COLLAUDO-1':versioneImmagini)?scelta.scelta:pending?user.user_metadata?.immagini==='si'?true:user.user_metadata?.immagini==='no'?false:null:null} sceltaAttesa={scelta?String(scelta.id):null} legalConfigured={legal.configured} testMode={legal.testMode} statutoUrl={legal.statutoUrl} statutoDownloadUrl={publicStatuto().downloadUrl} privacyUrl={legal.privacyUrl} statutoVersion={legal.statutoVersion} privacyVersion={legal.privacyVersion} registrationPending={pending} />
   </div><AuthIdentity/></div>;
 }

@@ -9,9 +9,11 @@ import {queryMessage} from '@/lib/security';
 import {Alert} from '@/components/ui/Primitives';
 import AuthForm from '@/components/AuthForm';
 import PasswordField from '@/components/PasswordField';
+import {createClient} from '@/lib/supabase/server';
 export default async function Login({searchParams}:{searchParams:Promise<{msg?:string;recupero?:string}>}){
  const [{msg,recupero},access,requestHeaders]=await Promise.all([searchParams,getNavigationAccess(),headers()]);
  if(access.enabled)redirect('/smista');
+ if(access.signedIn){const client=await createClient();const {data:pending}=await client.rpc('registrazione_da_completare');if(pending===true)redirect('/richiesta/nuova');}
  // Il verifier PKCE rimane nei cookie del browser sull'host che avvia il recupero.
  // Dalle alias Vercel iniziamo il flusso sul dominio canonico, senza fidarci
  // dell'header Host per costruire un URL esterno.

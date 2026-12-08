@@ -4,7 +4,8 @@ import { useState,useRef,useEffect,type FormEvent } from 'react';
 import {useRouter} from 'next/navigation';
 import {validBirthDate,minorAge,todayRome,imageChoice} from '@/lib/application-input';
 import {markFormSaved} from '@/lib/dirty-navigation';
-import { saveApplicationAction } from '@/app/actions';
+import { saveApplicationAction,registerAction } from '@/app/actions';
+import PasswordField from '@/components/PasswordField';
 import {validaCF} from '@/lib/codice-fiscale';
 import SceltaImmagini from '@/components/SceltaImmagini';
 import {Button,Alert} from '@/components/ui/Primitives';
@@ -15,7 +16,7 @@ type RequestDraft = {
   telefono: string; nome_tutore: string | null; cognome_tutore: string | null;
   parentela_tutore: string | null; presa_visione: boolean;flag_statuto?:boolean;flag_privacy?:boolean;immagini_scelta?:boolean|null;emergenza_nome?:string;emergenza_telefono?:string;
 };
-export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,legalConfigured,testMode,statutoUrl,statutoDownloadUrl,privacyUrl,statutoVersion,privacyVersion }: {saved?:RequestDraft|null;sceltaRegistrata?:boolean|null;sceltaAttesa?:string|null;legalConfigured:boolean;testMode:boolean;statutoUrl:string;statutoDownloadUrl?:string;privacyUrl:string;statutoVersion:string;privacyVersion:string}) {
+export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,legalConfigured,testMode,statutoUrl,statutoDownloadUrl,privacyUrl,statutoVersion,privacyVersion,registration=false,registrationPending=false }: {saved?:RequestDraft|null;sceltaRegistrata?:boolean|null;sceltaAttesa?:string|null;legalConfigured:boolean;testMode:boolean;statutoUrl:string;statutoDownloadUrl?:string;privacyUrl:string;statutoVersion:string;privacyVersion:string;registration?:boolean;registrationPending?:boolean}) {
   const reviewDialog=useRef<HTMLDialogElement>(null),reviewButton=useRef<HTMLButtonElement>(null),formRef=useRef<HTMLFormElement>(null),reviewTrigger=useRef<HTMLButtonElement|null>(null);
   const [review,setReview]=useState<FormData|null>(null);
   const [birth, setBirth] = useState(saved?.data_nascita ?? '');
@@ -29,7 +30,7 @@ export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,le
   async function persist(form:HTMLFormElement,data:FormData){
    if(submitting.current)return;
    submitting.current=true;setPending(true);setError('');
-   try{const result=await saveApplicationAction(data);if(result.error){setError(result.error);reviewDialog.current?.close();setReview(null);const field=result.field?form.elements.namedItem(result.field):null;requestAnimationFrame(()=>{if(field instanceof HTMLElement)field.focus();else document.getElementById('sc-application-feedback')?.focus();});return;}if(result.next){markFormSaved(form);reviewDialog.current?.close();setReview(null);router.push(result.next);router.refresh();}}
+   try{const result=registration?await registerAction(data):await saveApplicationAction(data);if(result.error){setError(result.error);reviewDialog.current?.close();setReview(null);const field=result.field?form.elements.namedItem(result.field):null;requestAnimationFrame(()=>{if(field instanceof HTMLElement)field.focus();else document.getElementById('sc-application-feedback')?.focus();});return;}if(result.next){markFormSaved(form);reviewDialog.current?.close();setReview(null);router.push(result.next);router.refresh();}}
    catch{setError('Invio non riuscito. I dati compilati sono ancora presenti: riprova o contatta la segreteria.');reviewDialog.current?.close();setReview(null);}
    finally{submitting.current=false;setPending(false);}
   }
@@ -39,7 +40,7 @@ export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,le
    if(!legalConfigured){setError('Statuto e informativa privacy non configurati: contatta la segreteria.');return;}
    if(!validBirthDate(birth)){setError('Controlla la data di nascita.');return;}
    const data=new FormData(form);const button=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;
-   const draft=button?.value==='bozza';data.set('intent',draft?'bozza':'invia');
+   const draft=!registration&&!registrationPending&&button?.value==='bozza';data.set('intent',draft?'bozza':'invia');
    if(draft){await persist(form,data);return;}
    setError('');reviewTrigger.current=button;setReview(data);
   }
@@ -61,7 +62,8 @@ export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,le
     {testMode&&<div className="notice warning" role="status"><strong>COLLAUDO — pratica simulata.</strong> Usa esclusivamente dati inventati. Le dichiarazioni sotto simulano il flusso di adesione: non costituiscono una presa visione di documenti ufficiali.</div>}
     {!legalConfigured&&<div className="notice error" role="alert">Registrazione non disponibile: la segreteria deve configurare statuto e informativa privacy prima di raccogliere le adesioni.</div>}
     <nav className="sc-application-progress" aria-label="Sezioni della domanda"><a href="#dati-persona">1. Dati personali</a><a href="#recapiti">2. Recapiti{minor?' e tutore':''}</a><a href="#dichiarazioni">3. Dichiarazioni</a><span>4. Riepilogo e invio</span></nav>
-    <p className="sc-field-hint">I campi contrassegnati con * sono obbligatori. Puoi salvare una bozza dopo aver compilato i dati richiesti e le dichiarazioni.</p>
+    <p className="sc-field-hint">I campi contrassegnati con * sono obbligatori. {registration?'Compila una sola volta: dopo la verifica email ritroverai questi dati per confermare l’invio.':registrationPending?'Completa la registrazione inviando la domanda.':'Puoi salvare una bozza dopo aver compilato i dati richiesti e le dichiarazioni.'}</p>
+    {registration&&<fieldset className="sc-form-section"><legend>Accesso personale</legend><label>Email *<input name="email" type="email" required autoComplete="email" autoCapitalize="none"/></label><PasswordField newPassword/><PasswordField name="confirm" label="Conferma password" newPassword/></fieldset>}
     <div id="dati-persona" className="section-head"><span className="step">01</span><div><h2>Dati della persona da iscrivere</h2><p className="muted">Se l'allievo è minorenne, inserisci qui i suoi dati.</p></div></div>
     <div className="form-grid">
       <label>Nome *<input name="nome" required minLength={2} defaultValue={saved?.nome}/></label>
@@ -92,12 +94,13 @@ export default function ApplicationForm({ saved,sceltaRegistrata,sceltaAttesa,le
     </fieldset>
     <div id="dichiarazioni" className="section-head"><span className="step">03</span><div><h2>Privacy e dichiarazioni</h2><p className="muted">{testMode?'Ambiente di prova: inserire esclusivamente dati inventati.':'Controlla i dati e le dichiarazioni prima di inviare la richiesta.'}</p></div></div>
     {!testMode&&statutoDownloadUrl&&<p><a href={statutoDownloadUrl}>Scarica lo Statuto (PDF)</a></p>}
+    {!testMode&&privacyUrl.startsWith('/informativa-privacy?versione=')&&<p><a href={'/informativa-privacy/download?versione='+encodeURIComponent(privacyVersion)}>Scarica l’informativa privacy · {privacyVersion}</a></p>}
     <label className="check-label"><input name="flag_statuto" type="checkbox" required defaultChecked={saved?.flag_statuto??false}/><span>{testMode?"Simulo la presa visione dello ":"Dichiaro di aver preso visione dello "}{statutoUrl?<a href={statutoUrl} target="_blank" rel="noopener noreferrer">{testMode?"Statuto di prova":"Statuto associativo"}</a>:<strong>Statuto non disponibile</strong>}{testMode?" (solo collaudo).":" e di accettarne le disposizioni."} *</span></label>
     <label className="check-label"><input name="flag_privacy" type="checkbox" required defaultChecked={saved?.flag_privacy??false}/><span>{testMode?"Simulo la lettura dell’":"Dichiaro di aver ricevuto e letto l’"}{privacyUrl?<a href={privacyUrl} target="_blank" rel="noopener noreferrer">{testMode?"informativa di prova":"informativa privacy"}</a>:<strong>informativa non disponibile</strong>}{testMode?" (solo collaudo).":" e confermo il trattamento dei dati personali necessario alla gestione della domanda e del rapporto associativo, secondo quanto indicato nell’informativa."} *</span></label>
     <SceltaImmagini value={sceltaRegistrata} test={testMode} applicantMinor={minor} expectedId={sceltaAttesa??null}/>
     </fieldset>
     <div aria-live="polite" id="sc-application-feedback" tabIndex={-1}>{error&&<p className="notice error" role="alert">{error}</p>}{pending&&<p>Salvataggio in corso…</p>}</div>
-    <div className="form-actions"><button className="button ghost" type="submit" name="intent" value="bozza" disabled={pending||cfBlocked||!legalConfigured}>Salva bozza</button><button className="button" type="submit" name="intent" value="invia" disabled={pending||cfBlocked||!legalConfigured}>Controlla e invia</button><a className="button ghost" href="/richiesta/stato">Torna alla domanda</a></div>
+    <div className="form-actions">{!registration&&!registrationPending&&<button className="button ghost" type="submit" name="intent" value="bozza" disabled={pending||cfBlocked||!legalConfigured}>Salva bozza</button>}<button className="button" type="submit" name="intent" value="invia" disabled={pending||cfBlocked||!legalConfigured}>{registration?'Controlla e verifica email':'Controlla e invia'}</button>{!registration&&!registrationPending&&<a className="button ghost" href="/richiesta/stato">Torna alla domanda</a>}</div>
   </form>
-  {review&&<dialog ref={reviewDialog} className="sc-editor-dialog sc-editor-modal sc-application-review" aria-labelledby="sc-review-title" onCancel={e=>{e.preventDefault();closeReview();}}><div className="sc-editor-inner"><header className="sc-editor-header"><h2 id="sc-review-title">Riepilogo della domanda</h2></header><div className="sc-editor-body"><p>Controlla i dati e le dichiarazioni. La segreteria riceverà la domanda solo dopo la conferma.</p>{testMode&&<Alert tone="warning">COLLAUDO — invio simulato.</Alert>}<dl className="sc-review-list">{reviewRows.map(([label,content])=><div key={label}><dt>{label}</dt><dd>{content||'Non indicato'}</dd></div>)}</dl><div className="sc-form-actions"><button ref={reviewButton} className="sc-button sc-button-secondary" type="button" disabled={pending} onClick={closeReview}>Torna a modificare</button><Button type="button" disabled={pending} onClick={()=>{if(formRef.current&&review)void persist(formRef.current,review);}}>{pending?'Invio in corso…':'Conferma e invia alla segreteria'}</Button></div></div></div></dialog>}</>;
+  {review&&<dialog ref={reviewDialog} className="sc-editor-dialog sc-editor-modal sc-application-review" aria-labelledby="sc-review-title" onCancel={e=>{e.preventDefault();closeReview();}}><div className="sc-editor-inner"><header className="sc-editor-header"><h2 id="sc-review-title">Riepilogo della domanda</h2></header><div className="sc-editor-body"><p>{registration?'Controlla i dati. Dopo la verifica email potrai trasmettere la domanda alla segreteria.':'Controlla i dati e le dichiarazioni. La segreteria riceverà la domanda solo dopo la conferma.'}</p>{testMode&&<Alert tone="warning">COLLAUDO — invio simulato.</Alert>}<dl className="sc-review-list">{reviewRows.map(([label,content])=><div key={label}><dt>{label}</dt><dd>{content||'Non indicato'}</dd></div>)}</dl><div className="sc-form-actions"><button ref={reviewButton} className="sc-button sc-button-secondary" type="button" disabled={pending} onClick={closeReview}>Torna a modificare</button><Button type="button" disabled={pending} onClick={()=>{if(formRef.current&&review)void persist(formRef.current,review);}}>{pending?'Invio in corso…':registration?'Crea account e verifica email':'Conferma e invia alla segreteria'}</Button></div></div></div></dialog>}</>;
 }

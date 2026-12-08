@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
-import { requireUser } from '@/lib/security';
+import { requireRegistrationUser } from '@/lib/security';
 export default async function Smista() {
-  const { supabase, user } = await requireUser();
+  const { supabase, user, pending } = await requireRegistrationUser();
+  if(pending)redirect('/richiesta/nuova');
   const { data: roles, error: rolesError } = await supabase.from('ruoli_utente').select('ruolo').eq('utente_id',user.id);
   if (rolesError) redirect('/?msg=instradamento');
   if (roles?.some(role => ['amministratore','segreteria'].includes(role.ruolo))) redirect('/gestionale');

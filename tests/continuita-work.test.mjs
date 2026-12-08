@@ -73,5 +73,5 @@ test('Informative: pubblicazione admin, archivio privato e versioni append-only'
  assert.match(action,/await requireAdmin\(\)/);assert.match(legal,/public:false/);assert.match(legal,/upsert:false/);
  assert.match(legal,/current.version!==expected/);assert.match(legal,/validVersion\(version\)/);
  assert.match(read('app/actions.ts'),/managedLegal\(initialLegal\)/);
- assert.match(read('app/registrati/page.tsx'),/managedRegistration\(initialLegal\)/);
+ assert.match(read('app/registrati/page.tsx'),/managedLegal\(initial\)/);
 });

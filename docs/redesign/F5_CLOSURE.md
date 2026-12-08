@@ -78,3 +78,7 @@ La migrazione `20261126172500_serializza_prenotazioni_guidate.sql` aggiorna escl
 
 ## PR #18 — unicità e integrità (solo laboratorio)
 - `20261129191500_prevenzione_duplicati_integrita.sql`: copia byte-per-byte del candidato atomico P0_UNICITA_CONSOLIDATA_QA.sql; applicazione automatica esclusivamente con Supabase locale in CI; nessuna autorizzazione al deploy o db push hosted. Verificare registro migrazioni locale, RLS, dati storici, compatibilità e restore. La procedura documentale necessita chiave service role solo server; non attivare senza preflight. I dati storici non sono riscritti o cancellati. Le impronte dei file storici richiedono riconciliazione separata. RPC prestazionali OFF/OFF.
+
+## Registrazione unificata 08/12/2026
+
+- `20261208110000_registrazione_unificata_gate.sql`: crea un marcatore solo per i nuovi account, limita l'accesso operativo fino all'invio della domanda e conserva senza modifiche gli account preesistenti. La RPC esistente completa la domanda nella stessa transazione; nessuna cancellazione di dati. Applicata e verificata nel LAB esistente con transazioni sintetiche annullate; produzione invariata. Il rollback richiede preservare il blocco degli account nati dopo la migrazione fino a un percorso di completamento compatibile.

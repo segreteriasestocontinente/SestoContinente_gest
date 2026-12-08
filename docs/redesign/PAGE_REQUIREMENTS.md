@@ -10,6 +10,7 @@ Inventario ricavato dall'albero Git ricorsivo non troncato: 229 blob, 48 page, 7
 | `app/gestionale/adesioni-da-gestire/page.tsx` | `/gestionale/adesioni-da-gestire` | staff; adesioni manuali e tesseramenti mancanti | Implementata, collaudo specifico in corso |
 | `app/gestionale/amministrazione-dati/statuto-privacy/page.tsx` | `/gestionale/amministrazione-dati/statuto-privacy` | solo amministratore; pubblicazione versionata | Implementata, collaudo specifico in corso |
 | `app/informativa-privacy/page.tsx` | `/informativa-privacy` | pubblico; sola lettura informativa versionata | Implementata, collaudo specifico in corso |
+| `app/informativa-privacy/download/route.ts` | `/informativa-privacy/download` | pubblico; download della versione ufficiale richiesta | Verifica locale 08/12/2026 |
 | `app/accedi/page.tsx` | `/accedi` | pubblico/auth/redirect da verificare | Da analizzare nel dettaglio |
 | `app/api/cron/promemoria/route.ts` | `/api/cron/promemoria` | cron protetto da verificare | Da analizzare nel dettaglio |
 | `app/area-personale/certificato/page.tsx` | `/area-personale/certificato` | richiedente/utente; verificare guard | Da analizzare nel dettaglio |

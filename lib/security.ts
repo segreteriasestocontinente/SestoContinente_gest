@@ -56,6 +56,21 @@ export async function requireUser() {
   if(statusError||enabled!==true)redirect('/accedi?msg=account_disattivato');
   return { supabase, user };
 }
+/** Allows an unfinished signup to reach only its application form and submit action. */
+export async function requireRegistrationUser(){
+ const supabase=await createClient();
+ const {data:{user},error}=await supabase.auth.getUser();
+ if(error||!user)redirect('/accedi?msg=account');
+ const {data:pending,error:pendingError}=await supabase.rpc('registrazione_da_completare');
+ if(pendingError)redirect('/accedi?msg=account_disattivato');
+ if(pending===true){
+  if(!user.email_confirmed_at)redirect('/registrati?ok=verifica');
+  return {supabase,user,pending:true};
+ }
+ const {data:enabled,error:statusError}=await supabase.rpc('account_corrente_abilitato');
+ if(statusError||enabled!==true)redirect('/accedi?msg=account_disattivato');
+ return {supabase,user,pending:false};
+}
 export async function requireStaff() {
   const { supabase, user } = await requireUser();
   const { data, error } = await supabase.from('ruoli_utente').select('ruolo').eq('utente_id', user.id);

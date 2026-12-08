@@ -1,7 +1,6 @@
 'use server';
 import {requireStaff} from '@/lib/security';
 import {revalidatePath} from 'next/cache';
-import {redirect} from 'next/navigation';
 import {isGuidedKind} from '@/lib/adhesion-workflow';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export async function guidedAdhesionAction(form:FormData){
@@ -19,5 +18,7 @@ export async function guidedAdhesionAction(form:FormData){
  }
  if(!data||!uuid.test(String(data.id??''))||data.persona_id!==persona||data.stagione_id!==stagione||data.tipo!==tipo||data.stato!==(transition?'attiva':'da_perfezionare')||(transition&&data.id!==id))return {error:'Esito non verificabile. Controlla la scheda prima di riprovare.',href:'/gestionale/soci/'+persona+'?tab=adesioni'};
  revalidatePath('/gestionale/soci');revalidatePath('/gestionale/soci/'+persona);revalidatePath('/gestionale/moduli/adesioni');revalidatePath('/gestionale/adesioni-da-gestire');revalidatePath('/gestionale/corsi');revalidatePath('/area-personale');
- redirect('/gestionale/soci/'+persona+'?tab=adesioni&msg='+(transition?'adesione_attivata':'adesione_creata'));
+ // The client EditForm needs a normal resolved result. A redirect thrown here
+ // is caught as a failed save even after the database transaction committed.
+ return;
 }
