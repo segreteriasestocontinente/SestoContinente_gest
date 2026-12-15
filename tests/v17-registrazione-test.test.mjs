@@ -44,3 +44,21 @@ test('Un documento ufficiale configurato resta consultabile senza sbloccare ades
  assert.match(form,/statutoUrl=\{legal.statutoUrl\}/);
  assert.match(form,/privacyUrl=\{legal.privacyUrl\}/);
 });
+
+test('LAB: official document presentation is isolated from acceptance and other environments',()=>{
+ const enabled=exports.labOfficialLegalEnabled;
+ const lab={SESTO_TEST_MODE:'true',NEXT_PUBLIC_SUPABASE_URL:'https://tnqjajxtzngcadnqjbue.supabase.co'};
+ assert.equal(enabled(lab),true);
+ assert.equal(enabled({...lab,SESTO_TEST_MODE:'false'}),false);
+ assert.equal(enabled({...lab,NEXT_PUBLIC_SUPABASE_URL:'https://example.supabase.co'}),false);
+ assert.equal(enabled({SESTO_TEST_MODE:'true'}),false);
+ assert.equal(config(a,lab).testMode,true);
+ assert.equal(config(a,lab).statutoVersion,'TEST-COLLAUDO-1');
+ assert.equal(config(a,lab).privacyVersion,'TEST-COLLAUDO-1');
+ const page=read('app/richiesta/documenti-test/page.tsx');
+ assert.match(page,/labOfficialLegalEnabled\(\)/);
+ assert.match(page,/seedPrivacy\.body/);
+ assert.match(page,/statuto_2024\.pdf/);
+ assert.match(page,/non costituiscono adesioni o accettazioni reali/);
+ assert.match(read('app/registrati/informativa-test/page.tsx'),/labOfficialLegalEnabled\(\).*redirect/);
+});

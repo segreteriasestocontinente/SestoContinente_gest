@@ -15,3 +15,9 @@ export function applicationLegalConfig(userId: string, env: Record<string,string
 export function isTestApplication(r:{versione_statuto?:string|null;versione_privacy?:string|null}){
  return [r.versione_statuto,r.versione_privacy].some(v=>v?.startsWith('TEST-COLLAUDO-'));
 }
+
+// Display-only exception: the approved legal texts are available solely in the isolated LAB.
+// Acceptance versions and all test-mode safety guards remain unchanged.
+export function labOfficialLegalEnabled(env:Record<string,string|undefined>=process.env):boolean{
+ return env.SESTO_TEST_MODE?.trim().toLowerCase()==='true'&&env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/,'')==='https://tnqjajxtzngcadnqjbue.supabase.co';
+}
