@@ -15,7 +15,7 @@ export function Button({ variant = 'primary', icon, children, className = '', ty
 }
 export function ButtonLink({ href, children, icon, variant = 'primary', className = '' }: { href: string; children: ReactNode; icon?: IconName; variant?: ButtonVariant; className?: string }) {
   // Download endpoints are not React Server Component pages.
-  if(/^\/gestionale\/(?:esporta\/|importazione\/modello(?:\?|$)|corsi\/[^/]+\/stampe(?:\?|$))/.test(href))return <a href={href} className={buttonClass(variant,className)}>{icon && <Icon name={icon}/>} {children}</a>;
+  if(/^\/gestionale\/(?:esporta\/|importazione\/modello(?:\?|$)|corsi\/[^/]+\/stampe(?:\?|$))/.test(href)||/^\/area-personale\/cda-v14\/documento(?:\?|$)/.test(href))return <a href={href} className={buttonClass(variant,className)}>{icon && <Icon name={icon}/>} {children}</a>;
   return <Link href={href} prefetch={privateNavigation(href)?false:undefined} className={buttonClass(variant, className)}>{icon && <Icon name={icon}/>} {children}</Link>;
 }
 export function PageHeader({ title, description, eyebrow, actions, area, icon, marine = false }: { title: string; description?: string; eyebrow?: string; actions?: ReactNode; area?: Area; icon?: IconName; marine?: boolean }) {

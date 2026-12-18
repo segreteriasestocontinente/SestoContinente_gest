@@ -2,6 +2,9 @@ import {createHash} from 'node:crypto';
 import {applicationLegalConfig} from './application-config';
 type Env=Record<string,string|undefined>;
 const maxBytes=20*1024*1024;
+// Il server pubblico dell'associazione può trasmettere lentamente il PDF;
+// il limite resta finito e si aggiunge ai controlli su dimensione, hash e redirect.
+const fetchTimeoutMs=120*1000;
 const hashPattern=/^[a-f0-9]{64}$/i;
 // Only the approved association website's statute PDF directory is eligible.
 // No caller-controlled URL, credentials, query, redirect or private storage access.
@@ -22,7 +25,7 @@ export async function verifiedStatuto(version:string,env:Env=process.env,fetcher
  const cfg=publicStatuto(env),pin=env.STATUTO_SHA256?.trim().toLowerCase()??'';
  if(!cfg.downloadUrl||version!==cfg.version)return null;
  try{
-  const response=await fetcher(cfg.url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Accept:'application/pdf'}});
+  const response=await fetcher(cfg.url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(fetchTimeoutMs),headers:{Accept:'application/pdf'}});
   if(!response.ok||!response.body||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/pdf')return null;
   const length=response.headers.get('content-length');
   if(length!==null&&(!/^\d+$/.test(length)||Number(length)>maxBytes))return null;

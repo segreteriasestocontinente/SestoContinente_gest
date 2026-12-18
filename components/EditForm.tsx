@@ -5,7 +5,8 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {markFormSaved} from '@/lib/dirty-navigation';
 export type EditFailure={error:string;field?:string;href?:string};
-export default function EditForm({action,children,className='stack',identifyRequest=false,successHref,showValidationErrors=false,resetOnSuccess=false}:{resetOnSuccess?:boolean;showValidationErrors?:boolean;successHref?:string;identifyRequest?:boolean;action:(data:FormData)=>Promise<void|EditFailure>;children:ReactNode;className?:string}){
+type EditSuccess={next:string;error?:never};
+export default function EditForm({action,children,className='stack',identifyRequest=false,successHref,showValidationErrors=false,resetOnSuccess=false}:{resetOnSuccess?:boolean;showValidationErrors?:boolean;successHref?:string;identifyRequest?:boolean;action:(data:FormData)=>Promise<void|EditFailure|EditSuccess>;children:ReactNode;className?:string}){
  const router=useRouter();
  const busy=useRef(false);
  const requestId=useRef<string | null>(null);
@@ -24,14 +25,15 @@ export default function EditForm({action,children,className='stack',identifyRequ
   busy.current=true;setPending(true);setFailure(undefined);setInvalid(false);
   try{
    const response=await action(data);
-   if(response){
+   if(response&&'error' in response&&response.error){
     const field=response.field?form.elements.namedItem(response.field):null;
     setAnchor(field instanceof HTMLElement?field.closest<HTMLElement>('.sc-field')??field.closest('label'):null);
     setFailure(response);
    }else{
     if(resetOnSuccess){form.reset();requestId.current=null;}
     markFormSaved(form);
-    if(successHref)router.replace(successHref);
+    const destination=response&&'next' in response?response.next:successHref;
+    if(destination)router.replace(destination);
     if(successHref&&resetOnSuccess)router.refresh();
    }
   }catch{setAnchor(null);setFailure({error:'Salvataggio non riuscito. Puoi riprovare conservando i dati inseriti.'});}

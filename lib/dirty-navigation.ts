@@ -38,7 +38,7 @@ export function snapshot(form:HTMLFormElement,initial=false):Snapshot{
 export function reconcile(form:HTMLFormElement,baseline:Snapshot){
  const current=new Set(controls(form));
  for(const el of baseline.keys())if(!current.has(el))baseline.delete(el);
- for(const el of current)if(!baseline.has(el))baseline.set(el,initialValue(el));
+ for(const el of current)if(!baseline.has(el))baseline.set(el,controlValue(el));
 }
 export function isDirty(form:HTMLFormElement,baseline:Snapshot){
  reconcile(form,baseline);

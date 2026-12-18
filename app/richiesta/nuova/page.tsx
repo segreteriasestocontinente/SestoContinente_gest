@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ApplicationForm from '@/components/ApplicationForm';
 import { queryMessage, requireRegistrationUser } from '@/lib/security';
+import {formatValue} from '@/lib/format';
 export default async function NewRequest({searchParams}:{searchParams:Promise<{msg?:string}>}) {
   const { msg } = await searchParams;
   const {supabase,user,pending} = await requireRegistrationUser();
@@ -14,6 +15,11 @@ export default async function NewRequest({searchParams}:{searchParams:Promise<{m
   const {data:request,error:requestError} = await supabase.from('richieste').select('*').eq('utente_id',user.id).maybeSingle();
   if(requestError)return <div className="container narrow"><h1>Domanda non disponibile</h1><p>Impossibile leggere la pratica. Riprova o contatta la segreteria.</p></div>;
   if (request && !['bozza','integrazione_richiesta'].includes(request.stato)) redirect('/richiesta/stato');
+  const {data:courseData,error:courseError}=await supabase.rpc('corsi_per_domanda');
+  if(courseError)return <div className="container narrow"><h1>Catalogo corsi non disponibile</h1><p>Impossibile verificare le edizioni selezionabili. Riprova prima di salvare la domanda.</p></div>;
+  const courses=(courseData??[]).map((c:{edizione_id:string;nome:string;inizio:string;fine:string;aperto:boolean})=>({id:c.edizione_id,label:`${c.nome} · ${formatValue(c.inizio)} – ${formatValue(c.fine)}${c.aperto?'':' · scelta già salvata, edizione non più aperta'}`}));
+  const enteResult=request?.ente_appartenenza_id?await supabase.from('enti_appartenenza').select('id,nome,comune').eq('id',request.ente_appartenenza_id).maybeSingle():{data:null,error:null};
+  if(enteResult.error)return <div className="container narrow"><h1>Ente non disponibile</h1><p>Impossibile leggere l’ente collegato alla domanda. Riprova.</p></div>;
   const initialLegal=applicationLegalConfig(user.id);
   const legal=process.env.SESTO_LEGAL_MANAGED==='true'&&!initialLegal.testMode?await (await import('@/lib/legal-documents')).managedLegal(initialLegal):initialLegal;
   const {data:scelta,error:sceltaError}=await supabase.from('scelte_iscrizione').select('id,scelta,versione').eq('utente_id',user.id).eq('tipo','immagini').order('id',{ascending:false}).limit(1).maybeSingle();
@@ -24,6 +30,6 @@ export default async function NewRequest({searchParams}:{searchParams:Promise<{m
     
     {request?.stato==='integrazione_richiesta' && <div className="notice"><strong>Informazioni richieste dalla segreteria:</strong> {request.nota_pubblica}</div>}
     {msg && <div className="notice error" role="alert">{queryMessage(msg)}</div>}
-    <ApplicationForm saved={request?{...request,flag_statuto:request.versione_statuto===legal.statutoVersion&&request.flag_statuto,flag_privacy:request.versione_privacy===legal.privacyVersion&&request.flag_privacy}:pending&&user.user_metadata?.registrazione_domanda?{...user.user_metadata.registrazione_domanda,flag_statuto:user.user_metadata.registrazione_domanda.versione_statuto===legal.statutoVersion,flag_privacy:user.user_metadata.registrazione_domanda.versione_privacy===legal.privacyVersion}:null} sceltaRegistrata={scelta?.versione===(legal.testMode?'TEST-COLLAUDO-1':versioneImmagini)?scelta.scelta:pending?user.user_metadata?.immagini==='si'?true:user.user_metadata?.immagini==='no'?false:null:null} sceltaAttesa={scelta?String(scelta.id):null} legalConfigured={legal.configured} testMode={legal.testMode} statutoUrl={legal.statutoUrl} statutoDownloadUrl={publicStatuto().downloadUrl} privacyUrl={legal.privacyUrl} statutoVersion={legal.statutoVersion} privacyVersion={legal.privacyVersion} registrationPending={pending} />
+    <ApplicationForm saved={request?{...request,flag_statuto:request.versione_statuto===legal.statutoVersion&&request.flag_statuto,flag_privacy:request.versione_privacy===legal.privacyVersion&&request.flag_privacy}:pending&&user.user_metadata?.registrazione_domanda?{...user.user_metadata.registrazione_domanda,flag_statuto:user.user_metadata.registrazione_domanda.versione_statuto===legal.statutoVersion,flag_privacy:user.user_metadata.registrazione_domanda.versione_privacy===legal.privacyVersion}:null} initialEnte={enteResult.data} courses={courses} sceltaRegistrata={scelta?.versione===(legal.testMode?'TEST-COLLAUDO-1':versioneImmagini)?scelta.scelta:pending?user.user_metadata?.immagini==='si'?true:user.user_metadata?.immagini==='no'?false:null:null} sceltaAttesa={scelta?String(scelta.id):null} legalConfigured={legal.configured} testMode={legal.testMode} statutoUrl={legal.statutoUrl} statutoDownloadUrl={publicStatuto().downloadUrl} privacyUrl={legal.privacyUrl} statutoVersion={legal.statutoVersion} privacyVersion={legal.privacyVersion} registrationPending={pending} />
   </div><AuthIdentity/></div>;
 }

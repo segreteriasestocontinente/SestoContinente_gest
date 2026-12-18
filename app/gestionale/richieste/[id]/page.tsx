@@ -1,3 +1,6 @@
+import {AssociationStatus} from '@/components/CourseEnrollmentStatus';
+import {assignCourseLearner} from '@/app/istruttore/corsi/actions';
+import EditForm from '@/components/EditForm';
 import {PageHeader,StatusBadge,Alert,ButtonLink} from '@/components/ui/Primitives';
 import {Pagination} from '@/components/ui/DataTable';
 import ActionForm from '@/components/ui/ActionForm';
@@ -21,9 +24,16 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
   const {id}=await params;
   const {msg,p}=await searchParams;const page=pageNumber(p),size=30;
   const {supabase}=await requireStaff();
-  const {data:r,error:requestError}=await supabase.from('richieste').select('*').eq('id',id).maybeSingle();
+  const {data:r,error:requestError}=await supabase.from('richieste').select('*,ente_appartenenza:ente_appartenenza_id(nome,comune),corso_edizione:corso_edizione_id(nome)').eq('id',id).maybeSingle();
   if(requestError)return <Alert tone="danger" announce>Impossibile leggere la pratica. Riprova.</Alert>;
   if(!r) notFound();
+  const available=r.inviata_il&&r.stato!=='respinta';
+  const [ratificationRead,courseOptions,provisional]=await Promise.all([
+   available?supabase.rpc('stati_ratifica_domande',{p_domande:[r.id]}):Promise.resolve({data:null,error:null}),
+   available&&!r.corso_edizione_id?supabase.from('edizioni_corsi').select('id,nome,inizio').in('stato',['programmato','attivo']).order('inizio').order('id').limit(100):Promise.resolve({data:[],error:null}),
+   ['inviata','in_verifica'].includes(r.stato)?supabase.rpc('anagrafica_provvisoria_domanda',{p_domanda:r.id}):Promise.resolve({data:null,error:null}),
+  ]);
+  const ratification=ratificationRead.data?.[0];
   const testMode=isTestApplication(r);
   const checks:ReviewCheck[]=[];
   let existingPerson:ExistingPersonMatch|undefined;
@@ -36,7 +46,15 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     const duplicate=duplicateCheck([cf.count,identity.count],Boolean(cf.error||identity.error));
     if(!cf.error&&!identity.error&&cf.count===1&&identity.count===1&&r.codice_fiscale&&r.nome&&r.cognome&&r.data_nascita){
       const match=await supabase.from('persone').select('id,nome,cognome,data_nascita,codice_fiscale,luogo_nascita').ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita).maybeSingle();
-      if(!match.error&&match.data){existingPerson=match.data;duplicate.status='ok';duplicate.detail=minorAge(r.data_nascita)?'Anagrafica del minore individuata. Il database richiede un tutore già collegato all’account e una relazione di tutela registrata.':'Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
+      if(!match.error&&match.data&&provisional.data===match.data.id){duplicate.status='ok';duplicate.detail='Anagrafica già predisposta per questa domanda. Il collegamento sarà registrato con l’approvazione.';}
+      else if(!match.error&&match.data){existingPerson=match.data;duplicate.status='ok';duplicate.detail=minorAge(r.data_nascita)?'Anagrafica del minore individuata. Il database richiede un tutore già collegato all’account e una relazione di tutela registrata.':'Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
+    }
+    if(!minorAge(r.data_nascita??'')){
+      const {data:owners,error:ownersError}=await supabase.from('collegamenti_persone').select('persona_id').eq('utente_id',r.utente_id).eq('relazione','titolare');
+      if(ownersError)duplicate.status='unknown',duplicate.detail='Collegamenti dell’account non verificabili. Riprova prima di approvare.';
+      else if(owners?.some(owner=>owner.persona_id!==(existingPerson?.id??provisional.data))){
+        duplicate.status='blocked';duplicate.detail='L’account è già intestato a un adulto diverso da quello della domanda. Verifica e correggi il collegamento oppure chiedi una domanda da un account personale distinto.';
+      }
     }
     checks.push(declarationCheck(r),seasonCheck(season.count,Boolean(season.error)),duplicate);
   }
@@ -55,6 +73,12 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     {msg && (msg!=='approvata'||r.stato==='approvata') && <p role="status" className={`notice ${['presa','approvata','integrazione','respinta'].includes(msg)?'success':'error'}`}>{msg==='approvata'&&testMode?'Domanda di collaudo approvata. Anagrafica associata nel database: si tratta di una simulazione.':queryMessage(msg)}</p>}
     <div className="sc-review-sections">
       <section className="sc-card sc-review-wide sc-review-priority"><h2>Riepilogo e gestione della pratica</h2><Row label="Data invio" value={formatDate(r.inviata_il)}/><Row label="Ultimo aggiornamento" value={dataOra(r.modificato_il)}/>
+      {available&&<Row label="Stato associativo" value={<AssociationStatus status={ratification?.stato_associativo}/>}/>}
+      {ratification?.data_ratifica&&<Row label="Data delibera" value={formatDate(ratification.data_ratifica)}/>}
+      {available&&!r.corso_edizione_id&&(courseOptions.error?<Alert tone="warning">Corsi non verificabili.</Alert>:Boolean(courseOptions.data?.length)&&<details><summary>Assegna a un corso</summary>
+       <EditForm action={assignCourseLearner} className="stack"><input type="hidden" name="richiesta_id" value={r.id}/><input type="hidden" name="origine" value="segreteria"/>
+        <label>Corso<select name="edizione_id" defaultValue="" required><option value="">Seleziona</option>{courseOptions.data?.map(e=><option key={e.id} value={e.id}>{e.nome} · {formatDate(e.inizio)}</option>)}</select></label>
+        <button className="button">Assegna al corso</button></EditForm></details>)}
       {r.stato==='inviata'&&<p className="muted">Esamina i dati e registra la decisione direttamente. La presa in carico viene tracciata nella stessa operazione. Se preferisci rinviare la decisione, puoi prendere in carico la pratica separatamente.</p>}
       {(r.stato==='inviata'||r.stato==='in_verifica')&&<ApplicationReviewForm key={r.id+'-'+r.modificato_il} id={r.id} expectedState={r.stato} expectedModified={r.modificato_il} testMode={testMode} checks={checks} existingPerson={existingPerson}/>}
       {r.stato==='inviata'&&<details><summary>Prendi in carico senza decidere ora</summary><ActionForm action={takeApplicationAction} className="actions"><input type="hidden" name="id" value={id}/><button type="submit" className="sc-button sc-button-secondary">Prendi in carico</button></ActionForm></details>}
@@ -63,7 +87,7 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
       {r.stato==='integrazione_richiesta'&&<p>In attesa delle integrazioni del richiedente.</p>}{r.stato==='bozza'&&<p>La domanda non è ancora stata inviata.</p>}
       </section>
       <section className="sc-card"><h2>Dati anagrafici</h2><Row label="Nome" value={r.nome+' '+r.cognome}/><Row label="Data di nascita" value={formatDate(r.data_nascita)}/><Row label="Comune / luogo di nascita" value={r.luogo_nascita}/><Row label="Provincia e Stato" value={[r.provincia_nascita,r.stato_nascita].filter(Boolean).join(' · ')}/><Row label="Sesso per CF" value={r.sesso_cf}/><Row label="Codice fiscale" value={r.codice_fiscale??'Non acquisito'}/></section>
-      <section className="sc-card"><h2>Residenza e recapiti</h2><Row label="Residenza" value={[r.indirizzo,r.cap,r.comune].filter(Boolean).join(' · ')}/><Row label="Telefono" value={r.telefono}/><Row label="Contatto di emergenza" value={[r.emergenza_nome,r.emergenza_telefono].filter(Boolean).join(' · ')||'Non acquisito'}/><h3>Tutore o rappresentante</h3><Row label="Tutore" value={r.nome_tutore?r.nome_tutore+' '+r.cognome_tutore+' ('+r.parentela_tutore+')':minorAge(r.data_nascita??'')?'Non acquisito':'Non applicabile'}/></section>
+      <section className="sc-card"><h2>Residenza e recapiti</h2><Row label="Residenza" value={[r.indirizzo,r.cap,r.comune].filter(Boolean).join(' · ')}/><Row label="Telefono" value={r.telefono}/><Row label="Ente di appartenenza" value={r.ente_appartenenza?[r.ente_appartenenza.nome,r.ente_appartenenza.comune].filter(Boolean).join(' · '):'Nessun ente selezionato'}/><Row label="Contatto di emergenza" value={[r.emergenza_nome,r.emergenza_telefono].filter(Boolean).join(' · ')||'Non acquisito'}/><Row label="Corso facoltativo" value={r.corso_edizione?.nome??'Nessun corso selezionato'}/>{r.corso_edizione_id&&<div className="stack"><p className="tiny muted">Pre-iscrizione: non modifica lo stato associativo e non abilita la frequenza. {r.stato==='approvata'?'Apri il corso per registrare esplicitamente la richiesta del corsista.':'È già visibile per l’organizzazione mentre la domanda è in istruttoria.'}</p><ButtonLink href={'/gestionale/corsi/'+r.corso_edizione_id+'?tab=allievi'} variant="secondary">Apri pre-iscrizioni del corso</ButtonLink></div>}<h3>Tutore o rappresentante</h3><Row label="Tutore" value={r.nome_tutore?r.nome_tutore+' '+r.cognome_tutore+' ('+r.parentela_tutore+')':minorAge(r.data_nascita??'')?'Non acquisito':'Non applicabile'}/></section>
       <section className="sc-card"><h2>Documenti</h2><p className="tiny muted">Documenti dell’account richiedente non collegati ad altre persone. Non sono necessariamente allegati alla singola pratica.</p>{documents.error?<Alert tone="warning">Elenco non disponibile.</Alert>:documents.data?.length?<ul>{documents.data.map(doc=><li key={doc.id}><Link prefetch={false} href={'/documenti/'+doc.id}>{doc.nome}</Link> · {doc.categoria}</li>)}</ul>:<p>Nessun documento collegato all’account.</p>}{!documents.error&&(documents.count??0)>20&&<p>Primi 20 documenti su {documents.count}. Consulta l’archivio autorizzato.</p>}<Link prefetch={false} href="/documenti">Apri archivio documenti</Link></section>
       <section className="sc-card"><h2>Dichiarazioni e consensi</h2><Row label="Presa visione" value={r.presa_visione?(testMode?'Simulata (collaudo)':'Registrata'):'Non registrata'}/><Row label="Statuto" value={r.flag_statuto?(r.versione_statuto??'Versione mancante'):'Non registrato'}/><Dichiarazioni dati={r}/></section>
       <section className="sc-card sc-review-wide"><h2>Comunicazioni</h2>{r.nota_pubblica?<p>{r.nota_pubblica}</p>:<p>Nessun messaggio al richiedente registrato nella pratica.</p>}</section>

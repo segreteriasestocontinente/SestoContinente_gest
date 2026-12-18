@@ -2,6 +2,9 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // ExcelJS e unzipper restano moduli Node: il loro ramo S3 opzionale non deve
+  // essere risolto da Turbopack durante la build delle route di importazione.
+  serverExternalPackages:['exceljs','unzipper'],
   experimental:{serverActions:{bodySizeLimit: "4mb"}},
   async headers(){
     return [

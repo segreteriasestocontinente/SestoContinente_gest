@@ -59,7 +59,7 @@ export default function GlobalCancelButtons(){
   const scan=()=>{
    for(const form of document.querySelectorAll<HTMLFormElement>('form')){
     if(!trackedForm(form))continue;
-    if(!baselines.has(form))baselines.set(form,snapshot(form,true));
+    if(!baselines.has(form))baselines.set(form,snapshot(form));
     else reconcile(form,baselines.get(form)!);
     installCancel(form);
    }
@@ -121,7 +121,7 @@ export default function GlobalCancelButtons(){
   const onInput=(event:Event)=>{
    const el=event.target;
    if(el instanceof HTMLInputElement||el instanceof HTMLSelectElement||el instanceof HTMLTextAreaElement){
-    const form=el.form;if(form&&trackedForm(form)&&!baselines.has(form))baselines.set(form,snapshot(form,true));
+    const form=el.form;if(form&&trackedForm(form)&&!baselines.has(form))baselines.set(form,snapshot(form));
    }
    syncUnload();
   };

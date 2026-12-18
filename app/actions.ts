@@ -7,7 +7,7 @@ import {validaCF} from '@/lib/codice-fiscale';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
-import {signupVerificationCallback,requestSignupVerification} from '@/lib/auth-verification';
+import {signupVerificationCallback,requestSignupVerification,signupProviderCategory} from '@/lib/auth-verification';
 import { requireStaff, requireRegistrationUser } from '@/lib/security';
 import {applicationLegalConfig,isTestApplication} from '@/lib/application-config';
 import {decisionValidation,isReviewDecision,reviewError,type DecisionResult} from '@/lib/application-review';
@@ -46,12 +46,25 @@ export async function registerAction(form: FormData) {
   // authenticated application action and the existing SQL transaction.
   const fields=['nome','cognome','data_nascita','luogo_nascita','codice_fiscale','indirizzo','cap','comune','telefono','stato_nascita','provincia_nascita','sesso_cf','nome_tutore','cognome_tutore','parentela_tutore','emergenza_nome','emergenza_telefono'];
   const registration=Object.fromEntries(fields.map(k=>[k,asText(form,k).slice(0,250)]));
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: { data:{presa_visione:'si',versione_privacy:legal.privacyVersion,immagini:scelta,versione_immagini:imageVersion,registrazione_domanda:{...registration,flag_statuto:true,flag_privacy:true,versione_statuto:legal.statutoVersion,versione_privacy:legal.privacyVersion}},emailRedirectTo: callback },
-  });
-  if (error) return {error:'Registrazione non completata. Controlla i dati o riprova.'};
+  let signup:Awaited<ReturnType<typeof supabase.auth.signUp>>;
+  try{
+    signup=await supabase.auth.signUp({
+      email,
+      password,
+      options: { data:{presa_visione:'si',versione_privacy:legal.privacyVersion,immagini:scelta,versione_immagini:imageVersion,registrazione_domanda:{...registration,flag_statuto:true,flag_privacy:true,versione_statuto:legal.statutoVersion,versione_privacy:legal.privacyVersion}},emailRedirectTo: callback },
+    });
+  }catch{
+    console.warn('[auth.signup.provider]',{category:'provider_unavailable'});
+    return {error:'Registrazione temporaneamente non disponibile. Riprova.',httpStatus:503 as const};
+  }
+  const {data,error}=signup;
+  if(error){
+    const category=signupProviderCategory(error);
+    console.warn('[auth.signup.provider]',{category});
+    if(category==='rate_limited')return {error:'Troppi tentativi di registrazione. Attendi prima di riprovare.',httpStatus:429 as const};
+    if(category==='provider_unavailable')return {error:'Registrazione temporaneamente non disponibile. Riprova.',httpStatus:503 as const};
+    return {error:'Registrazione non completata. Controlla i dati o riprova.'};
+  }
   return {next:data.session?'/richiesta/nuova' as const:'/registrati?ok=verifica' as const};
 }
 
@@ -136,6 +149,42 @@ export async function newPasswordAction(form: FormData) {
   return {next:'/smista' as const};
 }
 
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const canonicalEntityText=(value:string)=>value.trim().replace(/\s+/g,' ');
+const normalizedEntityText=(value:string)=>canonicalEntityText(value).toLocaleLowerCase('it-IT');
+type EntityResult={id:string;nome:string;comune:string};
+
+export async function searchEntiAppartenenzaAction(form:FormData){
+  const {supabase}=await requireRegistrationUser();
+  const query=canonicalEntityText(asText(form,'ricerca')).slice(0,100);
+  if(/[\u0000-\u001f]/.test(query))return {error:'La ricerca contiene caratteri non validi.'};
+  let request=supabase.from('enti_appartenenza').select('id,nome,comune').order('nome',{ascending:true}).limit(8);
+  if(query)request=request.ilike('nome',`%${query.replace(/[\\%_]/g,'\\$&')}%`);
+  const {data,error}=await request;
+  if(error)return {error:'Ricerca enti temporaneamente non disponibile. Riprova.'};
+  return {items:(data??[]) as EntityResult[]};
+}
+
+export async function createEnteAppartenenzaAction(form:FormData){
+  const {supabase,user}=await requireRegistrationUser();
+  const nome=canonicalEntityText(asText(form,'nome')).slice(0,161),comune=canonicalEntityText(asText(form,'comune')).slice(0,121);
+  if(nome.length<2||nome.length>160||comune.length>120||/[\u0000-\u001f]/.test(nome+comune))return {error:'Inserisci un nome valido di 2–160 caratteri e una località di al massimo 120 caratteri.'};
+  const existing=async()=>{
+    const {data,error}=await supabase.from('enti_appartenenza').select('id,nome,comune').eq('nome_normalizzato',normalizedEntityText(nome)).eq('comune_normalizzato',normalizedEntityText(comune)).limit(1).maybeSingle();
+    return {item:error?null:data as EntityResult|null,error};
+  };
+  const prior=await existing();
+  if(prior.item)return {item:prior.item,created:false};
+  if(prior.error)return {error:'Impossibile verificare gli enti già presenti. Riprova.'};
+  const {data,error}=await supabase.from('enti_appartenenza').insert({nome,comune,creato_da:user.id}).select('id,nome,comune').single();
+  if(!error&&data)return {item:data as EntityResult,created:true};
+  if(error?.code==='23505'){
+    const duplicate=await existing();
+    if(duplicate.item)return {item:duplicate.item,created:false};
+  }
+  return {error:error?.code==='42501'?'La sessione non è autorizzata a creare enti.':'Ente non creato. Controlla i dati e riprova.'};
+}
+
 export async function saveApplicationAction(form: FormData) {
   const { supabase, user, pending } = await requireRegistrationUser();
   if (!user.email_confirmed_at) return {error:'Conferma prima l’indirizzo email.'};
@@ -172,8 +221,25 @@ export async function saveApplicationAction(form: FormData) {
   if(!paese||paese.length>100||(provincia&&!/^[A-Z]{2}$/.test(provincia))||(sesso&&!['M','F'].includes(sesso)))return {error:'Completa Stato, provincia e sesso anagrafico.'};
   if(cf&&!validaCF(cf))return {error:'Controlla il formato e il carattere di controllo del codice fiscale.',field:'codice_fiscale'};
   if(cf){const check=await verificaAnagrafica(identityFromForm(form));if(check.status==='mismatch')return {error:check.message,field:'codice_fiscale'};}
+  if(send&&!minor){
+    const {data:owners,error:ownersError}=await supabase.from('collegamenti_persone').select('persona_id').eq('utente_id',user.id).eq('relazione','titolare');
+    if(ownersError)return {error:'Impossibile verificare il collegamento dell’account. Riprova.'};
+    const {data:people,error:peopleError}=owners?.length?await supabase.from('persone').select('id,nome,cognome,data_nascita,codice_fiscale').in('id',owners.map(owner=>owner.persona_id)): {data:[],error:null};
+    if(peopleError||people?.length!==owners?.length)return {error:'Impossibile verificare la titolarità dell’account. Riprova.'};
+    const same=(person:{nome:string;cognome:string;data_nascita:string;codice_fiscale:string|null})=>person.nome.trim().toLowerCase()===asText(form,'nome').toLowerCase()&&person.cognome.trim().toLowerCase()===asText(form,'cognome').toLowerCase()&&person.data_nascita===birth&&(!cf||person.codice_fiscale?.toUpperCase()===cf);
+    if(people?.some(person=>!same(person)))return {error:'Questo account è già collegato a una persona diversa. La domanda per un altro adulto richiede un account personale distinto; contatta la segreteria se il collegamento è errato.',field:'nome'};
+  }
   const immagini=imageChoice(form);const sceltaAttesa=asText(form,'immagini_scelta_attesa');
   if(!['si','no'].includes(immagini)||!form.has('immagini_scelta_attesa')||(sceltaAttesa&&!/^[1-9]\d{0,18}$/.test(sceltaAttesa)))return {error:'Scelta foto e video non verificabile. Ricarica la domanda.'};
+  const enteId=asText(form,'ente_appartenenza_id');
+  if(enteId){
+    if(!UUID.test(enteId))return {error:'Ente selezionato non valido. Ripeti la ricerca.',field:'ente_appartenenza_ricerca'};
+    const {data:ente,error:enteError}=await supabase.from('enti_appartenenza').select('id').eq('id',enteId).maybeSingle();
+    if(enteError)return {error:'Impossibile verificare l’ente selezionato. Riprova.'};
+    if(!ente)return {error:'L’ente selezionato non è più disponibile. Ripeti la ricerca.',field:'ente_appartenenza_ricerca'};
+  }
+  const corsoId=asText(form,'corso_edizione_id');
+  if(corsoId&&!UUID.test(corsoId))return {error:'Corso selezionato non valido. Ricarica il catalogo e riprova.',field:'corso_edizione_id'};
   const payload = {
     p_nome: asText(form, 'nome'), p_cognome: asText(form, 'cognome'),
     p_data_nascita: birth, p_luogo_nascita: asText(form,'luogo_nascita'),
@@ -185,12 +251,14 @@ export async function saveApplicationAction(form: FormData) {
     p_flag_statuto:flagStatuto,p_flag_privacy:flagPrivacy,p_flag_immagini:immagini==='si',p_scelta_attesa:sceltaAttesa||null,p_versione_immagini:legal.testMode?'TEST-COLLAUDO-1':versioneImmagini,
     p_versione_statuto:legal.statutoVersion,
     p_versione_privacy:legal.privacyVersion,p_invia:send,
+    p_ente_appartenenza_id:enteId||null,
+    p_corso_edizione_id:corsoId||null,
   };
   const { error } = await supabase.rpc('salva_domanda_v20', payload);
   if (error) {
     // Non esporre all'utente dettagli SQL o anagrafiche potenzialmente duplicate.
     console.error('salva_domanda_v20 non completata', {code:error.code});
-    return {error:error.code==='P3508'?'La scelta foto e video è cambiata. Ricarica la domanda prima di confermarla.':error.code==='P3509'?'Le dichiarazioni di prova e reali non possono essere mescolate.':error.code==='PGRST202'?'Salvataggio temporaneamente non disponibile. Contatta la segreteria.':error.code==='23505'?'Esiste già una pratica con questi dati. Contatta la segreteria.':error.code==='23514'?'Uno o più dati non rispettano i requisiti della domanda.':error.code==='42501'?'La sessione non è autorizzata a salvare questa domanda.': 'Domanda non salvata. Verifica i dati e lo stato della pratica; se persiste, contatta la segreteria.'};
+    return {error:error.code==='P3508'?'La scelta foto e video è cambiata. Ricarica la domanda prima di confermarla.':error.code==='P3509'?'Le dichiarazioni di prova e reali non possono essere mescolate.':error.code==='P3427'?'Il corso selezionato non è più disponibile per una nuova scelta. Scegli un altro corso oppure prosegui senza corso.':error.code==='PGRST202'?'Salvataggio temporaneamente non disponibile. Contatta la segreteria.':error.code==='23505'?'Esiste già una pratica con questi dati. Contatta la segreteria.':error.code==='23514'?'Uno o più dati non rispettano i requisiti della domanda.':error.code==='42501'?'La sessione non è autorizzata a salvare questa domanda.': 'Domanda non salvata. Verifica i dati e lo stato della pratica; se persiste, contatta la segreteria.'};
   }
   revalidatePath('/richiesta/stato');
   return {next:`/richiesta/stato?msg=${send ? 'inviata' : 'salvata'}`};
