@@ -27,7 +27,7 @@ export function queryMessage(search?: string) {
     account:'Accedi per continuare. Se la sessione è scaduta, inserisci nuovamente le credenziali.',
     account_disattivato:'Account non abilitato oppure non verificabile. Contatta la segreteria.',
     email:'Devi verificare il tuo indirizzo email prima di inviare la domanda.',
-    verifica:'Non è stato possibile confermare l’email. Richiedi un nuovo messaggio di verifica.',
+    verifica:'Il collegamento di verifica potrebbe essere già stato utilizzato. Prova ad accedere con email e password: se l’indirizzo è confermato, puoi proseguire anche da questo dispositivo. Se l’accesso richiede ancora la verifica, richiedi una nuova email qui sotto.',
     cf:'Il CF inserito non coincide con i dati anagrafici oppure il luogo di nascita non è verificabile. Controlla il documento ufficiale, il Comune/Stato e la provincia.',
     domanda:'Controlla i dati obbligatori della domanda e riprova.',
     permessi:'Non hai i permessi per eseguire questa operazione.',
