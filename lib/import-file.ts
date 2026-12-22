@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import ExcelJS from './exceljs-runtime';
 import {parse as parseCsv} from 'csv-parse/sync';
 export type ImportFileResult={rows:Record<string,unknown>[];error:null}|{rows:null;error:'formato'|'righe'|'intestazioni'};
 

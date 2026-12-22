@@ -56,7 +56,8 @@ test('CdA: rejected insert stays in form and never revalidates',async()=>{
 test('CdA: form has explicit success destination and native select for short lists',()=>{
  assert.match(page,/successHref="\/organi-sociali\?tab=componenti&msg=componente_ok"/);
  assert.match(page,/persone\.length<=20\?<select id="board-person" name="persona_id" required/);
- assert.match(edit,/markFormSaved\(form\);\s*if\(successHref\)router\.replace\(successHref\)/);
+ assert.match(edit,/markFormSaved\(form\);\s*const destination=response&&'next' in response\?response\.next:successHref;/);
+ assert.match(edit,/if\(destination\)\{navigating=true;router\.replace\(destination\);\}/);
 });
 
 test('CdA: authorization guard blocks writes before accessing the table',async()=>{

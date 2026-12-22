@@ -10,7 +10,7 @@ function load(path,dependencies={}){
  const exports={};new Function('exports','require',js)(exports,id=>dependencies[id]??require(id));return exports;
 }
 test('CSV italiano: punto e virgola, BOM, campi quotati e intestazioni non ambigue',async()=>{
- const {parseHistoricalFile}=load('lib/import-file.ts'),columns=['nome','cognome'];
+ const {parseHistoricalFile}=load('lib/import-file.ts',{'./exceljs-runtime':require('exceljs/dist/exceljs.js')}),columns=['nome','cognome'];
  const parse=s=>parseHistoricalFile(Buffer.from(s),'test.csv',columns);
  const result=await parse('\uFEFFnome;cognome;extra\r\n"Anna; Maria";"Rossi, Test";ignora\r\n');
  assert.equal(result.error,null);assert.deepEqual(result.rows,[{nome:'Anna; Maria',cognome:'Rossi, Test'}]);
@@ -53,18 +53,20 @@ test('Cron: oltre 50 destinatari non idonei non bloccano i successivi; keyset co
  const old=Object.fromEntries(vars.map(k=>[k,process.env[k]]));
  const stamp=new Date().toISOString(),ids=Array.from({length:52},(_,i)=>'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0'));
  const rows=ids.map((id,i)=>({id,utente_id:String(i),tipo:'test',riferimento:null,titolo:'Titolo',messaggio:'Test',creata_il:stamp}));
- const sent=[],updated=[],cursors=[];
+ const sent=[],updated=[],cursors=[],excluded=[];
  const db={rpc:async()=>({data:0,error:null}),auth:{admin:{getUserById:async id=>({data:{user:{email:'test@example.test',email_confirmed_at:Number(id)<51?null:stamp}},error:null})}},from(table){
   assert.equal(table,'notifiche');
   let after=-1,limit=50;
-  const q={select:()=>q,neq:(k,v)=>{assert.equal(k,'tipo');assert.equal(v,'sollecito_certificato');return q;},is:()=>q,gte:()=>q,order:()=>q,limit:n=>{limit=n;return q;},or:filter=>{cursors.push(filter);const id=filter.match(/id\.gt\.([0-9a-f-]+)/)[1];after=ids.indexOf(id);assert.ok(after>=0);return q;},then:resolve=>Promise.resolve({data:rows.slice(after+1,after+1+limit),error:null}).then(resolve),update:()=>({eq:async(k,id)=>{updated.push(id);return {error:null};}})};
+  const q={select:()=>q,neq:(k,v)=>{assert.equal(k,'tipo');excluded.push(v);return q;},is:()=>q,gte:()=>q,order:()=>q,limit:n=>{limit=n;return q;},or:filter=>{cursors.push(filter);const id=filter.match(/id\.gt\.([0-9a-f-]+)/)[1];after=ids.indexOf(id);assert.ok(after>=0);return q;},then:resolve=>Promise.resolve({data:rows.slice(after+1,after+1+limit),error:null}).then(resolve),update:()=>({eq:async(k,id)=>{updated.push(id);return {error:null};}})};
   return q;
  }};
- const {GET}=load('app/api/cron/promemoria/route.ts',{'next/server':{NextResponse:{json:(data,options)=>Response.json(data,options)}},'@supabase/supabase-js':{createClient:()=>db},'@/lib/email-service':{currentMailMode:()=>'live',deliverMail:async input=>{sent.push(input);return {mode:'live',accepted:1};}},'@/lib/email-tools':{validEmail:x=>x}});
+ const accountNotifications=load('lib/account-notifications.ts');
+ const {GET}=load('app/api/cron/promemoria/route.ts',{'next/server':{NextResponse:{json:(data,options)=>Response.json(data,options)}},'@supabase/supabase-js':{createClient:()=>db},'@/lib/email-service':{currentMailMode:()=>'live',deliverMail:async input=>{sent.push(input);return {mode:'live',accepted:1};}},'@/lib/email-tools':{validEmail:x=>x},'@/lib/account-notifications':accountNotifications});
  try{
   Object.assign(process.env,{CRON_SECRET:'synthetic-secret',VERCEL_ENV:'production',SESTO_TEST_MODE:'false',NEXT_PUBLIC_SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'fake',RESEND_API_KEY:'fake',EMAIL_FROM:'sender@example.test',EMAIL_NOTIFICATIONS_SINCE:new Date(Date.now()-86400000).toISOString(),EMAIL_AUTOMATIC_NOTIFICATIONS:'true'});
   const response=await GET(new Request('http://localhost/api/cron/promemoria',{headers:{authorization:'Bearer synthetic-secret'}})),body=await response.json();
   assert.equal(response.status,200);assert.equal(body.emailSkipped,51);assert.equal(body.emailScanned,52);assert.equal(body.emailSent,1);
   assert.equal(sent.length,1);assert.deepEqual(updated,[ids[51]]);assert.equal(cursors.length,1);assert.ok(cursors[0].includes(ids[49]));
+  assert.deepEqual([...new Set(excluded)].sort(),['cda_assenze','cda_mandato','cda_morosita','cda_rigetto','riserva_corso','sollecito_certificato'].sort());
  }finally{for(const k of vars){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}}
 });

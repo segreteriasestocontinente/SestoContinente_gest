@@ -20,7 +20,7 @@
 .sc-course-card>.sc-button{margin-top:auto;justify-content:center}
 .sc-course-staff-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
 .sc-course-staff-summary p{margin:0;overflow-wrap:anywhere}
-.sc-course-tabs a[aria-current]{color:var(--sc-teaching);border-color:var(--sc-teaching)}
+.sc-course-tabs a[aria-current=page]{color:#fff;border-color:var(--sc-teal-ink);background:var(--sc-teal-ink)}
 .sc-upcoming-lessons ul{list-style:none;padding:0;margin:0 0 14px}
 .sc-upcoming-lessons li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--sc-border)}
 .sc-upcoming-lessons li p{margin:4px 0 0;color:var(--sc-muted);font-size:14px}

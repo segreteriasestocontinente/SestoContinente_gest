@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from 'next/server';
-import ExcelJS from 'exceljs';
+import ExcelJS from '@/lib/exceljs-runtime';
 import {requireStaff} from '@/lib/security';
 import {headings} from '@/lib/importazione';
 export async function GET(req:NextRequest){

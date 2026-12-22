@@ -6,6 +6,13 @@ import {useRouter} from 'next/navigation';
 import {markFormSaved} from '@/lib/dirty-navigation';
 export type EditFailure={error:string;field?:string;href?:string};
 type EditSuccess={next:string;error?:never};
+function redirectDestination(error:unknown):string|null{
+ if(!error||typeof error!=='object'||!('digest' in error)||typeof error.digest!=='string')return null;
+ const parts=error.digest.split(';');
+ if(parts[0]!=='NEXT_REDIRECT'||!['push','replace'].includes(parts[1])||!['303','307','308'].includes(parts.at(-2)??''))return null;
+ const destination=parts.slice(2,-2).join(';');
+ return destination.startsWith('/')&&!destination.startsWith('//')?destination:null;
+}
 export default function EditForm({action,children,className='stack',identifyRequest=false,successHref,showValidationErrors=false,resetOnSuccess=false}:{resetOnSuccess?:boolean;showValidationErrors?:boolean;successHref?:string;identifyRequest?:boolean;action:(data:FormData)=>Promise<void|EditFailure|EditSuccess>;children:ReactNode;className?:string}){
  const router=useRouter();
  const busy=useRef(false);
@@ -23,6 +30,7 @@ export default function EditForm({action,children,className='stack',identifyRequ
    data.set('richiesta_id',requestId.current);
   }
   busy.current=true;setPending(true);setFailure(undefined);setInvalid(false);
+  let navigating=false;
   try{
    const response=await action(data);
    if(response&&'error' in response&&response.error){
@@ -33,11 +41,15 @@ export default function EditForm({action,children,className='stack',identifyRequ
     if(resetOnSuccess){form.reset();requestId.current=null;}
     markFormSaved(form);
     const destination=response&&'next' in response?response.next:successHref;
-    if(destination)router.replace(destination);
+    if(destination){navigating=true;router.replace(destination);}
     if(successHref&&resetOnSuccess)router.refresh();
    }
-  }catch{setAnchor(null);setFailure({error:'Salvataggio non riuscito. Puoi riprovare conservando i dati inseriti.'});}
-  finally{busy.current=false;setPending(false);}
+  }catch(error){
+   const destination=redirectDestination(error);
+   if(destination){markFormSaved(form);navigating=true;router.replace(destination);}
+   else{setAnchor(null);setFailure({error:'Salvataggio non riuscito. Puoi riprovare conservando i dati inseriti.'});}
+  }
+  finally{if(!navigating){busy.current=false;setPending(false);}}
  }
  useEffect(()=>{
   const field=failure?.field?formRef.current?.elements.namedItem(failure.field):null;
