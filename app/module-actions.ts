@@ -1,4 +1,6 @@
 'use server';
+import {normalizzaForm} from '@/lib/anagrafica';
+import {verificaComune} from '@/lib/province-comuni';
 import {memberTabForModule} from '@/lib/secretariat';
 import {courseDuplicate,removeCourseEdition} from '@/lib/course-errors';
 import {todayRome} from '@/lib/area-soci';
@@ -37,8 +39,10 @@ export async function saveModuleRecord(form:FormData) {
  if(key==='calendario'&&id)redirect(`/gestionale/calendario-visivo/${id}`);
  if(key==='calendario'&&!id)return {error:'Usa il modulo guidato Nuova lezione dal calendario.',href:'/gestionale/calendario-visivo?nuovo=1'};
  if(key==='anagrafiche'){
-  const {compilaProvincia}=await import('@/lib/province-comuni');
-  await compilaProvincia(form,'nascita');await compilaProvincia(form,'residenza');
+
+  normalizzaForm(form);
+  const issue=await verificaComune(form,'nascita')??await verificaComune(form,'residenza');
+  if(issue)return issue;
  }
  const changes:Record<string,unknown>={};
  for(const field of module.fields) {
@@ -138,8 +142,8 @@ export async function saveModuleRecord(form:FormData) {
   }
   for(const fld of ['stato_nascita','stato_residenza']){
    const val=String(changes[fld]??'');
-   if(val.length>(fld==='stato_nascita'?100:15))return {error:"Controlla i campi obbligatori e i formati."};
-   changes[fld]=val?val[0].toUpperCase()+val.slice(1).toLowerCase():null;
+   if(val.length>100)return {error:"Controlla i campi obbligatori e i formati."};
+   changes[fld]=val||null;
   }
   let previous:import('@/lib/verifica-anagrafica').Identity & {codice_catastale_nascita?:unknown;cf_omocodia_verificata?:unknown;cf_override_motivo?:unknown}|null=null;
   if(id){
@@ -148,7 +152,7 @@ export async function saveModuleRecord(form:FormData) {
    previous=data;
   }
   const check=await validaSalvataggioAnagrafica(identityFromForm(form),previous,form.get('cf_omocodia_verificata')==='on',text(form,'cf_override_motivo'));
-  if(check.error)return {error:'Controlla il codice fiscale e i dati anagrafici.',field:'codice_fiscale'};
+  if(check.error)return {error:check.message??'Conferma l’omocodia con il documento e inserisci la motivazione.',field:check.field??'cf_override_motivo'};
   changes.codice_catastale_nascita=check.code;
   changes.cf_omocodia_verificata=check.omocodia;
   changes.cf_override_motivo=check.reason;

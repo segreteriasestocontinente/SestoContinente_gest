@@ -6,8 +6,8 @@ const require=createRequire(import.meta.url),ts=require('typescript');
 const read=p=>readFileSync(new URL(`../${p}`,import.meta.url),'utf8');
 function load(file,imports){const js=ts.transpileModule(read(file),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;const exports={};new Function('exports','require',js)(exports,n=>{if(n in imports)return imports[n];throw Error(`Mock non previsto: ${n}`);});return exports;}
 const cf=load('lib/codice-fiscale.ts',{});
-const places={ROMA:{belfioreCode:'H501',province:'RM'},BOLOGNA:{belfioreCode:'A944',province:'BO'},FRANCIA:{belfioreCode:'Z110'}};
-const verify=load('lib/verifica-anagrafica.ts',{'./codice-fiscale':cf,'@marketto/belfiore-connector-embedded':{},'@marketto/codice-fiscale-utils':{CodiceFiscaleUtils:class {parser={placeToCf:async(_date,place)=>places[place.toUpperCase()]??null};}}});
+const towns=load('lib/province-comuni.ts',{'./comuni-anpr.json':require('../lib/comuni-anpr.json'),'@marketto/belfiore-connector-embedded':require('@marketto/belfiore-connector-embedded')});
+const verify=load('lib/verifica-anagrafica.ts',{'./codice-fiscale':cf,'./province-comuni':towns});
 const identity={nome:'Mario',cognome:'Rossi',data_nascita:'1980-01-01',luogo_nascita:'Roma',provincia_nascita:'RM',stato_nascita:'Italia',sesso_cf:'M',codice_fiscale:'RSSMRA80A01H501U'};
 test('CF: vettore noto, data femminile, quattro consonanti, checksum e data impossibile',()=>{
  assert.equal(cf.generaCF({...identity,codice_catastale_nascita:'H501'}),identity.codice_fiscale);
@@ -16,7 +16,7 @@ test('CF: vettore noto, data femminile, quattro consonanti, checksum e data impo
  const malformed='111111111111111';assert.equal(cf.validaCF(malformed+cf.controlloCF(malformed)),false);
  assert.equal(cf.validaCF('RSSMRA80A01H501A'),false);
 });
-test('CF: lookup Belfiore (mock), coerenza completa e provincia errata',async()=>{
+test('CF: archivi reali, coerenza completa e provincia errata',async()=>{
  assert.equal((await verify.verificaAnagrafica(identity)).status,'ok');
  const noCf=await verify.verificaAnagrafica({...identity,codice_fiscale:''});assert.equal(noCf.code,'H501');assert.equal(noCf.status,'empty');
  assert.equal((await verify.verificaAnagrafica({...identity,provincia_nascita:'BO'})).status,'place');
@@ -24,20 +24,17 @@ test('CF: lookup Belfiore (mock), coerenza completa e provincia errata',async()=
  assert.equal((await verify.verificaAnagrafica({...identity,sesso_cf:''})).status,'incomplete');
  const france=await verify.verificaAnagrafica({...identity,stato_nascita:'Francia',luogo_nascita:'Parigi',provincia_nascita:'',codice_fiscale:''});assert.equal(france.code,'Z110');
 });
-test('CF: fallback del dataset, validità storica e risultati discordanti',async()=>{
- const record={belfioreCode:'H501',province:' rm ',creationDate:new Date('1884-09-11'),expirationDate:new Date('9999-12-31')};
- const make=fn=>load('lib/verifica-anagrafica.ts',{'./codice-fiscale':cf,'@marketto/belfiore-connector-embedded':{},'@marketto/codice-fiscale-utils':{CodiceFiscaleUtils:class {parser={placeToCf:fn};}}});
- const isoOnly=make(async(date,name)=>date==='1980-01-01'&&name?.toUpperCase()==='ROMA'?record:null);
- assert.equal((await isoOnly.verificaAnagrafica(identity)).status,'ok');
- const fallback=make(async(...args)=>args.length===1&&args[0].toUpperCase()==='ROMA'?record:null);
- assert.equal((await fallback.verificaAnagrafica(identity)).status,'ok');
- assert.equal((await fallback.verificaAnagrafica({...identity,provincia_nascita:'BO'})).status,'place');
- const expired=make(async(...args)=>args.length===1?{...record,expirationDate:new Date('1979-12-31')}:null);
- assert.equal((await expired.verificaAnagrafica(identity)).status,'place');
- const missingDates=make(async(...args)=>args.length===1?{province:'RM',belfioreCode:'H501'}:null);
- assert.equal((await missingDates.verificaAnagrafica(identity)).status,'place');
- const conflict=make(async(...args)=>args.length===1?{...record,belfioreCode:'H502'}:record);
- assert.equal((await conflict.verificaAnagrafica(identity)).status,'place');
+test('CF: storico, omonimi, estero e indisponibilità tecnica',async()=>{
+ const check=(town,p,date)=>towns.codiceLuogo(town,p,'ITALIA',date);
+ assert.equal(await check('Monza','MI','2009-06-29'),'F704');
+ assert.equal(await check('Monza','MB','2009-06-29'),null);
+ assert.equal(await check('Monza','MB','2009-06-30'),'F704');
+ assert.equal(await check('Reggio nell’Emilia','RE','1990-01-01'),'H223');
+ assert.equal(await check('NE','GE','2001-01-01'),'F858');
+ assert.equal(await check('RO','FE','2025-01-01'),null);
+ assert.ok(await check('RO','FE','1990-01-01'));
+ const unavailable=load('lib/verifica-anagrafica.ts',{'./codice-fiscale':cf,'./province-comuni':{codiceLuogo:async()=>{throw Error()}}});
+ assert.equal((await unavailable.verificaAnagrafica(identity)).status,'unavailable');
 });
 test('CF: omocodia vera e incongruenza non aggirabile con flag',async()=>{
  const partial=identity.codice_fiscale.slice(0,14)+'M';const omocode=partial+cf.controlloCF(partial);const d={...identity,codice_fiscale:omocode};
@@ -63,14 +60,15 @@ test('CdA: archivio protetto, versioni in sola lettura, nuova migrazione additiv
  assert.match(read('app/organi-sociali/actions.ts'),/upsert:false/);assert.match(read('lib/cda-pdf.ts'),/NON APPROVATA/);
 });
 
-test('CF: placeToCf 3.1.3 restituisce il codice stringa; il lookup inverso deve convalidare provincia e data',async()=>{
- const metadata={belfioreCode:'H501',province:'RM',creationDate:new Date('1884-09-11'),expirationDate:new Date('9999-12-31')};
- const make=(record,dated=true)=>load('lib/verifica-anagrafica.ts',{'./codice-fiscale':cf,'@marketto/belfiore-connector-embedded':{},'@marketto/codice-fiscale-utils':{CodiceFiscaleUtils:class {parser={placeToCf:async(...args)=>((dated||args.length===1)&&args.at(-1)?.toUpperCase()==='ROMA')?'H501':null,cfToBirthPlace:async(code)=>{assert.equal(code.slice(11,15),'H501');assert.equal(code.slice(6,11),'80A01');return record;}};}}});
- assert.equal((await make(metadata).verificaAnagrafica(identity)).status,'ok');
- assert.equal((await make(metadata).verificaAnagrafica({...identity,provincia_nascita:'BO'})).status,'place');
- assert.equal((await make({...metadata,belfioreCode:'H502'}).verificaAnagrafica(identity)).status,'place');
- assert.equal((await make({...metadata,expirationDate:new Date('1979-12-31')}).verificaAnagrafica(identity)).status,'place');
- assert.equal((await make(metadata,false).verificaAnagrafica(identity)).status,'ok');
- assert.equal((await make(null).verificaAnagrafica(identity)).status,'place');
- assert.equal((await make({belfioreCode:'H501',province:'RM'}).verificaAnagrafica(identity)).status,'place');
+test('Firenze/FI: distinguere comune mancante, checksum e incoerenza',async()=>{
+ const d={...identity,luogo_nascita:'FIRENZE',provincia_nascita:'FI'};
+ const cfFi=cf.generaCF({...d,codice_catastale_nascita:'D612'});
+ for(const [town,province,code,status] of [['FIRENZE','FI',cfFi,'ok'],['FI','FI',cfFi,'place'],['FIRENZE','BO',cfFi,'place'],['FIRENZE','FI',identity.codice_fiscale,'mismatch'],['FIRENZE','FI',cfFi.slice(0,15)+'!','invalid']]){
+  const data={...d,luogo_nascita:town,provincia_nascita:province,codice_fiscale:code};
+  assert.equal((await verify.verificaAnagrafica(data)).status,status);
+  const form=new FormData();for(const [k,v] of Object.entries(data))form.set(k,v);
+  assert.equal(Boolean(await verify.verificaDocumento(form)),status!=='ok');
+ }
+ const overseas={...d,stato_nascita:'FRANCIA',luogo_nascita:'PARIGI',provincia_nascita:'',codice_fiscale:cf.generaCF({...d,codice_catastale_nascita:'Z110'})};
+ assert.equal((await verify.verificaAnagrafica(overseas)).status,'ok');
 });

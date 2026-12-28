@@ -2,47 +2,60 @@
 import {useEffect,useRef,useState} from 'react';
 import {cercaProvinceAction} from '@/app/comuni-actions';
 import type {TipoComune} from '@/lib/province-comuni';
-
+type Option={name:string;province:string};
 export default function ComuneProvincia({tipo,comune='',provincia='',required=false}:{tipo:TipoComune;comune?:string;provincia?:string;required?:boolean}){
  const nascita=tipo==='nascita',townName=nascita?'luogo_nascita':'comune',provinceName=nascita?'provincia_nascita':'provincia_residenza',countryName=nascita?'stato_nascita':'stato_residenza';
  const town=useRef<HTMLInputElement>(null),province=useRef<HTMLInputElement>(null);
- const [choices,setChoices]=useState<string[]>([]),[message,setMessage]=useState('');
- function assegna(value:string){
-  const field=province.current;if(!field||field.value===value)return;
-  field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
+ const [choices,setChoices]=useState<Option[]>([]),[message,setMessage]=useState(''),[italy,setItaly]=useState(true);
+ const [open,setOpen]=useState(false);
+ function select(option:Option){
+  const input=town.current,field=province.current;if(!input||!field)return;
+  input.value=option.name;input.dispatchEvent(new Event('input',{bubbles:true}));
+  field.value=option.province;field.dispatchEvent(new Event('input',{bubbles:true}));
+  setOpen(false);field.focus();
  }
  useEffect(()=>{
-  const input=town.current,field=province.current,form=input?.form;if(!input||!field||!form)return;
-  let seq=0,timer:ReturnType<typeof setTimeout>,lastKey='',previousTown=input.value,previousCountry=String(new FormData(form).get(countryName)??'').trim(),previousDate=String(new FormData(form).get('data_nascita')??'');
+  const input=town.current!,field=province.current!,form=input.form;if(!form)return;
+  const read=(name:string)=>(form.elements.namedItem(name) as HTMLInputElement|null)?.value.trim().toUpperCase()??'';
+  let seq=0,timer:ReturnType<typeof setTimeout>,lastKey='';
   function update(event?:Event){
-   const target=event?.target;
-   if(event&&(!(target instanceof HTMLInputElement)||![townName,countryName,'data_nascita'].includes(target.name)))return;
-   const data=new FormData(form!),country=String(data.get(countryName)??'').trim(),date=nascita?String(data.get('data_nascita')??''):'',name=input!.value.trim();
+   const el=event?.target;
+   if(event&&(!(el instanceof HTMLInputElement)||![townName,countryName,...(nascita?['data_nascita']:[])].includes(el.name)))return;
+   const name=read(townName),country=read(countryName),date=nascita?read('data_nascita'):'',local=['','IT','ITALIA'].includes(country);
    const key=JSON.stringify([name,country,date]);if(key===lastKey)return;
-   if(event&&(input!.value!==previousTown||country!==previousCountry||(nascita&&date!==previousDate))){field!.value='';field!.dispatchEvent(new Event('input',{bubbles:true}));}
-   previousTown=input!.value;previousCountry=country;previousDate=date;lastKey=key;
+   const first=!lastKey;lastKey=key;setItaly(local);
+   if(!nascita){
+    const cap=form!.elements.namedItem('cap') as HTMLInputElement|null;
+    if(cap&&required){cap.required=local;cap.minLength=local?4:0;}
+   }
    const ticket=++seq;clearTimeout(timer);setChoices([]);setMessage('');
-   if(!event||name.length<2||country&&!/^(italia|it)$/i.test(country))return;
+   if(!first){field.value='';field.dispatchEvent(new Event('input',{bubbles:true}));}
+   if(!local||name.length<2||first)return;
    timer=setTimeout(async()=>{
     try{
-     const options=await cercaProvinceAction(name,country,tipo,date);
-     if(ticket!==seq)return;
+     const {options,province:codes}=await cercaProvinceAction(name,country,tipo,date);
+     if(ticket!==seq||read(townName)!==name||field.matches(':disabled'))return;
      setChoices(options);
-     if(options.length===1&&!field!.value){field!.value=options[0];field!.dispatchEvent(new Event('input',{bubbles:true}));field!.dispatchEvent(new Event('change',{bubbles:true}));setMessage('Provincia compilata automaticamente.');}
-     else if(options.length>1)setMessage('Comune omonimo o storico: scegli la provincia corretta.');
-     else if(options.length===0)setMessage('Comune non individuato: verifica il nome oppure inserisci la sigla manualmente.');
-     else if(field!.value.toUpperCase()!==options[0])setMessage('Controlla la provincia: l’archivio suggerisce '+options[0]+'.');
-    }catch{if(ticket===seq)setMessage('Archivio temporaneamente non disponibile: puoi inserire la sigla manualmente.');}
-   },350);
+     if(codes.length===1&&!field.value){
+      field.value=codes[0];field.dispatchEvent(new Event('input',{bubbles:true}));
+      setMessage('Provincia compilata automaticamente.');
+     }else if(codes.length>1)setMessage('Più corrispondenze. Scegli il comune con la sigla corretta.');
+     else if(!codes.length&&!options.length)setMessage('Comune non trovato. Controlla il nome e lo Stato.');
+     else if(codes.length&&field.value&&!codes.includes(field.value))setMessage('Verifica la sigla provinciale.');
+    }catch{if(ticket===seq)setMessage('Archivio temporaneamente non disponibile. Riprova.');}
+   },250);
   }
-  const reset=()=>{++seq;clearTimeout(timer);lastKey='';previousTown=input.value;previousCountry=String(new FormData(form).get(countryName)??'').trim();previousDate=String(new FormData(form).get('data_nascita')??'');setChoices([]);setMessage('');};
+  const reset=()=>{++seq;clearTimeout(timer);lastKey='';setChoices([]);setMessage('');queueMicrotask(()=>update());};
   form.addEventListener('input',update);form.addEventListener('change',update);form.addEventListener('reset',reset);update();
   return()=>{++seq;clearTimeout(timer);form.removeEventListener('input',update);form.removeEventListener('change',update);form.removeEventListener('reset',reset);};
- },[nascita,tipo,townName,countryName]);
+ },[nascita,tipo,townName,countryName,required]);
  return <>
-  <label>{nascita?'Comune di nascita (o città estera)':'Comune di residenza'}{required?' *':''}<input ref={town} name={townName} required={required} minLength={required?2:undefined} maxLength={nascita?150:100} defaultValue={comune}/></label>
-  <div className="stack"><label>{nascita?'Provincia di nascita':'Provincia di residenza'}<input ref={province} name={provinceName} maxLength={2} pattern="[A-Za-z]{2}" autoCapitalize="characters" defaultValue={provincia} onInput={e=>{e.currentTarget.value=e.currentTarget.value.toUpperCase();}}/></label>
-  {choices.length>1&&<label>Seleziona provincia<select value="" onChange={e=>assegna(e.target.value)}><option value="">Scegli sigla</option>{choices.map(p=><option key={p} value={p}>{p}</option>)}</select></label>}
-  {message&&<span className="tiny muted" role="status">{message}</span>}</div>
+  <div className="sc-town" onFocus={()=>setOpen(true)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false);}} onKeyDown={e=>{if(e.key==='Escape')setOpen(false);}}>
+   <label>{nascita?'Comune di nascita (o città estera)':'Comune di residenza'}{required?' *':''}<input ref={town} name={townName} required={required} minLength={required?2:undefined} maxLength={nascita?150:100} defaultValue={comune} onInput={()=>setOpen(true)}/></label>
+   {open&&choices.length>0&&<div className="sc-town-options" role="group" aria-label="Comuni suggeriti">{choices.map(p=><button type="button" key={p.name+p.province} onMouseDown={e=>e.preventDefault()} onClick={()=>select(p)}>{p.name} ({p.province})</button>)}</div>}
+  </div>
+  <div className="sc-province"><label>{nascita?'Provincia di nascita (SIGLA)':'Provincia di residenza (SIGLA)'}{italy&&required?' *':''}
+   <input ref={province} name={provinceName} maxLength={2} placeholder={italy?'Es. FI':'EE o vuoto'} pattern={italy?'[A-Za-z]{2}':'[Ee]{2}'} autoCapitalize="characters" defaultValue={provincia}/></label>
+   {message&&<span className="tiny muted" role="status">{message}</span>}</div>
  </>;
 }

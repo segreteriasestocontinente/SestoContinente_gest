@@ -1,5 +1,8 @@
 'use server';
-import {compilaProvincia} from '@/lib/province-comuni';
+import {normalizzaForm} from '@/lib/anagrafica';
+import {verificaComune} from '@/lib/province-comuni';
+
+import {verificaDocumento} from '@/lib/verifica-anagrafica';
 import {todayRome} from '@/lib/application-input';
 import {revalidatePath} from 'next/cache';
 import {requireUser} from '@/lib/security';
@@ -32,33 +35,39 @@ function refresh(person:string){
  revalidatePath(profile);revalidatePath('/area-personale');revalidatePath('/gestionale/soci/'+person);revalidatePath('/gestionale/soci');
 }
 export async function updateContact(form:FormData){
+ normalizzaForm(form);
  const owned=await ownProfile(form);
  if(!owned)return {error:'Profilo non autorizzato.'};
  const {supabase,person}=owned;
  try{
   const email=optional(form,'email',254);
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return {error:'Email di contatto non valida.',field:'email'};
-  await compilaProvincia(form,'residenza');
+  const {data:before,error:loadError}=await supabase.from('persone').select('indirizzo,civico,comune,cap,provincia_residenza,stato_residenza').eq('id',person).single();
+  if(loadError||!before)return {error:'Residenza non disponibile. Riprova.'};
+  const issue=await verificaComune(form,'residenza',before);
+  if(issue)return issue;
   const province=read(form,'provincia_residenza').toUpperCase();
   if(province&&!/^[A-Z]{2}$/.test(province))return {error:'Usa una sigla provinciale di due lettere.',field:'provincia_residenza'};
-  const changes={telefono:optional(form,'telefono',30),indirizzo:optional(form,'indirizzo',250),cap:optional(form,'cap',10),comune:optional(form,'comune',100),provincia_residenza:province||null,stato_residenza:optional(form,'stato_residenza',15),email};
+  const changes={telefono:optional(form,'telefono',30),indirizzo:optional(form,'indirizzo',250),civico:optional(form,'civico',20),cap:optional(form,'cap',10),comune:optional(form,'comune',100),provincia_residenza:province||null,stato_residenza:optional(form,'stato_residenza',100),email};
   const {error}=await supabase.from('persone').update(changes).eq('id',person).select('id').single();
   if(error)return {error:'Impossibile salvare i recapiti. Riprova.'};
  }catch{return {error:'Controlla lunghezza e formato dei recapiti.'};}
  refresh(person);
 }
 export async function updateEmergencyContact(form:FormData){
+ normalizzaForm(form);
  const owned=await ownProfile(form);
  if(!owned)return {error:'Profilo non autorizzato.'};
  const {supabase,person}=owned;
  const name=read(form,'emergenza_nome'),phone=read(form,'emergenza_telefono');
  if(name.length<2||name.length>160)return {error:'Inserisci un nome valido.',field:'emergenza_nome'};
  if(!/^[+0-9() ./-]{5,32}$/.test(phone)||phone.replace(/\D/g,'').length<5)return {error:'Inserisci un numero di telefono valido.',field:'emergenza_telefono'};
- const {error}=await supabase.from('contatti_emergenza').upsert({persona_id:person,nominativo:name,telefono:phone},{onConflict:'persona_id'});
+ const {error}=await supabase.from('contatti_emergenza').upsert({persona_id:person,nominativo:name,telefono:phone},{onConflict:'persona_id'}).select('persona_id').single();
  if(error)return {error:'Impossibile salvare il contatto di emergenza.'};
  refresh(person);
 }
 export async function requestIdentityCorrection(form:FormData){
+ normalizzaForm(form);
  const owned=await ownProfile(form);
  if(!owned)return {error:'Profilo non autorizzato.'};
  const {supabase,person,user}=owned;
@@ -66,7 +75,8 @@ export async function requestIdentityCorrection(form:FormData){
   const nome=read(form,'nome'),cognome=read(form,'cognome'),data_nascita=dateValue(form,'data_nascita');
   if(!nome||!cognome||nome.length>100||cognome.length>100)return {error:'Inserisci nome e cognome validi.'};
   if(data_nascita&&data_nascita>new Date().toISOString().slice(0,10))return {error:'Data di nascita futura.',field:'data_nascita'};
-  await compilaProvincia(form,'nascita');
+  const issue=await verificaComune(form,'nascita')??(read(form,'codice_fiscale')?await verificaDocumento(form):undefined);
+  if(issue)return issue;
   const provincia=read(form,'provincia_nascita').toUpperCase(),sesso=read(form,'sesso_cf'),cf=read(form,'codice_fiscale').toUpperCase();
   if(provincia&&!/^[A-Z]{2}$/.test(provincia))return {error:'Provincia non valida.',field:'provincia_nascita'};
   if(sesso&&!['M','F'].includes(sesso))return {error:'Valore non valido.',field:'sesso_cf'};

@@ -1,5 +1,7 @@
 'use server';
-import {compilaProvincia} from '@/lib/province-comuni';
+import {normalizzaForm} from '@/lib/anagrafica';
+import {verificaComune} from '@/lib/province-comuni';
+
 import {redirect} from 'next/navigation';
 import {revalidatePath} from 'next/cache';
 import {requireStaff} from '@/lib/security';
@@ -26,26 +28,28 @@ export async function updateMemberProfile(form:FormData){
  if(!uuid.test(id))redirect('/gestionale/soci');
  const expected=read(form,'snapshot_anagrafica');
  if(!/^[a-f0-9]{64}$/.test(expected))return {error:'Riapri l’anagrafica prima di modificare.'};
- const {data:previous,error:previousError}=await supabase.from('persone').select('nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,cap,comune,email,telefono,provincia_nascita,stato_nascita,provincia_residenza,stato_residenza,sesso_cf,codice_catastale_nascita,cf_omocodia_verificata,cf_override_motivo').eq('id',id).single();
+ const {data:previous,error:previousError}=await supabase.from('persone').select('nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,civico,cap,comune,email,telefono,provincia_nascita,stato_nascita,provincia_residenza,stato_residenza,sesso_cf,codice_catastale_nascita,cf_omocodia_verificata,cf_override_motivo').eq('id',id).single();
  if(previousError||!previous)return {error:'Anagrafica non disponibile. Ricarica prima di modificare.'};
  const conflict='L’anagrafica è stata modificata da un altro operatore. Ricarica la scheda e controlla i dati prima di salvare.';
  if(memberEditDigest(id,previous)!==expected)return {error:conflict};
- await compilaProvincia(form,'nascita');await compilaProvincia(form,'residenza');
+ normalizzaForm(form);
+  const issue=await verificaComune(form,'nascita',previous)??await verificaComune(form,'residenza',previous);
+  if(issue)return issue;
  const check=await validaSalvataggioAnagrafica(identityFromForm(form),previous,read(form,'cf_omocodia_verificata')==='on',read(form,'cf_override_motivo'));
- if(check.error)return {error:'Verifica codice fiscale e dati anagrafici.',field:'codice_fiscale'};
+ if(check.error)return {error:check.message??'Conferma l’omocodia con il documento e inserisci la motivazione.',field:check.field??'cf_override_motivo'};
  let changes:Record<string,string|boolean|null>;
  try{
   const nome=read(form,'nome');const cognome=read(form,'cognome');
   if(!nome||!cognome||nome.length>100||cognome.length>100)throw new Error('Nome o cognome non valido');
   const cf=read(form,'codice_fiscale').toUpperCase();
   const province=(name:string)=>{const x=read(form,name).toUpperCase();if(x&&!/^[A-Z]{2}$/.test(x))throw new Error('Provincia non valida');return x||null;};
-  const country=(name:string)=>{const x=read(form,name);if(x.length>(name==='stato_nascita'?100:15))throw new Error('Stato non valido');return x?x[0].toUpperCase()+x.slice(1).toLowerCase():null;};
+  const country=(name:string)=>{const x=read(form,name);if(x.length>100)throw new Error('Stato non valido');return x||null;};
   const email=read(form,'email');
   if(email&&(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))throw new Error('Email non valida');
   changes={nome,cognome,codice_fiscale:cf||null,email:email||null,
    data_nascita:optionalDate(read(form,'data_nascita')),
    luogo_nascita:optional(read(form,'luogo_nascita'),150),
-   indirizzo:optional(read(form,'indirizzo'),250),
+   indirizzo:optional(read(form,'indirizzo'),250),civico:optional(read(form,'civico'),20),
    cap:optional(read(form,'cap'),10),
    comune:optional(read(form,'comune'),100),
    provincia_nascita:province('provincia_nascita'),stato_nascita:country('stato_nascita'),
@@ -81,12 +85,13 @@ export async function createMemberAdhesion(form:FormData){
 }
 
 export async function updateMemberEmergency(form:FormData){
+ normalizzaForm(form);
  const {supabase}=await requireStaff();
  const id=read(form,'id'),nominativo=read(form,'emergenza_nome'),telefono=read(form,'emergenza_telefono');
  if(!uuid.test(id))return {error:'Profilo non valido.'};
  if(nominativo.length<2||nominativo.length>160)return {error:'Nome non valido.',field:'emergenza_nome'};
  if(!/^[+0-9() ./-]{5,32}$/.test(telefono)||telefono.replace(/\D/g,'').length<5)return {error:'Numero non valido.',field:'emergenza_telefono'};
- const {error}=await supabase.from('contatti_emergenza').upsert({persona_id:id,nominativo,telefono},{onConflict:'persona_id'});
+ const {error}=await supabase.from('contatti_emergenza').upsert({persona_id:id,nominativo,telefono},{onConflict:'persona_id'}).select('persona_id').single();
  if(error)return {error:'Impossibile salvare il contatto.'};
  revalidatePath('/area-personale/profilo');revalidatePath('/gestionale/soci/'+id);
 

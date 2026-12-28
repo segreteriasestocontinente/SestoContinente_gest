@@ -18,13 +18,13 @@ test('Autenticazione: spazi della password preservati in login e registrazione; 
  const actions=load('app/actions.ts',{
   '@/lib/registrazione':{informativaRegistrazione:()=>({url:'https://example.test/privacy',versione:'1',test:false})},
   '@/lib/scelte':{versioneImmagini:'1'},'@/lib/application-input':load('lib/application-input.ts'),'@/lib/codice-fiscale':{},'next/navigation':{redirect},'next/cache':{},
-  '@/lib/supabase/server':{createClient:async()=>({auth})},'@/lib/security':{},'@/lib/application-config':{},'@/lib/application-review':{},'@/lib/verifica-anagrafica':{},'@/lib/province-comuni':load('lib/province-comuni.ts')
+  '@/lib/supabase/server':{createClient:async()=>({auth})},'@/lib/security':{},'@/lib/auth-verification':load('lib/auth-verification.ts'),'@/lib/application-config':{applicationLegalConfig:()=>({configured:true,testMode:false,statutoVersion:'1',privacyVersion:'1'})},'@/lib/application-review':{},'@/lib/anagrafica':load('lib/anagrafica.ts'),'@/lib/verifica-anagrafica':{verificaDocumento:async()=>undefined},'@/lib/province-comuni':load('lib/province-comuni.ts',{'./comuni-anpr.json':require('../lib/comuni-anpr.json')})
  });
  const old=process.env.NEXT_PUBLIC_SITE_URL;process.env.NEXT_PUBLIC_SITE_URL='https://example.test';
  try{
   const password='  password 123 ';
   assert.deepEqual(await actions.loginAction(form({email:' user@example.test ',password})),{next:'/smista'});
-  assert.deepEqual(await actions.registerAction(form({email:'user@example.test',password,confirm:password,presa_visione:'on',privacy_versione_vista:'1',immagini_versione_vista:'1',immagini_checkbox:'1'})),{next:'/smista'});
+  assert.deepEqual(await actions.registerAction(form({email:'user@example.test',password,confirm:password,nome:'Mario',cognome:'Rossi',data_nascita:'1980-01-01',luogo_nascita:'Firenze',stato_nascita:'Italia',indirizzo:'Via Test',comune:'Firenze',cap:'50100',telefono:'000000',flag_statuto:'on',flag_privacy:'on',statuto_versione_vista:'1',privacy_versione_vista:'1',immagini_versione_vista:'1',immagini_checkbox:'1'})),{next:'/richiesta/nuova'});
   assert.equal(received[0].password,password);assert.equal(received[1].password,password);
   assert.equal(received[0].email,'user@example.test');
  }finally{if(old===undefined)delete process.env.NEXT_PUBLIC_SITE_URL;else process.env.NEXT_PUBLIC_SITE_URL=old;}

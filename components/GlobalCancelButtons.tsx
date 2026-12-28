@@ -1,8 +1,11 @@
 'use client';
-import {useEffect,useRef} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {usePathname} from 'next/navigation';
+import {formattaInput,preparaAnagrafica} from '@/lib/anagrafica';
+import {canSave,saveProfileGroup} from '@/lib/profile-save';
 import {cancelForm,isDirty,reconcile,snapshot,trackedForm,type Snapshot,type DiscardRequest} from '@/lib/dirty-navigation';
 
+const PROFILE_WARNING='Hai apportato delle modifiche ai tuoi dati personali. Vuoi salvarle prima di uscire?';
 const WARNING='Hai effettuato modifiche che non sono ancora state salvate. Vuoi uscire senza salvarle?';
 type Pending={proceed:()=>void;trigger:HTMLElement|null};
 type HistoryNavigation=EventTarget&{currentEntry?:{key:string};traverseTo?:(key:string)=>unknown};
@@ -10,6 +13,18 @@ type TraverseEvent=Event&{navigationType?:string;destination?:{key:string;sameDo
 /** Transitional adapter: legacy forms keep a single Annulla button; actual navigation is separate. */
 export default function GlobalCancelButtons(){
  const path=usePathname();
+ const [savable,setSavable]=useState(false);
+ const saveGroup=useRef<HTMLElement|null>(null);
+ async function saveAndExit(){
+  const request=pending.current,group=saveGroup.current;
+  if(!request||!group)return;
+  dialog.current?.close();
+  const result=await saveProfileGroup(group);
+  if(result==='error'||Array.from(state.current).some(([form,b])=>form.isConnected&&isDirty(form,b))){
+   pending.current=null;return;
+  }
+  resolve(true);
+ }
  const dialog=useRef<HTMLDialogElement>(null),pending=useRef<Pending|null>(null);
  const state=useRef(new Map<HTMLFormElement,Snapshot>());
  const bypass=useRef(false);
@@ -59,16 +74,23 @@ export default function GlobalCancelButtons(){
   const scan=()=>{
    for(const form of document.querySelectorAll<HTMLFormElement>('form')){
     if(!trackedForm(form))continue;
-    if(!baselines.has(form))baselines.set(form,snapshot(form));
+    if(!baselines.has(form)){
+     preparaAnagrafica(form);
+     baselines.set(form,snapshot(form));
+    }
     else reconcile(form,baselines.get(form)!);
     installCancel(form);
    }
    syncUnload();
   };
   syncRef.current=scan;
-  const ask=(proceed:()=>void,trigger:HTMLElement|null)=>{
+  const ask=(proceed:()=>void,trigger:HTMLElement|null,navigationOnly=false)=>{
    if(pending.current)return;
    if(!dialog.current||typeof dialog.current.showModal!=='function'){if(window.confirm(WARNING)){bypass.current=true;try{proceed();}finally{bypass.current=false;scan();}}return;}
+   const changed=dirtyForms();
+   const group=changed[0]?.closest<HTMLElement>('[data-profile]')??null;
+   saveGroup.current=navigationOnly&&group&&changed.every(f=>group.contains(f)&&canSave(f))?group:null;
+   setSavable(Boolean(saveGroup.current));
    pending.current={proceed,trigger};
    dialog.current.showModal();
   };
@@ -84,7 +106,7 @@ export default function GlobalCancelButtons(){
     if(url.pathname===window.location.pathname&&url.search===window.location.search&&url.hash&&href.startsWith('#'))return;
     if(!dirtyForms().length)return;
     event.preventDefault();event.stopImmediatePropagation();
-    ask(()=>{if(anchor.isConnected){allowedUnloadUntil=Date.now()+1000;anchor.click();}},anchor);return;
+    ask(()=>{if(anchor.isConnected){allowedUnloadUntil=Date.now()+1000;anchor.click();}},anchor,true);return;
    }
    const summary=target.closest('summary'),details=summary?.parentElement;
    if(summary&&details instanceof HTMLDetailsElement&&details.open){
@@ -101,7 +123,7 @@ export default function GlobalCancelButtons(){
    if(!bypass.current&&!form.hasAttribute('data-preserve-other-forms')&&dirtyForms().some(other=>other!==form)){
     event.preventDefault();event.stopImmediatePropagation();
     const submitter=event.submitter as HTMLButtonElement|HTMLInputElement|null;
-    ask(()=>{if(form.isConnected){allowedUnloadUntil=Date.now()+1000;form.requestSubmit(submitter??undefined);}},submitter);return;
+    ask(()=>{if(form.isConnected){allowedUnloadUntil=Date.now()+1000;form.requestSubmit(submitter??undefined);}} ,submitter,!form.hasAttribute('data-dirty-form'));return;
    }
    // A valid native submit may unload the document. Do not clear the baseline on submit:
    // validation/server failures still need a warning. Release this short exemption automatically.
@@ -120,6 +142,8 @@ export default function GlobalCancelButtons(){
   };
   const onInput=(event:Event)=>{
    const el=event.target;
+   if(event instanceof InputEvent&&event.isComposing)return;
+   if(el instanceof HTMLInputElement)formattaInput(el,event.type!=='change'&&event.type!=='focusout');
    if(el instanceof HTMLInputElement||el instanceof HTMLSelectElement||el instanceof HTMLTextAreaElement){
     const form=el.form;if(form&&trackedForm(form)&&!baselines.has(form))baselines.set(form,snapshot(form));
    }
@@ -131,8 +155,12 @@ export default function GlobalCancelButtons(){
   const navigation=(window as Window&{navigation?:HistoryNavigation}).navigation;
   const onNavigate=(event:Event)=>{
    const nav=event as TraverseEvent;
-   if(bypass.current||nav.navigationType!=='traverse'||!nav.cancelable||!nav.destination?.sameDocument||!dirtyForms().length)return;
-   if(!window.confirm(WARNING))event.preventDefault();
+   if(bypass.current||Date.now()<allowedUnloadUntil||nav.navigationType!=='traverse'||!nav.cancelable||!nav.destination?.sameDocument||!dirtyForms().length)return;
+   const key=nav.destination.key;
+   if(key&&navigation?.traverseTo){
+    event.preventDefault();
+    ask(()=>{allowedUnloadUntil=Date.now()+1000;navigation.traverseTo?.(key);},null,true);
+   }else if(!window.confirm(WARNING))event.preventDefault();
   };
   scan();
   // Ignore unrelated table, menu and status updates. Form snapshots are still
@@ -149,6 +177,7 @@ export default function GlobalCancelButtons(){
   observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['value','checked','selected']});
   document.addEventListener('click',onClick,true);
   document.addEventListener('submit',onSubmit,true);
+  document.addEventListener('compositionend',onInput,true);document.addEventListener('focusout',onInput,true);
   document.addEventListener('input',onInput,true);
   document.addEventListener('change',onInput,true);
   document.addEventListener('reset',onReset,true);
@@ -158,6 +187,7 @@ export default function GlobalCancelButtons(){
   return()=>{
    observer.disconnect();
    document.removeEventListener('click',onClick,true);document.removeEventListener('submit',onSubmit,true);
+   document.removeEventListener('compositionend',onInput,true);document.removeEventListener('focusout',onInput,true);
    document.removeEventListener('input',onInput,true);document.removeEventListener('change',onInput,true);document.removeEventListener('reset',onReset,true);
    document.removeEventListener('sc:discard-request',onDiscard);document.removeEventListener('sc:form-saved',onSaved);
    navigation?.removeEventListener('navigate',onNavigate);window.removeEventListener('beforeunload',beforeUnload);
@@ -169,8 +199,9 @@ export default function GlobalCancelButtons(){
  },[path]);
  return <dialog ref={dialog} className="sc-discard-dialog" aria-labelledby="sc-discard-title" aria-describedby="sc-discard-description" onCancel={event=>{event.preventDefault();resolve(false);}}>
   <h2 id="sc-discard-title">Modifiche non salvate</h2>
-  <p id="sc-discard-description">{WARNING}</p>
+  <p id="sc-discard-description">{savable?PROFILE_WARNING:WARNING}</p>
   <div className="sc-form-actions">
+   {savable&&<button type="button" className="button" onClick={saveAndExit}>Salva ed esci</button>}
    <button type="button" className="sc-button sc-button-secondary" autoFocus onClick={()=>resolve(false)}>Continua a modificare</button>
    <button type="button" className="sc-button sc-button-danger" onClick={()=>resolve(true)}>Esci senza salvare</button>
   </div>

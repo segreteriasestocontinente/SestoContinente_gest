@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import ExcelJS from 'exceljs';
+import ExcelJS from 'exceljs/dist/exceljs.js';
 const require=createRequire(import.meta.url),ts=require('typescript');
 const js=ts.transpileModule(readFileSync(new URL('../lib/import-file.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
-const exports={};new Function('exports','require',js)(exports,require);
+const exports={};new Function('exports','require',js)(exports,id=>id==='./exceljs-runtime'?ExcelJS:require(id));
 const {parseHistoricalFile}=exports;
 const columns=['nome','cognome'];
 const csv=(text)=>parseHistoricalFile(Buffer.from(text),'prova.csv',columns);
@@ -71,7 +71,8 @@ test('Staging: una sola RPC atomica per lotto e tutte le righe, esito non confer
 test('Importazione: date reali e UUID edizione normalizzati',()=>{
  const source=readFileSync(new URL('../lib/importazione.ts',import.meta.url),'utf8');
  const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
- const lib={};new Function('exports','require',js)(lib,id=>id==='./codice-fiscale'?{validaCF:()=>true}:require(id));
+ const helpers={};new Function('exports',ts.transpileModule(readFileSync(new URL('../lib/anagrafica.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(helpers);
+ const lib={};new Function('exports','require',js)(lib,id=>id==='./codice-fiscale'?{validaCF:()=>true}:id==='./anagrafica'?helpers:require(id));
  for(const date of ['2025-02-29','2026-04-31','2026-13-01','0000-01-01']){
   assert.ok(lib.erroriRiga({nome:'A',cognome:'B',data_nascita:date},'soci').some(e=>e.includes('Data nascita')));
  }

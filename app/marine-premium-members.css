@@ -70,3 +70,28 @@
  .sc-marine-private :is(.sc-personal-metrics,.sc-board-kpis) :is(.sc-metric-label,.sc-metric-value){grid-column:1}
 }
 }
+
+/* Anagrafiche: azioni e suggerimenti restano entro la larghezza della scheda. */
+.sc-profile-actions,.sc-discard-dialog .sc-form-actions{display:flex;align-items:center;justify-content:center;gap:.65rem;flex-wrap:wrap}
+.sc-profile-actions{position:sticky;top:0;z-index:6;padding:.65rem;background:var(--sc-surface,#fff);border:1px solid var(--sc-border);border-radius:1rem;box-shadow:0 6px 20px #0e395415}
+.sc-profile-actions span:empty{display:none}
+.sc-profile-actions .button,.sc-discard-dialog button,.sc-profile button.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;text-align:center;max-width:100%;text-wrap:balance}
+.sc-profile input,.sc-profile select,.sc-profile [role=alert]{scroll-margin-block:13rem 6rem}
+.sc-profile [aria-invalid=true],.sc-application [aria-invalid=true]{border-color:#ad3232;outline:2px solid #ad32322b}
+.sc-profile .form-grid,.sc-application .form-grid,.sc-secretariat-form .form-grid{align-items:start}
+.sc-town,.sc-province,.sc-town label,.sc-province label{display:grid;min-width:0;gap:.4rem}
+.sc-town-options{display:grid;gap:2px;max-height:13rem;overflow:auto;overscroll-behavior:contain;border:1px solid var(--sc-border);border-radius:.7rem;background:#fff}
+.sc-town-options button{background:#fff;text-align:left;color:var(--sc-navy);border:0;padding:.6rem;min-height:44px;font:inherit;overflow-wrap:anywhere;cursor:pointer}
+.sc-town-options button:is(:hover,:focus-visible){background:#e2f5f3}
+.sc-discard-dialog{margin:auto}
+.sc-discard-dialog .sc-form-actions{display:grid;grid-template-columns:1fr}
+.sc-discard-dialog .sc-form-actions button{width:100%;white-space:normal}
+.sc-profile .notice,.sc-application .notice{overflow-wrap:anywhere;max-width:100%}
+.sc-application label:has(>input[type=checkbox]),.sc-profile label:has(>input[type=checkbox]){display:flex;align-items:flex-start;gap:.7rem}
+.sc-application input[type=checkbox],.sc-profile input[type=checkbox]{flex:none;margin-top:.18rem}
+@media(max-width:600px){
+ .sc-profile-actions{padding:.45rem}
+ .sc-profile-actions .button{width:100%}
+ .sc-profile .form-grid,.sc-application .form-grid{grid-template-columns:minmax(0,1fr)}
+ .sc-profile .form-grid>*,.sc-application .form-grid>*{min-width:0;grid-column:1/-1}
+}

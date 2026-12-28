@@ -1,5 +1,6 @@
 'use server';
-import {compilaProvincia} from '@/lib/province-comuni';
+import {normalizzaForm} from '@/lib/anagrafica';
+import {verificaComune,italiano} from '@/lib/province-comuni';
 
 import {validBirthDate,minorAge,imageChoice} from '@/lib/application-input';
 import {versioneImmagini} from '@/lib/scelte';
@@ -11,7 +12,7 @@ import {signupVerificationCallback,requestSignupVerification,signupProviderCateg
 import { requireStaff, requireRegistrationUser } from '@/lib/security';
 import {applicationLegalConfig,isTestApplication} from '@/lib/application-config';
 import {decisionValidation,isReviewDecision,reviewError,type DecisionResult} from '@/lib/application-review';
-import {identityFromForm,identityFields,verificaAnagrafica,type Identity,type CFResult} from '@/lib/verifica-anagrafica';
+import {verificaDocumento,identityFields,verificaAnagrafica,type Identity,type CFResult} from '@/lib/verifica-anagrafica';
 
 const asText = (form: FormData, field: string) => String(form.get(field) ?? '').trim();
 // Le password sono credenziali opache: anche gli spazi sono significativi.
@@ -33,18 +34,20 @@ export async function registerAction(form: FormData) {
   const imageVersion=legal.testMode?'TEST-COLLAUDO-1':versioneImmagini;
   if(!legal.configured||asText(form,'statuto_versione_vista')!==legal.statutoVersion||asText(form,'privacy_versione_vista')!==legal.privacyVersion||asText(form,'immagini_versione_vista')!==imageVersion)return {error:'I documenti sono cambiati. Ricarica la registrazione e leggili nuovamente.'};
   if(form.get('flag_statuto')!=='on'||form.get('flag_privacy')!=='on'||!['si','no'].includes(scelta))return {error:'Conferma la lettura dei documenti e la scelta sulle immagini.'};
+  normalizzaForm(form);
   const required=['nome','cognome','luogo_nascita','indirizzo','cap','comune','telefono','stato_nascita'];
-  const missing=required.find(k=>asText(form,k).length<(k==='telefono'?5:k==='cap'?4:2));
+  const missing=required.find(k=>asText(form,k).length<(k==='telefono'?5:k==='cap'?(italiano(asText(form,'stato_residenza'))?4:0):2));
   const birth=asText(form,'data_nascita');
   if(!validBirthDate(birth)||missing)return {error:'Completa correttamente i dati della domanda.',field:missing??'data_nascita'};
   if(minorAge(birth)&&(['nome_tutore','cognome_tutore'].some(k=>asText(form,k).length<2)||!['Madre','Padre','Tutore legale'].includes(asText(form,'parentela_tutore'))))return {error:'Completa i dati del tutore.'};
   const cf=asText(form,'codice_fiscale').toUpperCase();
   if(cf&&!validaCF(cf))return {error:'Controlla il codice fiscale.',field:'codice_fiscale'};
-  await compilaProvincia(form,'nascita');
-  if(cf){const check=await verificaAnagrafica(identityFromForm(form));if(check.status==='mismatch')return {error:check.message,field:'codice_fiscale'};}
+  const placeError=await verificaComune(form,'nascita')??await verificaComune(form,'residenza');
+  if(placeError)return placeError;
+  {const issue=await verificaDocumento(form);if(issue)return issue;}
   // Prefill only: metadata is user-editable and is validated again by the
   // authenticated application action and the existing SQL transaction.
-  const fields=['nome','cognome','data_nascita','luogo_nascita','codice_fiscale','indirizzo','cap','comune','telefono','stato_nascita','provincia_nascita','sesso_cf','nome_tutore','cognome_tutore','parentela_tutore','emergenza_nome','emergenza_telefono'];
+  const fields=['nome','cognome','data_nascita','luogo_nascita','codice_fiscale','indirizzo','cap','comune','civico','provincia_residenza','stato_residenza','telefono','stato_nascita','provincia_nascita','sesso_cf','nome_tutore','cognome_tutore','parentela_tutore','emergenza_nome','emergenza_telefono'];
   const registration=Object.fromEntries(fields.map(k=>[k,asText(form,k).slice(0,250)]));
   let signup:Awaited<ReturnType<typeof supabase.auth.signUp>>;
   try{
@@ -150,41 +153,6 @@ export async function newPasswordAction(form: FormData) {
 }
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const canonicalEntityText=(value:string)=>value.trim().replace(/\s+/g,' ');
-const normalizedEntityText=(value:string)=>canonicalEntityText(value).toLocaleLowerCase('it-IT');
-type EntityResult={id:string;nome:string;comune:string};
-
-export async function searchEntiAppartenenzaAction(form:FormData){
-  const {supabase}=await requireRegistrationUser();
-  const query=canonicalEntityText(asText(form,'ricerca')).slice(0,100);
-  if(/[\u0000-\u001f]/.test(query))return {error:'La ricerca contiene caratteri non validi.'};
-  let request=supabase.from('enti_appartenenza').select('id,nome,comune').order('nome',{ascending:true}).limit(8);
-  if(query)request=request.ilike('nome',`%${query.replace(/[\\%_]/g,'\\$&')}%`);
-  const {data,error}=await request;
-  if(error)return {error:'Ricerca enti temporaneamente non disponibile. Riprova.'};
-  return {items:(data??[]) as EntityResult[]};
-}
-
-export async function createEnteAppartenenzaAction(form:FormData){
-  const {supabase,user}=await requireRegistrationUser();
-  const nome=canonicalEntityText(asText(form,'nome')).slice(0,161),comune=canonicalEntityText(asText(form,'comune')).slice(0,121);
-  if(nome.length<2||nome.length>160||comune.length>120||/[\u0000-\u001f]/.test(nome+comune))return {error:'Inserisci un nome valido di 2–160 caratteri e una località di al massimo 120 caratteri.'};
-  const existing=async()=>{
-    const {data,error}=await supabase.from('enti_appartenenza').select('id,nome,comune').eq('nome_normalizzato',normalizedEntityText(nome)).eq('comune_normalizzato',normalizedEntityText(comune)).limit(1).maybeSingle();
-    return {item:error?null:data as EntityResult|null,error};
-  };
-  const prior=await existing();
-  if(prior.item)return {item:prior.item,created:false};
-  if(prior.error)return {error:'Impossibile verificare gli enti già presenti. Riprova.'};
-  const {data,error}=await supabase.from('enti_appartenenza').insert({nome,comune,creato_da:user.id}).select('id,nome,comune').single();
-  if(!error&&data)return {item:data as EntityResult,created:true};
-  if(error?.code==='23505'){
-    const duplicate=await existing();
-    if(duplicate.item)return {item:duplicate.item,created:false};
-  }
-  return {error:error?.code==='42501'?'La sessione non è autorizzata a creare enti.':'Ente non creato. Controlla i dati e riprova.'};
-}
-
 export async function saveApplicationAction(form: FormData) {
   const { supabase, user, pending } = await requireRegistrationUser();
   if (!user.email_confirmed_at) return {error:'Conferma prima l’indirizzo email.'};
@@ -197,8 +165,9 @@ export async function saveApplicationAction(form: FormData) {
   const send = asText(form, 'intent') === 'invia';
   if(pending&&!send)return {error:'Per completare la registrazione controlla e invia la domanda.'};
   if(!validBirthDate(birth))return {error:'Data di nascita non valida.',field:'data_nascita'};
+  normalizzaForm(form);
   const required = ['nome','cognome','luogo_nascita','indirizzo','cap','comune','telefono'];
-  const missing=required.find(k=>asText(form,k).length<(k==='telefono'?5:k==='cap'?4:2));
+  const missing=required.find(k=>asText(form,k).length<(k==='telefono'?5:k==='cap'?(italiano(asText(form,'stato_residenza'))?4:0):2));
   if(missing)return {error:'Completa correttamente i dati obbligatori.',field:missing};
   if(asText(form,'cap').length>10)return {error:'Controlla il CAP.',field:'cap'};
   const minor = minorAge(birth);
@@ -216,11 +185,12 @@ export async function saveApplicationAction(form: FormData) {
   if(priorError)return {error:'Impossibile verificare la pratica esistente.'};
   if(prior&&(prior.versione_statuto||prior.versione_privacy)&&isTestApplication(prior)!==legal.testMode)return {error:'Non è possibile convertire una pratica reale in collaudo o viceversa. Contatta la segreteria.'};
   const cf=asText(form,'codice_fiscale').toUpperCase();
-  await compilaProvincia(form,'nascita');
+  const placeError=await verificaComune(form,'nascita')??await verificaComune(form,'residenza');
+  if(placeError)return placeError;
   const paese=asText(form,'stato_nascita'),provincia=asText(form,'provincia_nascita').toUpperCase(),sesso=asText(form,'sesso_cf');
   if(!paese||paese.length>100||(provincia&&!/^[A-Z]{2}$/.test(provincia))||(sesso&&!['M','F'].includes(sesso)))return {error:'Completa Stato, provincia e sesso anagrafico.'};
   if(cf&&!validaCF(cf))return {error:'Controlla il formato e il carattere di controllo del codice fiscale.',field:'codice_fiscale'};
-  if(cf){const check=await verificaAnagrafica(identityFromForm(form));if(check.status==='mismatch')return {error:check.message,field:'codice_fiscale'};}
+  {const issue=await verificaDocumento(form);if(issue)return issue;}
   if(send&&!minor){
     const {data:owners,error:ownersError}=await supabase.from('collegamenti_persone').select('persona_id').eq('utente_id',user.id).eq('relazione','titolare');
     if(ownersError)return {error:'Impossibile verificare il collegamento dell’account. Riprova.'};
@@ -231,13 +201,6 @@ export async function saveApplicationAction(form: FormData) {
   }
   const immagini=imageChoice(form);const sceltaAttesa=asText(form,'immagini_scelta_attesa');
   if(!['si','no'].includes(immagini)||!form.has('immagini_scelta_attesa')||(sceltaAttesa&&!/^[1-9]\d{0,18}$/.test(sceltaAttesa)))return {error:'Scelta foto e video non verificabile. Ricarica la domanda.'};
-  const enteId=asText(form,'ente_appartenenza_id');
-  if(enteId){
-    if(!UUID.test(enteId))return {error:'Ente selezionato non valido. Ripeti la ricerca.',field:'ente_appartenenza_ricerca'};
-    const {data:ente,error:enteError}=await supabase.from('enti_appartenenza').select('id').eq('id',enteId).maybeSingle();
-    if(enteError)return {error:'Impossibile verificare l’ente selezionato. Riprova.'};
-    if(!ente)return {error:'L’ente selezionato non è più disponibile. Ripeti la ricerca.',field:'ente_appartenenza_ricerca'};
-  }
   const corsoId=asText(form,'corso_edizione_id');
   if(corsoId&&!UUID.test(corsoId))return {error:'Corso selezionato non valido. Ricarica il catalogo e riprova.',field:'corso_edizione_id'};
   const payload = {
@@ -251,13 +214,15 @@ export async function saveApplicationAction(form: FormData) {
     p_flag_statuto:flagStatuto,p_flag_privacy:flagPrivacy,p_flag_immagini:immagini==='si',p_scelta_attesa:sceltaAttesa||null,p_versione_immagini:legal.testMode?'TEST-COLLAUDO-1':versioneImmagini,
     p_versione_statuto:legal.statutoVersion,
     p_versione_privacy:legal.privacyVersion,p_invia:send,
-    p_ente_appartenenza_id:enteId||null,
+    p_codice_catastale_nascita:asText(form,'codice_catastale_nascita')||null,
+    p_civico:asText(form,'civico')||null,p_provincia_residenza:asText(form,'provincia_residenza')||null,
+    p_stato_residenza:asText(form,'stato_residenza')||'ITALIA',
     p_corso_edizione_id:corsoId||null,
   };
-  const { error } = await supabase.rpc('salva_domanda_v20', payload);
+  const { error } = await supabase.rpc('salva_domanda_v21', payload);
   if (error) {
     // Non esporre all'utente dettagli SQL o anagrafiche potenzialmente duplicate.
-    console.error('salva_domanda_v20 non completata', {code:error.code});
+    console.error('salva_domanda_v21 non completata', {code:error.code});
     return {error:error.code==='P3508'?'La scelta foto e video è cambiata. Ricarica la domanda prima di confermarla.':error.code==='P3509'?'Le dichiarazioni di prova e reali non possono essere mescolate.':error.code==='P3427'?'Il corso selezionato non è più disponibile per una nuova scelta. Scegli un altro corso oppure prosegui senza corso.':error.code==='PGRST202'?'Salvataggio temporaneamente non disponibile. Contatta la segreteria.':error.code==='23505'?'Esiste già una pratica con questi dati. Contatta la segreteria.':error.code==='23514'?'Uno o più dati non rispettano i requisiti della domanda.':error.code==='42501'?'La sessione non è autorizzata a salvare questa domanda.': 'Domanda non salvata. Verifica i dati e lo stato della pratica; se persiste, contatta la segreteria.'};
   }
   revalidatePath('/richiesta/stato');

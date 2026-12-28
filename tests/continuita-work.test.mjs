@@ -6,7 +6,7 @@ test('Creazione e modifica socio: stesso componente provincia e fallback lato se
  const page=read('app/gestionale/moduli/[modulo]/page.tsx');
  assert.match(page,/<ComuneProvincia key=\{f.name\} tipo="nascita"/);
  assert.match(page,/<ComuneProvincia key=\{f.name\} tipo="residenza"/);
- assert.match(read('app/module-actions.ts'),/await compilaProvincia\(form,'nascita'\);await compilaProvincia\(form,'residenza'\)/);
+ assert.match(read('app/module-actions.ts'),/await verificaComune\(form,'nascita'\)\?\?await verificaComune\(form,'residenza'\)/);
 });
 test('Istruttore: piscina associata alla lezione sia nella lista sia nel registro',()=>{
  const page=read('app/istruttore/page.tsx');

@@ -82,3 +82,7 @@ La migrazione `20261126172500_serializza_prenotazioni_guidate.sql` aggiorna escl
 ## Registrazione unificata 08/12/2026
 
 - `20261208110000_registrazione_unificata_gate.sql`: crea un marcatore solo per i nuovi account, limita l'accesso operativo fino all'invio della domanda e conserva senza modifiche gli account preesistenti. La RPC esistente completa la domanda nella stessa transazione; nessuna cancellazione di dati. Applicata e verificata nel LAB esistente con transazioni sintetiche annullate; produzione invariata. Il rollback richiede preservare il blocco degli account nati dopo la migrazione fino a un percorso di completamento compatibile.
+
+### Residenza e domanda associativa del 29 dicembre 2026
+
+Applicare `20261229001500_anagrafiche_residenza.sql` prima del client aggiornato. Richiede il flusso iscrizioni del 15 dicembre e le funzioni CdA delle ammissioni. La transazione si interrompe se le definizioni attese sono cambiate. Aggiunge civico e dati di residenza mancanti, amplia lo Stato e introduce `salva_domanda_v21`. Conserva gli enti pregressi e la v20 per il ritorno al client precedente. Nessuna riscrittura delle anagrafiche. In caso di ritorno alla versione precedente conservare le colonne aggiunte.

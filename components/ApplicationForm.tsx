@@ -8,17 +8,16 @@ import { saveApplicationAction,registerAction } from '@/app/actions';
 import PasswordField from '@/components/PasswordField';
 import {validaCF} from '@/lib/codice-fiscale';
 import SceltaImmagini from '@/components/SceltaImmagini';
-import EnteAppartenenzaField,{type EnteAppartenenza} from '@/components/EnteAppartenenzaField';
 import {Button,Alert} from '@/components/ui/Primitives';
 
 type RequestDraft = {
   nome: string; cognome: string; data_nascita: string; luogo_nascita: string;
-  codice_fiscale: string | null; provincia_nascita?:string|null; stato_nascita?:string|null; sesso_cf?:string|null; indirizzo: string; cap: string; comune: string;
+  codice_fiscale: string | null; provincia_nascita?:string|null; stato_nascita?:string|null; sesso_cf?:string|null; indirizzo: string; civico?:string|null; provincia_residenza?:string|null; stato_residenza?:string|null; cap: string; comune: string;
   telefono: string; nome_tutore: string | null; cognome_tutore: string | null;
   parentela_tutore: string | null; presa_visione: boolean;flag_statuto?:boolean;flag_privacy?:boolean;immagini_scelta?:boolean|null;emergenza_nome?:string;emergenza_telefono?:string;corso_edizione_id?:string|null;
 };
 type CourseChoice={id:string;label:string};
-export default function ApplicationForm({ saved,initialEnte,courses=[],sceltaRegistrata,sceltaAttesa,legalConfigured,testMode,statutoUrl,statutoDownloadUrl,privacyUrl,statutoVersion,privacyVersion,registration=false,registrationPending=false }: {saved?:RequestDraft|null;initialEnte?:EnteAppartenenza|null;courses?:CourseChoice[];sceltaRegistrata?:boolean|null;sceltaAttesa?:string|null;legalConfigured:boolean;testMode:boolean;statutoUrl:string;statutoDownloadUrl?:string;privacyUrl:string;statutoVersion:string;privacyVersion:string;registration?:boolean;registrationPending?:boolean}) {
+export default function ApplicationForm({ saved,courses=[],sceltaRegistrata,sceltaAttesa,legalConfigured,testMode,statutoUrl,statutoDownloadUrl,privacyUrl,statutoVersion,privacyVersion,registration=false,registrationPending=false }: {saved?:RequestDraft|null;courses?:CourseChoice[];sceltaRegistrata?:boolean|null;sceltaAttesa?:string|null;legalConfigured:boolean;testMode:boolean;statutoUrl:string;statutoDownloadUrl?:string;privacyUrl:string;statutoVersion:string;privacyVersion:string;registration?:boolean;registrationPending?:boolean}) {
   const reviewDialog=useRef<HTMLDialogElement>(null),reviewButton=useRef<HTMLButtonElement>(null),formRef=useRef<HTMLFormElement>(null),reviewTrigger=useRef<HTMLButtonElement|null>(null);
   const [review,setReview]=useState<FormData|null>(null);
   const [birth, setBirth] = useState(saved?.data_nascita ?? '');
@@ -26,13 +25,22 @@ export default function ApplicationForm({ saved,initialEnte,courses=[],sceltaReg
   const [cf,setCf]=useState(saved?.codice_fiscale??'');
   const cfBlocked=Boolean(cf.trim())&&!validaCF(cf);
   const router=useRouter();
-  const [error,setError]=useState('');const [pending,setPending]=useState(false);const submitting=useRef(false);
+  const [error,setError]=useState('');
+  const errorInput=useRef<HTMLElement|null>(null);
+  function clearInvalid(){
+   errorInput.current?.removeAttribute('aria-invalid');
+   errorInput.current?.removeAttribute('aria-describedby');
+   errorInput.current=null;
+  }
+  const [pending,setPending]=useState(false);const submitting=useRef(false);
   useEffect(()=>{const dialog=reviewDialog.current;if(review&&dialog&&!dialog.open){dialog.showModal();reviewButton.current?.focus();}},[review]);
   function closeReview(){if(submitting.current)return;reviewDialog.current?.close();setReview(null);reviewTrigger.current?.focus();}
   async function persist(form:HTMLFormElement,data:FormData){
    if(submitting.current)return;
    submitting.current=true;setPending(true);setError('');
-   try{const result=registration?await registerAction(data):await saveApplicationAction(data);if(result.error){setError(result.error);reviewDialog.current?.close();setReview(null);const field=result.field?form.elements.namedItem(result.field):null;requestAnimationFrame(()=>{if(field instanceof HTMLElement)field.focus();else document.getElementById('sc-application-feedback')?.focus();});return;}if(result.next){markFormSaved(form);reviewDialog.current?.close();setReview(null);router.push(result.next);router.refresh();}}
+   try{const result:{error?:string;field?:string;next?:string}=registration?await registerAction(data):await saveApplicationAction(data);if(result.error){setError(result.error);clearInvalid();reviewDialog.current?.close();setReview(null);const field=result.field?form.elements.namedItem(result.field):null;requestAnimationFrame(()=>{if(field instanceof HTMLElement){
+    errorInput.current=field;field.setAttribute('aria-invalid','true');field.setAttribute('aria-describedby','sc-application-feedback');field.focus();
+   }else document.getElementById('sc-application-feedback')?.focus();});return;}if(result.next){markFormSaved(form);reviewDialog.current?.close();setReview(null);router.push(result.next);router.refresh();}}
    catch{setError('Invio non riuscito. I dati compilati sono ancora presenti: riprova o contatta la segreteria.');reviewDialog.current?.close();setReview(null);}
    finally{submitting.current=false;setPending(false);}
   }
@@ -51,15 +59,15 @@ export default function ApplicationForm({ saved,initialEnte,courses=[],sceltaReg
     ['Nome e cognome',[value('nome'),value('cognome')].join(' ')],
     ['Data di nascita',value('data_nascita')],['Luogo di nascita',[value('luogo_nascita'),value('provincia_nascita'),value('stato_nascita')].filter(Boolean).join(' · ')],
     ['Sesso ai fini del CF',value('sesso_cf')],['Codice fiscale',value('codice_fiscale')],
-    ['Residenza',[value('indirizzo'),value('cap'),value('comune')].filter(Boolean).join(' · ')],['Telefono',value('telefono')],
+    ['Residenza',[value('indirizzo'),value('civico'),value('cap'),value('comune'),value('provincia_residenza'),value('stato_residenza')].filter(Boolean).join(' · ')],['Telefono',value('telefono')],
     ['Contatto di emergenza',[value('emergenza_nome'),value('emergenza_telefono')].filter(Boolean).join(' · ')],
-    ...(!registration?[['Ente di appartenenza',value('ente_appartenenza_label')||'Nessun ente selezionato'],['Corso facoltativo',courses.find(c=>c.id===value('corso_edizione_id'))?.label??'Nessun corso selezionato']]:[]),
+    ...(!registration?[['Corso facoltativo',courses.find(c=>c.id===value('corso_edizione_id'))?.label??'Nessun corso selezionato']]:[]),
     ...(minorAge(value('data_nascita'))?[['Genitore o tutore',[value('nome_tutore'),value('cognome_tutore'),value('parentela_tutore')].filter(Boolean).join(' · ')]]:[]),
     ['Statuto',review.get('flag_statuto')==='on'?'Presa visione confermata':'Non confermata'],
     ['Privacy',review.get('flag_privacy')==='on'?'Presa visione confermata':'Non confermata'],
     ['Foto e video',imageChoice(review)==='si'?'Autorizzazione prestata':'Autorizzazione non prestata']
   ]:[];
-  return <><form ref={formRef} data-dirty-form onSubmit={submit} className="sc-card application-form sc-application" aria-busy={pending}>
+  return <><form ref={formRef} data-dirty-form onInput={e=>{if(e.target===errorInput.current){clearInvalid();setError('');}}} onSubmit={submit} className="sc-card application-form sc-application" aria-busy={pending}>
     <fieldset className="edit-fields" disabled={pending}>
     <input type="hidden" name="statuto_versione_vista" value={statutoVersion}/><input type="hidden" name="privacy_versione_vista" value={privacyVersion}/>
     {testMode&&<div className="notice warning" role="status"><strong>COLLAUDO — pratica simulata.</strong> Usa esclusivamente dati inventati. Le dichiarazioni sotto simulano il flusso di adesione: non costituiscono una presa visione di documenti ufficiali.</div>}
@@ -73,21 +81,22 @@ export default function ApplicationForm({ saved,initialEnte,courses=[],sceltaReg
       <label>Cognome *<input name="cognome" required minLength={2} defaultValue={saved?.cognome}/></label>
       <label>Data di nascita *<input name="data_nascita" type="date" required min="1900-01-01" max={todayRome()} data-dirty-initial={saved?.data_nascita??''} value={birth} onChange={e=>setBirth(e.target.value)}/></label>
       <ComuneProvincia tipo="nascita" comune={saved?.luogo_nascita??''} provincia={saved?.provincia_nascita??''} required/>
-      <label>Stato di nascita *<input name="stato_nascita" required maxLength={100} defaultValue={saved?.stato_nascita??'Italia'}/></label>
+      <label>Stato di nascita *<input name="stato_nascita" required maxLength={100} defaultValue={saved?.stato_nascita??'ITALIA'}/></label>
       <label>Sesso anagrafico per il CF<select name="sesso_cf" defaultValue={saved?.sesso_cf??''}><option value="">Non indicato</option><option value="M">M</option><option value="F">F</option></select></label>
-      <label className="span-2">Codice fiscale (se disponibile)<input name="codice_fiscale" autoCapitalize="characters" maxLength={16} data-dirty-initial={saved?.codice_fiscale??''} value={cf} onChange={e=>setCf(e.target.value.toUpperCase())} aria-invalid={cfBlocked} placeholder="CF ufficiale di 16 caratteri"/>{cfBlocked&&<span role="alert">Controlla i 16 caratteri del codice fiscale.</span>}<span className="hint">Se non possiedi un codice fiscale italiano, lascia vuoto: la segreteria verificherà la situazione.</span></label>
+      <label className="span-2">Codice fiscale (se disponibile)<input name="codice_fiscale" autoCapitalize="characters" maxLength={16} data-dirty-initial={saved?.codice_fiscale??''} defaultValue={saved?.codice_fiscale??''} onInput={e=>setCf(e.currentTarget.value)} aria-invalid={cfBlocked} placeholder="CF ufficiale di 16 caratteri"/>{cfBlocked&&<span role="alert">Controlla i 16 caratteri del codice fiscale.</span>}<span className="hint">Se non possiedi un codice fiscale italiano, lascia vuoto: la segreteria verificherà la situazione.</span></label>
     </div>
 
     <div id="recapiti" className="section-head"><span className="step">02</span><div><h2>Residenza e recapito</h2><p className="muted">I dati sono utilizzati per gestire la richiesta.</p></div></div>
     <div className="form-grid">
-      <label className="span-2">Indirizzo di residenza *<input name="indirizzo" required defaultValue={saved?.indirizzo}/></label>
-      <label>CAP *<input name="cap" required minLength={4} maxLength={10} defaultValue={saved?.cap}/></label>
-      <label>Comune di residenza *<input name="comune" required defaultValue={saved?.comune}/></label>
+      <label>Indirizzo di residenza *<input name="indirizzo" maxLength={250} minLength={3} required defaultValue={saved?.indirizzo}/></label>
+      <label>Numero civico<input name="civico" maxLength={20} defaultValue={saved?.civico??''}/></label>
+      <label>CAP (obbligatorio in Italia)<input name="cap" required minLength={4} maxLength={10} defaultValue={saved?.cap}/></label>
+      <ComuneProvincia tipo="residenza" comune={saved?.comune??''} provincia={saved?.provincia_residenza??''} required/>
+      <label>Stato di residenza *<input name="stato_residenza" minLength={2} maxLength={100} required defaultValue={saved?.stato_residenza??'ITALIA'}/></label>
       <label className="span-2">Telefono di contatto *<input name="telefono" type="tel" required minLength={5} defaultValue={saved?.telefono}/></label>
     </div>
     <fieldset><legend>Contatto di emergenza (facoltativo per l’adesione)</legend><div className="form-grid"><label>Nome e cognome<input minLength={2} maxLength={160} name="emergenza_nome" defaultValue={saved?.emergenza_nome??''}/></label>
     <label>Numero di telefono<input type="tel" minLength={5} maxLength={32} name="emergenza_telefono" defaultValue={saved?.emergenza_telefono??''}/></label></div></fieldset>
-    <fieldset><legend>Ente di appartenenza (facoltativo)</legend><EnteAppartenenzaField initial={initialEnte} disabled={registration}/></fieldset>
     <fieldset><legend>Corso (facoltativo)</legend>{registration?<p className="sc-field-hint">Dopo la verifica email potrai scegliere un corso prima di trasmettere la domanda. La scelta non è obbligatoria.</p>:<><label>Corso di interesse<select name="corso_edizione_id" defaultValue={saved?.corso_edizione_id??''} disabled={!courses.length}><option value="">Nessun corso selezionato</option>{courses.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><p className="sc-field-hint">La scelta registra una pre-iscrizione per l’organizzazione del corso. Non conferma l’iscrizione, il tesseramento o l’abilitazione alla partecipazione: la segreteria verificherà separatamente tutti i requisiti.</p>{!courses.length&&<p className="sc-field-hint">Nessun corso è attualmente selezionabile. Puoi inviare la domanda senza sceglierne uno.</p>}</>}</fieldset>
     <fieldset className="minor-panel sc-form-section" style={{display:minor?undefined:'none'}} hidden={!minor} disabled={!minor}>
       <div className="section-head"><span className="step">2b</span><div><h2>Genitore o tutore</h2><p>Per un minorenne l'account e la domanda sono presentati dal genitore o tutore.</p></div></div>

@@ -34,12 +34,12 @@ test('Consenso checkbox: assenza non è consenso, legacy non trasformato in sì'
  const c=read('components/SceltaImmagini.tsx');assert.match(c,/type="checkbox" name="immagini" value="si" defaultChecked=\{value===true\}/);assert.doesNotMatch(c,/type="radio"|required/);
 });
 function mock({auth={},legal={configured:true,testMode:false,statutoVersion:'1',privacyVersion:'1'},prior=null,user={id:'11111111-1111-4111-8111-111111111111',email_confirmed_at:'confirmed'},rpcError=null}={}){
- const calls=[];const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:prior,error:null})};
+ const calls=[];const q={data:[],error:null,select:()=>q,eq:()=>q,maybeSingle:async()=>({data:prior,error:null})};
  const db={auth,from:()=>q,rpc:async(name,payload)=>{calls.push({name,payload});return {error:rpcError};}};
  const actions=load('app/actions.ts',{
   '@/lib/application-input':input,'@/lib/auth-verification':load('lib/auth-verification.ts'),'@/lib/registrazione':{informativaRegistrazione:()=>({url:'https://example.test/privacy',versione:'1',test:false})},'@/lib/scelte':{versioneImmagini:'1'},'@/lib/codice-fiscale':{validaCF:()=>true},
   'next/navigation':{redirect},'next/cache':{revalidatePath:()=>{}},'@/lib/supabase/server':{createClient:async()=>db},'@/lib/security':{requireUser:async()=>({supabase:db,user}),requireRegistrationUser:async()=>({supabase:db,user,pending:false})},
-  '@/lib/application-config':{applicationLegalConfig:()=>legal,isTestApplication:r=>String(r.versione_privacy).startsWith('TEST-')},'@/lib/application-review':{},'@/lib/verifica-anagrafica':{},'@/lib/province-comuni':load('lib/province-comuni.ts')
+  '@/lib/application-config':{applicationLegalConfig:()=>legal,isTestApplication:r=>String(r.versione_privacy).startsWith('TEST-')},'@/lib/application-review':{},'@/lib/anagrafica':load('lib/anagrafica.ts'),'@/lib/verifica-anagrafica':{verificaDocumento:async()=>undefined},'@/lib/province-comuni':load('lib/province-comuni.ts',{'./comuni-anpr.json':require('../lib/comuni-anpr.json')})
  });return {actions,calls};
 }
 test('Registrazione: privacy obbligatoria e checkbox facoltativa negativa; password opaca',async()=>{
@@ -69,7 +69,7 @@ test('Adesione: minore richiede tutore, adulto non trasmette tutore residuo, con
  assert.ok((await m.actions.saveApplicationAction(form({...base,data_nascita:'2020-01-01'}))).error);assert.equal(m.calls.length,0);
  assert.ok((await m.actions.saveApplicationAction(form({...base,data_nascita:'2020-01-01',nome_tutore:'Anna',cognome_tutore:'Rossi',parentela_tutore:'altro'}))).error);
  const ok=await m.actions.saveApplicationAction(form({...base,data_nascita:'2020-01-01',nome_tutore:'Anna',cognome_tutore:'Rossi',parentela_tutore:'Madre'}));
- assert.equal(ok.next,'/richiesta/stato?msg=inviata');assert.equal(m.calls[0].name,'salva_domanda_v20');assert.equal(m.calls[0].payload.p_flag_immagini,false);assert.equal(m.calls[0].payload.p_parentela_tutore,'Madre');
+ assert.equal(ok.next,'/richiesta/stato?msg=inviata');assert.equal(m.calls[0].name,'salva_domanda_v21');assert.equal(m.calls[0].payload.p_flag_immagini,false);assert.equal(m.calls[0].payload.p_parentela_tutore,'Madre');
  await m.actions.saveApplicationAction(form({...base,nome_tutore:'Anna',cognome_tutore:'Rossi',parentela_tutore:'Madre',intent:'bozza'}));assert.equal(m.calls[1].payload.p_nome_tutore,'');assert.equal(m.calls[1].payload.p_invia,false);
 });
 test('Adesione: documenti mancanti, email non verificata e mode mismatch bloccano scrittura',async()=>{

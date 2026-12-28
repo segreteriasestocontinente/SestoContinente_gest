@@ -29,7 +29,7 @@ import {memberEditDigest} from '@/lib/member-edit-snapshot';
 import {updateMemberProfile,createMemberAdhesion,updateMemberEmergency,reviewIdentityCorrection} from '../actions';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-type Person={id:string;nome:string;cognome:string;data_nascita:string|null;luogo_nascita:string|null;codice_fiscale:string|null;indirizzo:string|null;cap:string|null;comune:string|null;email:string|null;telefono:string|null};
+type Person={id:string;nome:string;cognome:string;data_nascita:string|null;luogo_nascita:string|null;codice_fiscale:string|null;indirizzo:string|null;civico:string|null;cap:string|null;comune:string|null;email:string|null;telefono:string|null};
 type Membership={id:string;stagione_id:string;stato:string;data_approvazione:string;note:string|null};
 type Season=GuidedSeason;
 type Card={id:string;adesione_id:string;ente:string;numero_tessera:string|null;emessa_il:string|null;scade_il:string;stato:string;numero_obbligatorio_snapshot:boolean};
@@ -78,7 +78,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
  const [{data:isAdmin},{data:personData,error:personError}]=await Promise.all([
   supabase.rpc('is_admin'),
   supabase.from('persone')
-  .select('id,nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,cap,comune,email,telefono,provincia_nascita,stato_nascita,provincia_residenza,stato_residenza,sesso_cf,codice_catastale_nascita,cf_omocodia_verificata,cf_override_motivo').eq('id',id).maybeSingle()
+  .select('id,nome,cognome,data_nascita,luogo_nascita,codice_fiscale,indirizzo,civico,cap,comune,email,telefono,provincia_nascita,stato_nascita,provincia_residenza,stato_residenza,sesso_cf,codice_catastale_nascita,cf_omocodia_verificata,cf_override_motivo').eq('id',id).maybeSingle()
  ]);
  if(personError)return <Alert tone="danger" announce>Impossibile leggere l’anagrafica. Riprova.</Alert>;
  if(!personData)notFound();
@@ -199,7 +199,7 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
     <div className="detail-grid">
      <div><span className="k">Data e luogo di nascita</span><strong>{formatValue(person.data_nascita)} · {person.luogo_nascita??'—'}</strong></div>
      <div><span className="k">Codice fiscale</span><strong>{person.codice_fiscale??'—'}</strong></div>
-     <div><span className="k">Indirizzo di residenza</span><strong>{[person.indirizzo,person.cap,person.comune].filter(Boolean).join(' · ')||'—'}</strong></div>
+     <div><span className="k">Indirizzo di residenza</span><strong>{[person.indirizzo,person.civico,person.cap,person.comune,person.provincia_residenza,person.stato_residenza].filter(Boolean).join(' · ')||'—'}</strong></div>
      <div><span className="k">Recapiti</span><strong>{person.email??'—'} · {person.telefono??'—'}</strong></div>
     </div>
     <h3>Contatto di emergenza</h3><p>{emergencyError?'Non disponibile':emergenza?emergenza.nominativo+' · '+emergenza.telefono:'Non acquisito'}</p>{!emergencyError&&<details><summary>Modifica contatto di emergenza</summary><EditForm action={updateMemberEmergency} successHref={'/gestionale/soci/'+id+'?msg=emergenza_salvata&tab=anagrafica'} className="stack"><input type="hidden" name="id" value={id}/><div className="form-grid"><label>Nome e cognome<input name="emergenza_nome" required maxLength={160} defaultValue={emergenza?.nominativo??''}/></label><label>Telefono<input name="emergenza_telefono" type="tel" required maxLength={32} defaultValue={emergenza?.telefono??''}/></label></div><button className="button">Salva contatto di emergenza</button></EditForm></details>}<Drawer title={'Modifica anagrafica · '+person.cognome+' '+person.nome} trigger="Modifica anagrafica e recapiti" primary initialOpen={modifica==='1'&&!msg}>
@@ -214,9 +214,9 @@ export default async function MemberDetail({params,searchParams}:{params:Promise
       </div></fieldset>
       <fieldset><legend>Residenza e recapiti</legend><div className="form-grid">
        <label>Indirizzo di residenza<input name="indirizzo" maxLength={250} defaultValue={person.indirizzo??''}/></label>
-       <label>CAP<input name="cap" maxLength={100} defaultValue={person.cap??''}/></label>
+       <label>Numero civico<input name="civico" maxLength={20} defaultValue={person.civico??''}/></label><label>CAP<input name="cap" maxLength={10} defaultValue={person.cap??''}/></label>
        <ComuneProvincia tipo="residenza" comune={person.comune??''} provincia={person.provincia_residenza??''}/>
-       <label>Stato residenza<input name="stato_residenza" maxLength={15} defaultValue={person.stato_residenza??''}/></label>
+       <label>Stato di residenza<input name="stato_residenza" maxLength={100} defaultValue={person.stato_residenza??''}/></label>
        <label>Telefono<input name="telefono" maxLength={100} defaultValue={person.telefono??''}/></label>
        <label>Email di contatto<input name="email" type="email" maxLength={254} defaultValue={person.email??''}/></label>
       </div></fieldset>

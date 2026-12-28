@@ -17,6 +17,7 @@ export function controlValue(control:Control):string{
   if(control.type==='file')return JSON.stringify(Array.from(control.files??[]).map(f=>[f.name,f.size,f.lastModified,f.type]));
  }
  if(control instanceof HTMLSelectElement&&control.multiple)return JSON.stringify(Array.from(control.selectedOptions).map(o=>o.value));
+ if(control instanceof HTMLInputElement&&control.autocapitalize==='characters')return control.value.trim().normalize('NFC').toLocaleUpperCase('it-IT').replace(/\s+/gu,' ');
  return control.value;
 }
 export function initialValue(control:Control):string{

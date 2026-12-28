@@ -3,6 +3,5 @@
 // The bundled workbook entry supports the read/write APIs used by importation
 // without loading the streaming writer.
 // The distribution bundle has no declarations; keep the public ExcelJS types.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const ExcelJS = require('exceljs/dist/exceljs.js') as typeof import('exceljs');
 export default ExcelJS;
