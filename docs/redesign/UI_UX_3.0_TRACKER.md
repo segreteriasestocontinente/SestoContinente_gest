@@ -215,3 +215,26 @@ SHA applicativo collaudato `31a626c5bdec182a556d8261e3921d68a7905f59`; checkout 
 | `app/gestionale/adesioni-da-gestire/page.tsx` | `/gestionale/adesioni-da-gestire` | staff; adesioni manuali e tesseramenti mancanti | NV/NV/NV/NV |
 | `app/gestionale/amministrazione-dati/statuto-privacy/page.tsx` | `/gestionale/amministrazione-dati/statuto-privacy` | solo amministratore; pubblicazione versionata | NV/NV/NV/NV |
 | `app/informativa-privacy/page.tsx` | `/informativa-privacy` | pubblico; sola lettura informativa versionata | NV/NV/NV/NV |
+
+## Integrazione inventario del 29 dicembre 2026
+
+Il censimento documenta le route presenti nel codice. Le verifiche funzionali sono registrate separatamente nel registro di collaudo.
+
+| File | Percorso | Perimetro | Verifica visiva |
+|---|---|---|---|
+| `app/area-personale/calendario/esporta/route.ts` | `/area-personale/calendario/esporta` | Esportazione calendario personale | NV/NV/NV/NV |
+| `app/area-personale/calendario/page.tsx` | `/area-personale/calendario` | Calendario personale | NV/NV/NV/NV |
+| `app/area-personale/cda-v14/documento/route.ts` | `/area-personale/cda-v14/documento` | Documento CdA personale | NV/NV/NV/NV |
+| `app/area-personale/cda-v14/page.tsx` | `/area-personale/cda-v14` | Pratiche del titolare | NV/NV/NV/NV |
+| `app/area-personale/certificato/documento/[id]/route.ts` | `/area-personale/certificato/documento/[id]` | Documento sanitario autorizzato | NV/NV/NV/NV |
+| `app/area-personale/certificato/recupero/page.tsx` | `/area-personale/certificato/recupero` | Recupero certificato | NV/NV/NV/NV |
+| `app/area-personale/corsi/[id]/page.tsx` | `/area-personale/corsi/[id]` | Corso personale | NV/NV/NV/NV |
+| `app/gestionale/istruttori/page.tsx` | `/gestionale/istruttori` | Staff, gestione istruttori | NV/NV/NV/NV |
+| `app/gestionale/modelli-corsi/[id]/route.ts` | `/gestionale/modelli-corsi/[id]` | Staff, risorsa modello corso | NV/NV/NV/NV |
+| `app/gestionale/modelli-corsi/page.tsx` | `/gestionale/modelli-corsi` | Staff, modelli FIPSAS | NV/NV/NV/NV |
+| `app/informativa-privacy/download/route.ts` | `/informativa-privacy/download` | Informativa pubblica | NV/NV/NV/NV |
+| `app/istruttore/corsi/nuovo/page.tsx` | `/istruttore/corsi/nuovo` | Istruttore, creazione corso | NV/NV/NV/NV |
+| `app/organi-sociali/cda-v14/documento/route.ts` | `/organi-sociali/cda-v14/documento` | CdA, documento riservato | NV/NV/NV/NV |
+| `app/organi-sociali/cda-v14/page.tsx` | `/organi-sociali/cda-v14` | CdA, pratiche e verbali | NV/NV/NV/NV |
+| `app/pwa-icon/[size]/route.ts` | `/pwa-icon/[size]` | Icone pubbliche | NV/NV/NV/NV |
+| `app/statuto/download/route.ts` | `/statuto/download` | Statuto pubblico | NV/NV/NV/NV |

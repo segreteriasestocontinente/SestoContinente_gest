@@ -52,9 +52,13 @@ test('QA nuova registrazione effettiva confinata a localhost con documenti versi
 test('Adesioni: attivazione diretta staff, verbale facoltativo, storico e tessera preservati',()=>{
  const action=read('app/module-actions.ts'),editor=read('app/gestionale/moduli/[modulo]/page.tsx'),qa=read('scripts/member-patch-e2e.mjs'),sql=read('supabase/migrations/20261129171500_attivazione_adesioni_staff.sql');
  assert.match(action,/await requireStaff\(\)/);
- assert.match(action,/previous.data.verbale_cda_id/);
+ assert.ok(action.includes("validateAdhesionEdit(id,form.get('adesione_attesa'),previous.data,changes)"));
+ assert.ok(action.includes('changes.verbale_cda_id=checked.verbale'));
+ assert.ok(read('lib/adhesion-edit.ts').includes('verbale:actual.verbale_cda_id??requested'));
+ assert.match(action,/changes.verbale_cda_id!==expectedAdhesion.verbale_cda_id/);
  assert.doesNotMatch(action,/activation&&!changes.verbale_cda_id/);
- assert.match(editor,/delibera CdA è facoltativo/);
+ assert.match(read('lib/modules.ts'),/Delibera CdA \(facoltativa\)/);
+ assert.match(editor,/name="conferma_adesione"/);
  assert.match(qa,/Segreteria attiva adesione dal modulo senza delibera/);
  assert.match(sql,/public.is_staff\(\)/);
  assert.match(sql,/Delibera non valida/);
@@ -63,7 +67,9 @@ test('Adesioni: attivazione diretta staff, verbale facoltativo, storico e tesser
 
 test('Adesioni manuali e tesseramenti mancanti: elenco derivato da adesioni reali',()=>{
  const queue=read('components/CodaAdesioni.tsx');
- assert.match(queue,/from\('adesioni'\)/);assert.match(queue,/row.tesseramenti.length===0/);
+ assert.match(queue,/from\('adesioni'\)/);assert.ok(queue.includes('row.tesseramenti?.length===0||gestibili(row).length>0'));
+ assert.ok(queue.includes("statoTessera(t,oggi)!=='valida'"));
+ assert.ok(queue.includes('!Array.isArray(row.tesseramenti)'));assert.match(queue,/readError\?<Alert/);
  for(const p of ['app/gestionale/richieste/page.tsx','app/organi-sociali/page.tsx','app/gestionale/moduli/[modulo]/page.tsx'])assert.match(read(p),/<CodaAdesioni/);
  assert.match(read('app/gestionale/moduli/[modulo]/page.tsx'),/f.name==='adesione_id'&&references.adesioni\?\.some/);
 });

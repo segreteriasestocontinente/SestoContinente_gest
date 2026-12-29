@@ -39,14 +39,20 @@ test('Tutti i moduli navigabili e admin-only esclusi dalla segreteria',()=>{
  assert.equal(groups(true).length,11);
  assert.equal(new Set(all.map(i=>i.href)).size,all.length);
  for(const [key,module] of Object.entries(modules.modules)){
-  if(key==='pagamenti'){assert.ok(all.some(i=>i.aliases?.includes('/gestionale/moduli/pagamenti')));continue;}
-  const path='/gestionale/moduli/'+key;assert.ok(all.some(i=>i.href===path),key);assert.equal(limited.some(i=>i.href===path),!module.adminOnly,key);
+  const path='/gestionale/moduli/'+key;
+  const destination=key==='pagamenti'?'/gestionale/incassi':
+   ['istruttori','qualifiche'].includes(key)?'/gestionale/istruttori':
+   ['corsi','edizioni','iscrizioni','programmi','versioni','presenze'].includes(key)?'/gestionale/corsi':path;
+  const targets=items=>items.filter(item=>item.href===path||item.aliases?.includes(path)).map(item=>item.href);
+  assert.deepEqual(targets(all),[destination],key);
+  assert.deepEqual(targets(limited),module.adminOnly?[]:[destination],key);
+  assert.equal(nav.activeItem(path,limited),module.adminOnly?undefined:destination,key);
  }
  for(const p of ['/gestionale/utenti','/gestionale/amministrazione-dati','/gestionale/economia','/gestionale/archivio-incassi'])assert.equal(limited.some(i=>i.href===p),false,p);
 });
 test('Route attiva unica, anche dinamiche e alias',()=>{
  const items=groups(true).flatMap(g=>g.items);
- for(const [path,expected] of [['/gestionale','/gestionale'],['/gestionale/soci/a','/gestionale/soci'],['/gestionale/corsi/nuovo','/gestionale/corsi'],['/gestionale/moduli/corsi','/gestionale/moduli/corsi'],['/gestionale/moduli/iscrizioni','/gestionale/moduli/iscrizioni'],['/gestionale/moduli/pagamenti','/gestionale/incassi'],['/gestionale/utenti/a/elimina','/gestionale/utenti'],['/organi-sociali/archivio/a','/organi-sociali'],['/comunicazioni/corsi/a','/gestionale/corsi'],['/comunicazioni/soci/a','/gestionale/soci'],['/gestionale/sociX',undefined]])assert.equal(nav.activeItem(path,items),expected,path);
+ for(const [path,expected] of [['/gestionale','/gestionale'],['/gestionale/soci/a','/gestionale/soci'],['/gestionale/corsi/nuovo','/gestionale/corsi'],['/gestionale/moduli/corsi','/gestionale/corsi'],['/gestionale/moduli/iscrizioni','/gestionale/corsi'],['/gestionale/moduli/pagamenti','/gestionale/incassi'],['/gestionale/utenti/a/elimina','/gestionale/utenti'],['/organi-sociali/archivio/a','/organi-sociali'],['/comunicazioni/corsi/a','/gestionale/corsi'],['/comunicazioni/soci/a','/gestionale/soci'],['/gestionale/sociX',undefined]])assert.equal(nav.activeItem(path,items),expected,path);
 });
 test('Ritorno esplicito e recupero filtri senza redirect esterni',()=>{
  for(const [p,h] of [['/gestionale/soci/a','/gestionale/soci'],['/gestionale/corsi/nuovo','/gestionale/corsi'],['/gestionale/calendario-visivo/a','/gestionale/calendario-visivo'],['/gestionale/utenti/a/elimina','/gestionale/utenti/a'],['/gestionale/richieste/a','/gestionale/richieste'],['/organi-sociali/archivio/a','/organi-sociali/archivio'],['/comunicazioni/soci/a','/gestionale/soci/a'],['/accedi','/']])assert.equal(nav.backTarget(p,admin).href,h);

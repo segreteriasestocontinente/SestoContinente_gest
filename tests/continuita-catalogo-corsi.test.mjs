@@ -19,7 +19,7 @@ test('CONT-002: each cause has distinct and actionable explanation',()=>{
  const pending=availability({...base,existingState:'in_attesa'});
  assert.match(pending.message,/attesa di approvazione/);assert.equal(pending.destination,'iscrizioni');
  for(const state of ['ritirato','respinto']){const result=availability({...base,existingState:state});assert.match(result.message,/segreteria/);assert.equal(result.destination,'iscrizioni');}
- assert.match(availability({...base,isDirector:true}).message,/direttore/);
+ const director=availability({...base,isDirector:true});assert.equal(director.allowed,false);assert.match(director.message,/istruttore responsabile non può essere allievo/);
  assert.match(availability({...base,isInstructor:true}).message,/deroga/);
  assert.equal(availability({...base,hasEligibleMembership:false}).destination,'tessere');
  const unknown=availability({...base,unavailable:true,existingState:'iscritto'});assert.match(unknown.message,/non verificabili/);assert.equal(unknown.destination,undefined);

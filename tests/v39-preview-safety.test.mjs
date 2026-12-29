@@ -24,7 +24,7 @@ test('Cron: anteprima e collaudo non raggiungono il database, nemmeno con secret
  const {GET}=load('app/api/cron/promemoria/route.ts',{
   'next/server':{NextResponse:{json:(data,options)=>Response.json(data,options)}},
   '@supabase/supabase-js':{createClient:()=>{calls++;throw Error('Database non consentito');}},
-  '@/lib/email-service':{},'@/lib/email-tools':{}
+  '@/lib/account-notifications':load('lib/account-notifications.ts'),'@/lib/email-service':{},'@/lib/email-tools':{}
  });
  try{
   Object.assign(process.env,{CRON_SECRET:'test-local-only',NEXT_PUBLIC_SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'fake-local-key'});

@@ -139,10 +139,10 @@ test('Riserva Fase 1: conferma esplicita, inserimento non operativo, nessuna RPC
  eligible=true; // La tessera valida non esclude una riserva per altri requisiti.
  editionState='annullato';assert.match((await a.addEnrollment(f)).error,/non è operativo/);editionState='programmato';
  assert.equal(writes.length,0);
- await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=riserva_registrata/);
+ assert.deepEqual(await a.addEnrollment(f),{next:h.courseViewHref(ed,'allievi','riserva_registrata')});
  assert.equal(writes.length,1);assert.equal(writes[0].edizione_id,ed);assert.equal(writes[0].persona_id,person);assert.equal(writes[0].stato,'in_attesa');
  assert.ok(Number.isFinite(Date.parse(writes[0].riserva_autorizzata_il)));
- membership=null;await assert.rejects(a.addEnrollment(f),/REDIRECT.*msg=riserva_registrata/);assert.equal(writes.length,2);assert.equal(writes[1].stato,'in_attesa');
+ membership=null;assert.deepEqual(await a.addEnrollment(f),{next:h.courseViewHref(ed,'allievi','riserva_registrata')});assert.equal(writes.length,2);assert.equal(writes[1].stato,'in_attesa');
  writeError={code:'23505'};assert.match((await a.addEnrollment(f)).error,/già presente/);
 });
 test('Riserva Fase 1: cambio di stato non può promuovere o concludere la riserva',async()=>{

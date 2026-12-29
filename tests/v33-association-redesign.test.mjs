@@ -23,9 +23,16 @@ test('Eventi: salvataggio tramite RPC, errori inline e ritorno contestuale',asyn
  const calls=[];let error={code:'P3416'};
  const a=load('app/area-soci/actions.ts',{'@/lib/event-ui':event,'@/lib/security':{requireUser:async()=>({supabase:{rpc:async(...args)=>{calls.push(args);return {data:id,error};}}})},'next/cache':{revalidatePath:()=>{}},'next/navigation':{redirect:href=>{throw Error('REDIRECT '+href);}}});
  const f=form({id,titolo:'Evento',destinazione:'Luogo',descrizione:'Descrizione',dal:'2027-01-01',al:'2027-01-02',costo:'15.00',posti:'10',origine:'scheda',tab:'informazioni'});
- assert.match((await a.saveEvent(f)).error,/Capienza/);assert.equal(calls[0][0],'area_soci_salva_evento');
- f.set('stato','annullato');assert.match((await a.saveEvent(f)).error,/conferma/);assert.equal(calls.length,1);
+ assert.match((await a.saveEvent(f)).error,/Riapri/);assert.equal(calls.length,0);
+ const snapshot={id,titolo:'Evento iniziale',stato:'aperto',posti:12};
+ f.set('snapshot_evento',JSON.stringify(snapshot));
+ assert.match((await a.saveEvent(f)).error,/Capienza/);assert.equal(calls[0][0],'area_soci_salva_evento_cas');
+ assert.deepEqual(calls[0][1].p_atteso,snapshot);
+ error={code:'P3810'};assert.match((await a.saveEvent(f)).error,/altro operatore/);
+ f.set('stato','annullato');assert.match((await a.saveEvent(f)).error,/conferma/);assert.equal(calls.length,2);
  f.set('conferma','on');error=null;await assert.rejects(a.saveEvent(f),/REDIRECT.*tab=informazioni&msg=ok/);
+ f.delete('id');f.delete('snapshot_evento');f.set('stato','aperto');error={code:'P3416'};
+ assert.match((await a.saveEvent(f)).error,/Capienza/);assert.equal(calls.at(-1)[0],'area_soci_salva_evento');
 });
 test('Eventi: permessi e lock delle iscrizioni, filtri richieste e storico',()=>{
  const s=read('supabase/migrations/20261117223000_area_soci_eventi.sql');
@@ -51,7 +58,9 @@ test('Documenti: ambito e destinatari prudenti, nessuna visibilità pubblica',()
 test('Documenti: accesso privato invariato e upload contestuale',()=>{
  const s=read('app/documenti/actions.ts'),r=read('app/documenti/[id]/route.ts'),p=read('app/documenti/page.tsx');
  assert.match(s,/checkDocumentDestination/);assert.match(s,/realMime/);assert.match(s,/annulla_upload_documento/);
- assert.match(r,/requireUser/);assert.match(r,/legge_certificato/);assert.match(r,/autorizzato!==true/);assert.match(r,/createSignedUrl\(doc.percorso_storage,60/);
+ assert.match(r,/requireUser/);const health=read('app/area-personale/certificato/documento/[id]/route.ts');
+ assert.match(health,/legge_certificato/);assert.ok(health.includes('classified.error||authorized.error||classified.data!==true||authorized.data!==true'));
+ assert.match(r,/gest_elenco_documenti/);assert.match(r,/documento_sanitario/);assert.doesNotMatch(r,/createAuthAdmin/);assert.match(r,/createSignedUrl\(doc.percorso_storage,60/);
  assert.match(r,/private, no-store/);assert.match(p,/DocumentDestination/);assert.match(p,/visibilita/);assert.match(p,/count:'exact'/);
 });
 test('Consiglio: quorum e adesioni conservano RPC, originali e versioni',()=>{

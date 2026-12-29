@@ -43,6 +43,14 @@ test('migrazione: audit, RLS, RPC e vincoli reciproci',()=>{
  assert.match(sql,/verifica_istruttore_non_allievo_trigger/);
  assert.match(sql,/security invoker/i);
  assert.match(sql,/P3520/);assert.match(sql,/P3521/);
- for(const path of ['app/gestionale/corsi/actions.ts','app/module-actions.ts'])assert.match(read(path),/iscrivi_con_deroga/);
+ const courses=read('app/gestionale/corsi/actions.ts');
+ assert.ok(courses.includes("rpc('iscrivi_ordinaria_verificata'"));assert.ok(courses.includes("rpc('iscrivi_con_riserva_istruttore'"));
+ const verified=read('docs/release/COURSE_RESERVATION_PHASE2_CANDIDATE.sql').split('CREATE FUNCTION public.iscrivi_ordinaria_verificata(')[1].split('END;')[0];
+ assert.match(verified,/public.is_staff.*42501/);assert.match(verified,/length.*NOT BETWEEN 5 AND 500.*P3521/);assert.match(verified,/INSERT INTO public.deroghe_iscrizioni_corsi/);
+ for(const path of ['app/istruttore/corsi/actions.ts','app/module-actions.ts'])assert.match(read(path),/rpc\('assegna_allievo_didattica',[^}]*p_motivo:/);
+ const assign=read('supabase/migrations/20261215140000_flusso_iscrizioni.sql').split('create function public.assegna_allievo_didattica(')[1].split('end $$;')[0];
+ assert.match(assign,/e.direttore_id is distinct from v_persona/);assert.match(assign,/assegnazioni_istruttori.*a.persona_id=v_persona/);
+ assert.match(assign,/not public.is_staff.*not between 5 and 500[\s\S]*P3521/);
+ assert.match(assign,/insert into public.deroghe_iscrizioni_corsi/);
  assert.match(read('app/area-personale/actions.ts'),/P3521/);
 });

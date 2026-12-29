@@ -7,10 +7,10 @@ test('course detail keeps authorization and limits specialized reads to the acti
  const source=read('app/gestionale/corsi/[id]/page.tsx');
  assert.match(source,/await requireStaff\(\)/);
  const expected=[
- ['allievi','gest_soci_iscrivibili'],
+ // Gli stati di adesione e tessera provengono dalla stessa proiezione.
  ['allievi','stato_certificati'],
- ['allievi','adesioni'],
- ['allievi','tesseramenti'],
+
+
  ['allievi','contatti_emergenza'],
  ['lezioni','piscine'],
  ['lezioni','corsie'],
@@ -24,6 +24,12 @@ test('course detail keeps authorization and limits specialized reads to the acti
  for(const [tab,table] of expected){
   assert.ok(source.split('\n').some(line=>line.includes("tab==='"+tab+"'?")&&line.includes("supabase.from('"+table+"')")),tab+': '+table);
  }
+ assert.ok(source.includes("tab==='allievi'?tutteLePagine<CourseEnrollmentStatus>((da,a)=>supabase.rpc('stati_allievi_iscrizione',{p_edizione:id})"));
+ const projection=read('supabase/migrations/20261215161000_stati_fipsas_elenco_allievi.sql');
+ assert.ok(projection.includes('public.adesioni a on a.persona_id=p.id and a.stagione_id=e.stagione_id'));
+ assert.ok(projection.includes('public.tesseramenti t on t.adesione_id=a.id and t.ente_id=f.id'));
+ assert.ok(projection.includes('where i.edizione_id=p_edizione and public.account_corrente_abilitato()'));
+ assert.ok(projection.includes('public.is_staff() or (public.is_instructor() and public.insegna_edizione(p_edizione))'));
  assert.match(source,/tab==='presenze'&&selected\?await tutteLePagine/);
  assert.match(source,/tab==='didattica'&&ed.programma_versione_id\?supabase.from\('versioni_programmi'\)/);
  assert.match(source,/tab==='allievi'\?await readCourseChunks\(enrollments.map\(x=>x.id\)/);
@@ -36,7 +42,9 @@ test('generic module indexed lookups preserve row identity and staff boundary',(
  assert.match(source,/await requireStaff\(\)/);
  assert.match(source,/referenceIndex=new Map\(Object.entries\(references\).map/);
  assert.match(source,/referenceIndex.get\(field\?\.ref\?\.table\?\?''\)\?\.get\(row\[c\] as string\)/);
- assert.match(source,/missingPagePromise/);
+ assert.ok(source.includes('if(!missingCountQuery)return {senzaFile:null,missingTotal:null}'));
+ assert.ok(source.includes('missingPage*perPage-1):Promise.resolve(null),missingCountQuery'));
+ assert.ok(source.includes('const {senzaFile,missingTotal}=await readMissing()'));
  assert.match(source,/\[senzaFile,missingTotal\]=await Promise.all/);
 });
 
@@ -80,7 +88,9 @@ test('generic editors load only for a selected row, preserving legacy deep links
 test('searchable select memoizes normalization without dropping the selected value',()=>{
  const source=read('components/ui/SearchableSelect.tsx');
  assert.match(source,/indexed=useMemo\(\(\)=>options.map/);
- assert.match(source,/option.value===selected\|\|normalized.includes\(normalizedQuery\)/);
+ assert.ok(source.includes('normalized:foldSearch(option.label)})),[options]'));
+ assert.ok(source.includes('matchesFoldedSearch(normalized,terms)'));
+ assert.ok(source.includes('option.value===selected||ids.has(option.value)'));
  assert.match(source,/selected&&!options.some/);
 });
 
@@ -141,7 +151,7 @@ test('simple reference archives defer full option lists until an editor is reque
  const source=read('app/gestionale/moduli/[modulo]/page.tsx');
  assert.match(source,/const deferredReferences=\['qualifiche','brevetti','certificati','quote'\].includes\(modulo\)/);
  assert.match(source,/const fullReferenceOptions=!deferredReferences\|\|nuovo==='1'\|\|Boolean\(openEditorId\)/);
- assert.match(source,/if\(!fullReferenceOptions&&table!=='stagioni'\)\{[\s\S]*?UUID_RE.test\(id\)[\s\S]*?\.in\('id',ids\)[\s\S]*?return;/);
+ assert.match(source,/if\(\(!fullReferenceOptions&&table!=='stagioni'\)\|\|\(modulo==='adesioni'&&Boolean\(editId&&personId\)&&table==='persone'&&isAdministrator!==true\)\)\{[\s\S]*?UUID_RE.test\(id\)[\s\S]*?\.in\('id',ids\)[\s\S]*?return;/);
  assert.match(source,/params.set\('nuovo','1'\)/);
  assert.match(source,/deferredReferences&&!fullReferenceOptions\?<DeferredEditorButton primary href=\{createHref\(\)\} label=\{ui.create\}/);
  assert.match(source,/initialOpen=\{nuovo==='1'&&!msg\}/);
@@ -153,9 +163,11 @@ test('course candidate generation is tab-specific and preserves enrollment exclu
  assert.match(source,/const personById=new Map\(people.map/);
  assert.match(source,/const incompatibleLearnerIds=new Set\(enrollments.filter\(e=>\['iscritto','in_attesa','concluso'\].includes\(e.stato\)\)/);
  assert.match(source,/teacherCandidates=tab==='istruttori'\?people.filter\(person=>qualified.has\(person.id\)&&!assignedIds.has\(person.id\)&&!incompatibleLearnerIds.has\(person.id\)\)/);
- assert.match(source,/candidateRows=tab==='allievi'\?people.map/);
+ const tab=source.split("{tab==='allievi'&&<Section")[1].split("{tab==='didattica'&&<Section")[0];
+ assert.ok(tab.includes("personOptions(people.filter(p=>!currentIds.has(p.id)&&!assignedIds.has(p.id)&&p.id!==ed.direttore_id))"));
  assert.match(source,/responsibleCandidates=tab==='configurazione'\?people.filter\(t=>!incompatibleLearnerIds.has\(t.id\)&&\(t.id===currentResponsibleId\|\|\(qualified.has\(t.id\)&&!assignedIds.has\(t.id\)\)\)\)/);
- assert.match(source,/if\(!certificateByPerson.has\(cert.persona_id\)\)certificateByPerson.set\(cert.persona_id,cert\)/);
+ assert.ok(source.includes('certificateByPerson=latestMedicalDocuments(certificateList)'));
+ assert.ok(source.includes('certificateByPerson.get(i.persona_id)'));
 });
 
 test('dedicated equipment routes defer real editors while keeping complete filter options',()=>{

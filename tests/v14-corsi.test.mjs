@@ -20,12 +20,18 @@ test('Eliminazione corsi: conferma, autorizzazioni staff, cancellazione mirata e
  assert.match(page,/<RemoveRecord moduleKey=\{moduleKey\}/);assert.match(read('components/RemoveRecord.tsx'),/action=\{deleteModuleRecord\}/);
 });
 test('Quote corsi: selezione attiva, nomi leggibili, storico non riassegnabile',()=>{
- for(const source of [page,moduleActions]){
-  assert.match(source,/\.eq\('stato','iscritto'\)\.eq\('edizione\.stato','attivo'\)\.eq\('edizione\.stagione\.attiva',true\)/);
- }
+ const current=read('docs/release/COURSE_RESERVATION_PHASE2_CANDIDATE.sql');
+ assert.ok(current.includes("i.stato='iscritto' AND e.stato='attivo'"));
+ assert.ok(current.includes("i.stato='in_attesa' AND i.riserva_autorizzata_il IS NOT NULL AND e.stato IN ('programmato','attivo')"));
+ assert.ok(current.includes('NEW.iscrizione_id IS DISTINCT FROM OLD.iscrizione_id'));
+ for(const source of [page,moduleActions])assert.ok(source.includes(".in('edizione.stato',['programmato','attivo']).eq('edizione.stagione.attiva',true)"));
+ assert.ok(page.includes("r.stato==='iscritto'&&r.edizione.stato==='attivo'||r.stato==='in_attesa'&&Boolean(r.riserva_autorizzata_il)"));
+ assert.ok(page.includes("?' · Con riserva':''"));
+ assert.ok(moduleActions.includes("eligible.stato==='iscritto'&&edition?.stato==='attivo'||eligible.stato==='in_attesa'&&eligible.riserva_autorizzata_il"));
+ assert.ok(moduleActions.includes('existing.iscrizione_id!==changes.iscrizione_id'));
  assert.match(page,/CourseEnrollmentSelect/);assert.match(page,/historical\.data/);
  const selector=read('components/CourseEnrollmentSelect.tsx');
- assert.match(selector,/Corso stagionale attivo/);assert.match(selector,/Allievo iscritto/);assert.match(selector,/o\.editionId===course/);
+ assert.match(selector,/Corso della stagione attiva/);assert.match(selector,/Allievo con iscrizione o riserva/);assert.match(selector,/o\.editionId===course/);
  assert.match(sql,/NEW\.iscrizione_id IS DISTINCT FROM OLD\.iscrizione_id/);
  assert.match(sql,/i\.stato='iscritto' AND e\.stato='attivo' AND s\.attiva IS TRUE/);
  assert.doesNotMatch(sql,/\bDELETE FROM\b|\bTRUNCATE\b/i);

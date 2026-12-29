@@ -6,6 +6,8 @@ export function localSearchTerms(query:string){
  return foldSearch(query).split(' ').filter(Boolean);
 }
 export function matchesLocalSearch(label:string,terms:readonly string[]){
- const folded=foldSearch(label);
+ return matchesFoldedSearch(foldSearch(label),terms);
+}
+export function matchesFoldedSearch(folded:string,terms:readonly string[]){
  return terms.every(term=>folded.includes(term));
 }

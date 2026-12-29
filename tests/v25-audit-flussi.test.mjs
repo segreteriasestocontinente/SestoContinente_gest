@@ -33,13 +33,20 @@ test('Istruttore: campo vuoto o manipolato non registra assenze; scelta no espli
  const writes=[];
  const role={select:()=>role,eq:()=>role,maybeSingle:async()=>({data:{ruolo:'istruttore'}})};
  const lesson={select:()=>lesson,eq:()=>lesson,maybeSingle:async()=>({data:{id:'l',edizione_id:'e',annullata_il:null}})};const enrolled={select:()=>enrolled,eq:()=>enrolled,in:()=>enrolled,maybeSingle:async()=>({data:{id:'i'}})};
- const db={rpc:async()=>({data:true}),from:table=>table==='ruoli_utente'?role:table==='lezioni'?lesson:table==='iscrizioni_corsi'?enrolled:{upsert:async row=>{writes.push(row);return {error:null};}}};
- const {recordAttendance}=load('app/istruttore/actions.ts',{'next/navigation':{redirect},'next/cache':{revalidatePath:()=>{}},'@/lib/security':{requireUser:async()=>({supabase:db,user:{id:'x'}})}});
+ const db={rpc:async(name,args)=>{
+  if(name==='insegna_edizione')return {data:true};
+  assert.equal(name,'salva_presenze_confrontate');assert.equal(args.p_lezione,ids.lezione_id);
+  writes.push(...args.p_righe);return {error:null};
+ },from:table=>({ruoli_utente:role,lezioni:lesson,iscrizioni_corsi:enrolled})[table]};
+ const {recordAttendance}=load('app/istruttore/actions.ts',{'@/lib/course-tools':load('lib/course-tools.ts'),'next/navigation':{redirect},'next/cache':{revalidatePath:()=>{}},'@/lib/security':{requireUser:async()=>({supabase:db,user:{id:'x'}})}});
  const ids={lezione_id:'11111111-1111-4111-8111-111111111111',persona_id:'22222222-2222-4222-8222-222222222222'};
  for(const presente of ['', 'invalid'])assert.match((await recordAttendance(form({...ids,presente}))).error,/esplicitamente/);
  assert.equal(writes.length,0);
- await assert.rejects(recordAttendance(form({...ids,presente:'no',nota_didattica:'nota'})),/redirect:\/istruttore\?tab=presenze.*msg=ok/);
- assert.equal(writes[0].presente,false);assert.equal(writes[0].nota_didattica,'nota');
+ assert.match((await recordAttendance(form({...ids,presente:'no'}))).error,/Ricarica/);
+ assert.equal(writes.length,0);
+ const snapshot={id:null,presente:null,nota_didattica:null};
+ await assert.rejects(recordAttendance(form({...ids,attesa_presenza:JSON.stringify(snapshot),presente:'no',nota_didattica:'nota'})),/redirect:\/istruttore\?tab=presenze.*msg=ok/);
+ assert.deepEqual(writes[0].attesa,snapshot);assert.equal(writes[0].persona_id,ids.persona_id);assert.equal(writes[0].presente,false);assert.equal(writes[0].nota_didattica,'nota');
 });
 test('Esportazione CSV: protezione delle formule precedute da spazi, tabulazioni o ritorni a capo',async()=>{
  const values=['=1+1','  =1+1','\t@SUM(A1)','\n+1','\uFEFF-1','testo normale','testo "citato"'];
@@ -71,7 +78,7 @@ test('Iscrizioni: paginazione nella stessa sezione, dati incompleti non trasform
  assert.match(s,/iscrizioni\?'\/gestionale\/moduli\/iscrizioni':'\/gestionale\/corsi'/);
  assert.match(s,/const pageHref=\(page:number\)=>base\+/);assert.match(s,/href=\{pageHref\}/);assert.match(s,/p:String\(page\)/);
  assert.match(s,/enrollmentError\?'—':n/);
- assert.match(read('app/area-personale/corsi/page.tsx'),/p\.id!==editions\?\.find\(e=>e\.id===edition\)\?\.direttore_id/);
+ assert.match(read('app/area-personale/corsi/page.tsx'),/isDirector:p\.id===editions\?\.find\(e=>e\.id===edition\)\?\.direttore_id/);
 });
 test('Calendario: tutti gli editor di lezioni esistenti usano il percorso guidato',()=>{
  const page=read('app/gestionale/moduli/[modulo]/page.tsx'),actions=read('app/module-actions.ts');
@@ -81,7 +88,10 @@ test('Calendario: tutti gli editor di lezioni esistenti usano il percorso guidat
 test('Certificati: modifica diretta non eredita lo stato, ricerca include allievi senza record',()=>{
  const page=read('app/gestionale/moduli/[modulo]/page.tsx');
  assert.match(page,/if\(!editId&&medical&&stato/);
- assert.match(page,/missingQuery\.or\(/);
+ assert.ok(page.includes("supabase.from('allievi_senza_certificato')"));
+ assert.ok(page.includes("matchesLocalSearch([p.cognome,p.nome].filter(Boolean).join(' '),medicalTerms)"));
+ assert.ok(page.includes("matching.slice((missingPage-1)*perPage,missingPage*perPage)"));
+ assert.ok(page.includes('archive.error?null:matching.length'));
  assert.match(page,/missingTotal\?\.count/);
 });
 test('Istruttore: presenza e nota salvate riproposte; valori nulli non diventano assenti',()=>{
@@ -89,7 +99,7 @@ test('Istruttore: presenza e nota salvate riproposte; valori nulli non diventano
  assert.match(s,/from\('presenze'\)/);
  assert.match(s,/saved\?\.presente===true\?"si":saved\?\.presente===false\?"no":""/);
  assert.match(s,/saved\?\.nota_didattica/);
- assert.match(s,/from\('documenti'\).*eq\('ambito','didattica'\)/);
+ assert.match(s,/from\('gest_elenco_documenti'\).*eq\('ambito','didattica'\).*in\('edizione_id'/);
 });
 test('Domanda: nessun avviso di collaudo in produzione; il form mostra quello condizionale',()=>{
  assert.doesNotMatch(read('app/richiesta/nuova/page.tsx'),/Ambiente tecnico di prova/);

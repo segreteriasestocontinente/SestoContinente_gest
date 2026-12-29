@@ -182,6 +182,54 @@ async function registration(minor,variant){
  await expect(page.getByText(/VIA QA.*9\/B.*50100.*FIRENZE.*FI.*ITALIA/)).toBeVisible();
  pass(abroad?'T12 domanda':omocode?'T13 domanda':minor?'T30 domanda':'T28');
 }
+async function fiscalMatrix(){
+ const place=input('luogo_nascita'),province=input('provincia_nascita'),cf=input('codice_fiscale');
+ const verify=async code=>{
+  await place.fill('');await place.pressSequentially('firenze');await expect(place).toHaveValue('FIRENZE');
+  await expect(province).toHaveValue('FI');
+  for(const candidate of [code.toLowerCase(),code]){
+   await cf.fill('');await cf.pressSequentially(candidate);
+   await expect(cf).toHaveValue(code);await expect(cf).not.toHaveAttribute('aria-invalid','true');
+  }
+  if(engine===chromium){
+   await context.grantPermissions(['clipboard-write','clipboard-read'],{origin:baseURL});
+   await page.evaluate(v=>navigator.clipboard.writeText(v),code.toLowerCase());
+   await cf.selectText();await cf.press('Control+v');await expect(cf).toHaveValue(code);
+  }
+  await place.fill('fire');await button('FIRENZE (FI)').click();
+  await expect(place).toHaveValue('FIRENZE');await expect(province).toHaveValue('FI');
+  await expect(cf).toHaveValue(code);
+ };
+ const code='RSSMRN80A01D612L';
+ await page.goto('/registrati');await expect(page.getByText(/pratica simulata/i)).toBeVisible();
+ for(const [k,v] of Object.entries({email:'qa'+Date.now()+'@example.test',password:env.QA_PASSWORD,confirm:env.QA_PASSWORD,nome:'marino',cognome:'rossi',data_nascita:'1980-01-01',indirizzo:'via qa',civico:'9/b',cap:'40121',comune:'bologna',telefono:'00000000'}))await input(k).fill(v);
+ await page.locator('[name=sesso_cf]').selectOption('M');
+ await input('flag_statuto').check();await input('flag_privacy').check();
+ const submit=async registration=>{
+  await button(registration?'Controlla e verifica email':'Controlla e invia').click();
+  await button(registration?'Crea account e verifica email':'Conferma e invia alla segreteria').click();
+ };
+ for(const registration of [true,false]){
+  await verify(code);await expect(input('provincia_residenza')).toHaveValue('BO');
+  await place.fill('Roma');await expect(province).toHaveValue('RM');await expect(cf).toHaveValue(code);
+  await submit(registration);await expect(page.locator('#sc-application-feedback')).toContainText(/non coincide|incoerente|non corrisponde/i);
+  await place.fill('firenze');await expect(province).toHaveValue('FI');await expect(input('provincia_residenza')).toHaveValue('BO');
+  await submit(registration);
+  await page.waitForURL(u=>u.pathname===(registration?'/richiesta/nuova':'/richiesta/stato'));
+  pass('QA-22 '+(registration?'registrazione':'adesione')+' FIRENZE FI / BO e cambio RM');
+ }
+ await logout();await login('socio');await profile();
+ const original=await cf.inputValue();assert.equal(original,'CLLBRN80A01D612I');
+ await verify(original);await expect(input('provincia_residenza')).toHaveValue('BO');
+ await place.fill('Roma');await expect(province).toHaveValue('RM');
+ await button('Salva modifiche').click();await expect(cf).toBeFocused();
+ await place.fill('firenze');await expect(province).toHaveValue('FI');
+ await input('civico').fill('7/t');await button('Salva modifiche').click();
+ await expect(page.locator('.sc-profile-actions [role=status]')).toHaveText('Modifiche salvate correttamente.');
+ await page.reload();await expect(cf).toHaveValue(original);await expect(place).toHaveValue('FIRENZE');
+ await expect(input('provincia_residenza')).toHaveValue('BO');await expect(input('civico')).toHaveValue('7/T');
+ pass('QA-22 profilo preesistente BO, FI e modifica del luogo');
+}
 async function extra(){
  await login('socio');await profile();
  const address=input('indirizzo');
@@ -231,6 +279,7 @@ try{
  const mode=process.argv[2];
  if(mode==='member')await member();
  else if(mode==='excel')await excel();
+ else if(mode==='fiscal')await fiscalMatrix();
  else if(mode==='extra')await extra();
  else if(mode==='visual')await visual();
  else if(mode==='back')await back();

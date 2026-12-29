@@ -286,3 +286,25 @@ Nuove route introdotte nel redesign, rispetto alla base F0. Perimetri indicativi
 | `app/gestione-eventi/[id]/page.tsx` | `/gestione-eventi/[id]` | staff o gestore autorizzato dell'evento | Implementata, collaudo autenticato aperto |
 
 | `app/gestionale/incassi/person-options/route.ts` | `/gestionale/incassi/person-options` | QA locale esclusiva; staff autenticato, RLS, no-store, ricerca paginata | Prototipo, non attivo in produzione |
+
+## Integrazione inventario del 29 dicembre 2026
+
+Il censimento documenta le route presenti nel codice. Le verifiche funzionali sono registrate separatamente nel registro di collaudo.
+
+| File | Percorso | Perimetro | Verifica visiva |
+|---|---|---|---|
+| `app/area-personale/calendario/esporta/route.ts` | `/area-personale/calendario/esporta` | Esportazione calendario personale | NV/NV/NV/NV |
+| `app/area-personale/calendario/page.tsx` | `/area-personale/calendario` | Calendario personale | NV/NV/NV/NV |
+| `app/area-personale/cda-v14/documento/route.ts` | `/area-personale/cda-v14/documento` | Documento CdA personale | NV/NV/NV/NV |
+| `app/area-personale/cda-v14/page.tsx` | `/area-personale/cda-v14` | Pratiche del titolare | NV/NV/NV/NV |
+| `app/area-personale/certificato/documento/[id]/route.ts` | `/area-personale/certificato/documento/[id]` | Documento sanitario autorizzato | NV/NV/NV/NV |
+| `app/area-personale/certificato/recupero/page.tsx` | `/area-personale/certificato/recupero` | Recupero certificato | NV/NV/NV/NV |
+| `app/area-personale/corsi/[id]/page.tsx` | `/area-personale/corsi/[id]` | Corso personale | NV/NV/NV/NV |
+| `app/gestionale/istruttori/page.tsx` | `/gestionale/istruttori` | Staff, gestione istruttori | NV/NV/NV/NV |
+| `app/gestionale/modelli-corsi/[id]/route.ts` | `/gestionale/modelli-corsi/[id]` | Staff, risorsa modello corso | NV/NV/NV/NV |
+| `app/gestionale/modelli-corsi/page.tsx` | `/gestionale/modelli-corsi` | Staff, modelli FIPSAS | NV/NV/NV/NV |
+| `app/istruttore/corsi/nuovo/page.tsx` | `/istruttore/corsi/nuovo` | Istruttore, creazione corso | NV/NV/NV/NV |
+| `app/organi-sociali/cda-v14/documento/route.ts` | `/organi-sociali/cda-v14/documento` | CdA, documento riservato | NV/NV/NV/NV |
+| `app/organi-sociali/cda-v14/page.tsx` | `/organi-sociali/cda-v14` | CdA, pratiche e verbali | NV/NV/NV/NV |
+| `app/pwa-icon/[size]/route.ts` | `/pwa-icon/[size]` | Icone pubbliche | NV/NV/NV/NV |
+| `app/statuto/download/route.ts` | `/statuto/download` | Statuto pubblico | NV/NV/NV/NV |
