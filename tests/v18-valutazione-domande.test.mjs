@@ -12,8 +12,8 @@ test('Approvazione: conferma esplicita necessaria anche lato server, non per le 
  assert.match(validate('approvata',false,'',''),/Conferma/);assert.equal(validate('approvata',true,'',''),null);
  assert.equal(validate('integrazione',false,'Integrare il documento',''),null);assert.equal(validate('respinta',false,'','Motivazione valida'),null);
  assert.match(validate('integrazione',true,'  breve  ',''),/10 caratteri/);assert.match(validate('respinta',true,'',' '),/10 caratteri/);assert.match(validate('bozza',true,'',''),/valida/);
- assert.match(action,/await requireStaff\(\)[\s\S]*decisionValidation\(action,confirmed,message,internal\)[\s\S]*supabase\.rpc\('valuta_domanda'/);
- assert.match(action,/p_verifiche_confermate: confirmed/);assert.match(form,/disabled=\{pending\|\|!confirmed\|\|blocked\}/);
+ assert.match(action,/await requireStaff\(\)[\s\S]*decisionValidation\(action,confirmed,message,internal\)[\s\S]*supabase\.rpc\('decidi_domanda_sempl'/);
+ assert.match(action,/p_conferma:confirmed/);assert.match(form,/disabled=\{pending\|\|!confirmed\|\|blocked\}/);
  assert.equal((form.match(/disabled=\{pending\}>Chiedi integrazione/g)||[]).length,1);assert.match(form,/disabled=\{pending\}>Respingi/);
 });
 test('Dichiarazioni: identifica flag, versione o presa visione mancanti; collaudo non confuso con documenti ufficiali',()=>{
@@ -35,6 +35,8 @@ test('Errori di valutazione: decodifica eccezioni note, codici SQL e nessuna esp
  assert.equal(reviewError({code:'P0001',message:'__proto__'}).key,'database');assert.match(action,/reason:mapped.key/);assert.doesNotMatch(action,/console\.error\('valuta_domanda non completata',error\)/);
 });
 test('Modulo conservativo: mantiene note e checkbox su errore, evita doppi invii, successo solo dopo RPC',()=>{
- assert.match(form,/e\.preventDefault\(\)/);assert.match(form,/if\(submitting\.current\)return/);assert.match(form,/value=\{message\}/);assert.match(form,/value=\{note\}/);assert.match(form,/if\(result\.error\)\{setError\(result\.error\);return;\}/);assert.match(form,/if\(!succeeded\)\{submitting\.current=false;setPending\(false\);\}/);
+ assert.match(form,/e\.preventDefault\(\)/);assert.match(form,/if\(submitting\.current\)return/);assert.match(form,/value=\{message\}/);assert.match(form,/value=\{note\}/);assert.match(form,/if\(result\.error\)\{request\.current=null;setError\(result\.error\);return;\}/);assert.match(form,/if\(!succeeded\)\{submitting\.current=false;setPending\(false\);\}/);
+ assert.ok(form.includes('if(result.next){markFormSaved(form);router.push(result.next)'));
+ assert.ok(action.includes('if(!receipt||receipt.id!==id||receipt.stato!=='));
  assert.match(action,/if \(error\) \{[\s\S]*return \{error:`\$\{mapped.message\}/);assert.match(page,/msg!==\'approvata\'\|\|r.stato===\'approvata\'/);
 });

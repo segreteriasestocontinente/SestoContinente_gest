@@ -17,5 +17,6 @@ test('CONT-014 own attendance survives withdrawal without granting lesson access
  assert.match(p,/presente,registrata_il/);
  assert.match(p,/Presenza storica · dettagli della lezione non disponibili/);
  assert.match(p,/Registrata il \{formatValue\(p.registrata_il\)\}/);
- assert.match(p,/readCourseChunks\(myCourseIds,\(group,da,a\)=>supabase.from\('documenti'\)/);
+ assert.match(p,/readCourseChunks\(myCourseIds,\(group,da,a\)=>supabase.from\('gest_elenco_documenti'\)/);
+ assert.ok(p.includes(".in('edizione_id',group).eq('ambito','didattica').eq('visibilita','soci')"));
 });

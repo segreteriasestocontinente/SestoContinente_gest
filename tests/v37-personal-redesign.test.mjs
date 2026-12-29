@@ -21,7 +21,11 @@ test('Area personale e istruttore: selezione esplicita solo negli ID consentiti'
 test('Area personale: dati collegati all’account e senza note interne',()=>{
  const p=read('app/area-personale/page.tsx'),c=read('app/area-personale/corsi/page.tsx');
  assert.match(p,/eq\('utente_id',user.id\)/);assert.match(p,/from\('saldi_corsi'\)/);assert.match(p,/from\('tesseramenti'\)/);
- assert.match(c,/myEnrollments\?\.some\(e=>e.persona_id===p.persona_id&&e.edizione_id===l.edizione_id\)/);
+ assert.ok(c.includes('personalAttendanceHistory(presence.data??[],ids,lessons??[],myEnrollments??[])'));
+ const {personalAttendanceHistory}=load('lib/historical-attendance.ts');
+ const records=[{persona_id:'own',lezione_id:'lesson'},{persona_id:'other',lezione_id:'lesson'}];
+ const lessons=[{id:'lesson',edizione_id:'course'}];
+ assert.deepEqual(personalAttendanceHistory(records,['own'],lessons,[{persona_id:'other',edizione_id:'course'}]),[{record:records[0],lesson:null}]);
  assert.doesNotMatch(c,/nota_didattica/);assert.doesNotMatch(p,/note_amministrative/);
  assert.doesNotMatch(read('app/area-personale/certificato/page.tsx'),/<Cronologia/);
  assert.match(read('components/SiteHeader.tsx'),/\/area-personale\?tab=notifiche/);

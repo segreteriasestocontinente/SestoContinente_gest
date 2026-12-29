@@ -45,20 +45,21 @@ test('Un documento ufficiale configurato resta consultabile senza sbloccare ades
  assert.match(form,/privacyUrl=\{legal.privacyUrl\}/);
 });
 
-test('LAB: official document presentation is isolated from acceptance and other environments',()=>{
- const enabled=exports.labOfficialLegalEnabled;
- const lab={SESTO_TEST_MODE:'true',NEXT_PUBLIC_SUPABASE_URL:'https://tnqjajxtzngcadnqjbue.supabase.co'};
- assert.equal(enabled(lab),true);
- assert.equal(enabled({...lab,SESTO_TEST_MODE:'false'}),false);
- assert.equal(enabled({...lab,NEXT_PUBLIC_SUPABASE_URL:'https://example.supabase.co'}),false);
- assert.equal(enabled({SESTO_TEST_MODE:'true'}),false);
- assert.equal(config(a,lab).testMode,true);
- assert.equal(config(a,lab).statutoVersion,'TEST-COLLAUDO-1');
- assert.equal(config(a,lab).privacyVersion,'TEST-COLLAUDO-1');
+test('LAB: i documenti simulati sono distinti da quelli reali e protetti fuori collaudo',()=>{
+ for(const origin of ['http://127.0.0.1:54321','https://example.supabase.co']){
+  const env={...real,NEXT_PUBLIC_SUPABASE_URL:origin,SESTO_TEST_MODE:'true'};
+  const lab=config(a,env),live=config(a,{...env,SESTO_TEST_MODE:'false'});
+  assert.equal(lab.testMode,true);
+  for(const key of ['statuto','privacy']){
+   assert.equal(lab[key+'Version'],'TEST-COLLAUDO-1');
+   assert.equal(lab[key+'Url'],'/richiesta/documenti-test?tipo='+key);
+   assert.equal(live[key+'Version'],'1');assert.ok(live[key+'Url'].startsWith('https://example.org/'));
+  }
+  assert.equal(live.testMode,false);
+ }
  const page=read('app/richiesta/documenti-test/page.tsx');
- assert.match(page,/labOfficialLegalEnabled\(\)/);
- assert.match(page,/seedPrivacy\.body/);
- assert.match(page,/statuto_2024\.pdf/);
- assert.match(page,/non costituiscono adesioni o accettazioni reali/);
- assert.match(read('app/registrati/informativa-test/page.tsx'),/labOfficialLegalEnabled\(\).*redirect/);
+ assert.match(page,/if\(!applicationLegalConfig\(.+?\)\.testMode\)notFound\(\)/);
+ assert.ok(page.includes("if(tipo!=='statuto'&&tipo!=='privacy')notFound()"));
+ assert.ok(page.includes('Documento fittizio — TEST-COLLAUDO-1.'));
+ assert.match(read('app/registrati/informativa-test/page.tsx'),/if\(!informativaRegistrazione\(\)\.test\)notFound\(\)/);
 });

@@ -13,8 +13,9 @@ const ui=file('app/gestionale/corsi/[id]/page.tsx');
 
 test('Sicurezza: tutte le azioni guidate richiedono ruolo di segreteria',()=>{
  const functions=[...actions.matchAll(/export async function (\w+)\(form:FormData\)\{/g)].map(x=>x[1]);
- assert.deepEqual(functions.sort(),['createCatalogCourse','createEdition','updateEdition','addInstructor','removeInstructor','replaceResponsible','addEnrollment','authorizeInstructorEnrollment','updateEnrollment','createLesson','recordClassAttendance','setCourseProgram','saveLessonModules','deleteEdition'].sort());
+ assert.deepEqual(functions.sort(),['createCatalogCourse','createEdition','updateEdition','addInstructor','removeInstructor','replaceResponsible','addEnrollment','authorizeInstructorEnrollment','updateEnrollment','createLesson','recordClassAttendance','setCourseProgram','saveLessonModules','deleteEdition','cancelEditionGuided','registerCoursePreapplication','authorizeExistingReservation','saveCourseReservationRules','saveCourseReservationReview'].sort());
  for(const [,name,body] of actions.matchAll(/export async function (\w+)\(form:FormData\)\{([\s\S]*?)(?=\nexport async function|$)/g)){
+  if(name==='saveCourseReservationRules'){assert.match(body,/await requireAdmin\(\)/);continue;}
   assert.match(body,/await requireStaff\(\)/,`${name}: manca controllo staff`);
  }
 });
@@ -25,8 +26,9 @@ test('La creazione guidata delle lezioni è atomica e applica RLS',()=>{
  assert.doesNotMatch(migration,/drop table|truncate |delete from public\./i);
 });
 test('Corsi: UI per iscrizioni, istruttori, lezioni e presenze',()=>{
- for(const a of ['addEnrollment','updateEnrollment','addInstructor','updateEdition','createLesson','recordClassAttendance']) assert.match(ui,new RegExp(`action=\\{${a}\\}`));
- assert.doesNotMatch(ui,/action=\{replaceResponsible\}/);assert.match(ui,/label="Istruttore responsabile"/);
+ for(const a of ['assignCourseLearner','updateEnrollment','addInstructor','updateEdition','createLesson','recordClassAttendance']) assert.match(ui,new RegExp(`action=\\{${a}\\}`));
+ assert.doesNotMatch(ui,/action=\{replaceResponsible\}/);assert.match(ui,/htmlFor="edit-direttore">Istruttore responsabile/);
+ assert.ok(ui.includes('!currentIds.has(p.id)&&!assignedIds.has(p.id)&&p.id!==ed.direttore_id'));
  assert.match(ui,/CourseLessonFields/);assert.match(file('components/CourseLessonFields.tsx'),/<CourseLanePicker/);
 });
 test('Nuove rotte accessibili solo a staff e navigazione funzionante',()=>{

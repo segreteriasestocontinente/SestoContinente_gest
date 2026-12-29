@@ -45,9 +45,9 @@ export default async function Review({params,searchParams}:{params:Promise<{id:s
     ]);
     const duplicate=duplicateCheck([cf.count,identity.count],Boolean(cf.error||identity.error));
     if(!cf.error&&!identity.error&&cf.count===1&&identity.count===1&&r.codice_fiscale&&r.nome&&r.cognome&&r.data_nascita){
-      const match=await supabase.from('persone').select('id,nome,cognome,data_nascita,codice_fiscale,luogo_nascita').ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita).maybeSingle();
+      const match=await supabase.from('persone').select('id,nome,cognome,data_nascita,codice_fiscale,luogo_nascita,indirizzo,civico,cap,comune,provincia_residenza,stato_residenza').ilike('codice_fiscale',escapeReviewPattern(r.codice_fiscale)).ilike('nome',escapeReviewPattern(r.nome)).ilike('cognome',escapeReviewPattern(r.cognome)).eq('data_nascita',r.data_nascita).maybeSingle();
       if(!match.error&&match.data&&provisional.data===match.data.id){duplicate.status='ok';duplicate.detail='Anagrafica già predisposta per questa domanda. Il collegamento sarà registrato con l’approvazione.';}
-      else if(!match.error&&match.data){existingPerson=match.data;duplicate.status='ok';duplicate.detail=minorAge(r.data_nascita)?'Anagrafica del minore individuata. Il database richiede un tutore già collegato all’account e una relazione di tutela registrata.':'Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
+      else if(!match.error&&match.data){existingPerson={...match.data,residenzaDomanda:[r.indirizzo,r.civico,r.cap,r.comune,r.provincia_residenza,r.stato_residenza].filter(Boolean).join(' · ')};duplicate.status='ok';duplicate.detail=minorAge(r.data_nascita)?'Anagrafica del minore individuata. Il database richiede un tutore già collegato all’account e una relazione di tutela registrata.':'Anagrafica esistente individuata. Verifica identità e titolarità prima del collegamento esplicito.';}
     }
     if(!minorAge(r.data_nascita??'')){
       const {data:owners,error:ownersError}=await supabase.from('collegamenti_persone').select('persona_id').eq('utente_id',r.utente_id).eq('relazione','titolare');

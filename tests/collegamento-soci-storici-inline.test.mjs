@@ -5,8 +5,9 @@ const form=readFileSync(new URL('../components/ApplicationReviewForm.tsx',import
 const page=readFileSync(new URL('../app/gestionale/richieste/[id]/page.tsx',import.meta.url),'utf8');
 const action=readFileSync(new URL('../app/actions.ts',import.meta.url),'utf8');
 test('matching member identity stays in the application review',()=>{
- assert.match(page,/select\('id,nome,cognome,data_nascita,codice_fiscale,luogo_nascita'\)/);
- assert.match(page,/existingPerson=match\.data;/);
+ assert.ok(page.includes("select('id,nome,cognome,data_nascita,codice_fiscale,luogo_nascita,indirizzo,civico,cap,comune,provincia_residenza,stato_residenza')"));
+ assert.ok(page.includes('existingPerson={...match.data,residenzaDomanda:'));
+ assert.match(form,/Residenza in archivio[\s\S]*Residenza nella domanda[\s\S]*conserva la residenza in archivio/);
  assert.match(form,/existingPerson\.nome/);
  assert.match(form,/existingPerson\.codice_fiscale/);
  assert.match(form,/name="persona_esistente" value=\{existingPerson\.id\}/);
@@ -18,8 +19,12 @@ test('linking requires one explicit confirmation, no manual motivation and prese
  assert.match(form,/\{!existingPerson&&<label className="check-label"><input name="verifiche_confermate"/);
  assert.match(form,/if\(existingPerson&&confirmed\)data\.set\('verifiche_confermate','on'\)/);
  assert.match(action,/form\.get\('collegamento_confermato'\)!=='on'/);
- assert.match(action,/p_nota_interna:'Conferma esplicita delle verifiche e del collegamento tramite checkbox\.'/);
+ const sql=readFileSync(new URL('../docs/release/SEMPL002_003_DOMANDE_CANDIDATE.sql',import.meta.url),'utf8');
+ assert.ok(sql.includes("PERFORM public.collega_anagrafica_e_approva(p_id,p_persona,p_conferma,'Conferma esplicita delle verifiche e del collegamento tramite checkbox.');"));
+ assert.ok(sql.includes('IF p_conferma IS DISTINCT FROM true THEN RAISE EXCEPTION'));
+ assert.ok(sql.includes('r.persona_id<>p_persona'));
  assert.doesNotMatch(action,/internal\.length<10/);
  assert.match(form,/disabled=\{pending\|\|!confirmed\|\|blocked\}/);
- assert.match(action,/rpc\('collega_anagrafica_e_approva'/);
+ assert.ok(action.includes("rpc('decidi_domanda_sempl'"));
+ assert.ok(action.includes("p_conferma:confirmed,p_persona:action==='approvata'&&existing?existing:null"));
 });

@@ -8,7 +8,7 @@ function load(path,dependencies={}){
  const js=ts.transpileModule(read(path),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  const exports={};new Function('exports','require',js)(exports,id=>dependencies[id]??require(id));return exports;
 }
-const a=load('lib/admin-accounts.ts'),u=load('lib/account-ui.ts',{'./admin-accounts':a});
+const a=load('lib/admin-accounts.ts'),u=load('lib/account-ui.ts',{'./admin-accounts':a,'./search-match':load('lib/search-match.ts')});
 const shiftDay=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const report=load('lib/report-ui.ts',{'./calendar-tools':{shiftDay},'./finance-ui':{dateFilter:v=>/^\d{4}-\d{2}-\d{2}$/.test(v??'')?v:'',cents:v=>BigInt(Math.round(Number(v)*100))}});
 test('Account: una domanda con nome non implica collegamento anagrafico; più persone per account',()=>{

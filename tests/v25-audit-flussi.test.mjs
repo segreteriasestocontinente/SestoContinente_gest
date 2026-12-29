@@ -44,8 +44,8 @@ test('Istruttore: campo vuoto o manipolato non registra assenze; scelta no espli
 test('Esportazione CSV: protezione delle formule precedute da spazi, tabulazioni o ritorni a capo',async()=>{
  const values=['=1+1','  =1+1','\t@SUM(A1)','\n+1','\uFEFF-1','testo normale','testo "citato"'];
  const query={select:()=>query,order:()=>query,range:async()=>({data:values.map((nome,i)=>({id:String(i),nome})),error:null})};
- const {GET}=load('app/gestionale/esporta/[modulo]/route.ts',{'@/lib/finance-ui':{movementFilter:()=>({})},'@/lib/course-tools':{UUID_RE:/^[0-9a-f-]{36}$/i},'@/lib/security':{requireStaff:async()=>({supabase:{from:()=>query},user:{}})},'@/lib/modules':{isModuleKey:()=>true,modules:{test:{table:'test',fields:[{name:'nome'}]}}},'@/lib/module-ui':load('lib/module-ui.ts'),'@/lib/secretariat':load('lib/secretariat.ts'),'@/lib/calendar-tools':load('lib/calendar-tools.ts',{'./course-tools':load('lib/course-tools.ts')}),'@/lib/course-ui':load('lib/course-ui.ts'),'@/lib/certificati':load('lib/certificati.ts'),'@/lib/pagine':load('lib/pagine.ts')});
- const response=await GET(new Request('https://example.test'),{params:Promise.resolve({modulo:'test'})});
+ const {GET}=load('app/gestionale/esporta/[modulo]/route.ts',{'@/lib/search-match':load('lib/search-match.ts'),'@/lib/finance-ui':{movementFilter:()=>({})},'@/lib/course-tools':{UUID_RE:/^[0-9a-f-]{36}$/i},'@/lib/security':{requireStaff:async()=>({supabase:{from:()=>query},user:{}})},'@/lib/modules':load('lib/modules.ts'),'@/lib/module-ui':load('lib/module-ui.ts'),'@/lib/secretariat':load('lib/secretariat.ts'),'@/lib/calendar-tools':load('lib/calendar-tools.ts',{'./course-tools':load('lib/course-tools.ts')}),'@/lib/course-ui':load('lib/course-ui.ts'),'@/lib/certificati':load('lib/certificati.ts'),'@/lib/pagine':load('lib/pagine.ts')});
+ const response=await GET(new Request('https://example.test'),{params:Promise.resolve({modulo:'anagrafiche'})});
  assert.equal(response.status,200);
  const csv=await response.text();
  for(const value of values.slice(0,5))assert.ok(csv.includes('"'+ "'" +value+'"'),JSON.stringify(value));
@@ -58,7 +58,7 @@ test('Area personale: saldo ufficiale della stagione attiva, non somma pagamenti
  assert.match(s,/from\('adesioni'\).*eq\('stagione_id',season.id\)/);
  assert.doesNotMatch(s,/from\('pagamenti'\)/);
  assert.match(s,/quota\.residuo/);
- assert.match(s,/certificato\?persona=\$\{p\.id\}/);
+ assert.ok(s.includes('person=encodeURIComponent(p.id)'));assert.ok(s.includes("'/area-personale/certificato?persona='+person"));
 });
 test('Report: conteggi esatti e residui ufficiali, finestre di calendario italiane',()=>{
  const s=read('app/gestionale/report/page.tsx');

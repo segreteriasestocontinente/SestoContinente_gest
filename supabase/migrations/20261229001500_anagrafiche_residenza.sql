@@ -36,10 +36,31 @@ AS $function$
 BEGIN
  IF OLD.stato IS DISTINCT FROM NEW.stato AND NEW.stato='approvata' AND NEW.persona_id IS NOT NULL
  AND (NEW.stato_nascita IS NOT NULL OR NEW.stato_residenza IS NOT NULL) THEN
+ -- Il collegamento esplicito a una scheda storica non deve mescolare due indirizzi.
+ -- Completa solo le parti mancanti quando tutte le parti note sono compatibili.
+ IF NEW.stato_residenza IS NOT NULL THEN
+  UPDATE public.persone p SET
+   indirizzo=case when nullif(btrim(p.indirizzo),'') is null then NEW.indirizzo else p.indirizzo end,
+   civico=case when nullif(btrim(p.civico),'') is null then NEW.civico else p.civico end,
+   cap=case when nullif(btrim(p.cap),'') is null then NEW.cap else p.cap end,
+   comune=case when nullif(btrim(p.comune),'') is null then NEW.comune else p.comune end,
+   provincia_residenza=case when nullif(btrim(p.provincia_residenza),'') is null then NEW.provincia_residenza else p.provincia_residenza end,
+   stato_residenza=case when nullif(btrim(p.stato_residenza),'') is null then NEW.stato_residenza else p.stato_residenza end
+  WHERE p.id=NEW.persona_id
+   AND (nullif(btrim(p.indirizzo),'') is null or nullif(btrim(p.comune),'') is null
+    or nullif(btrim(p.stato_residenza),'') is null
+    or (nullif(btrim(p.civico),'') is null and NEW.civico is not null)
+    or (nullif(btrim(p.cap),'') is null and NEW.cap is not null)
+    or (nullif(btrim(p.provincia_residenza),'') is null and NEW.provincia_residenza is not null))
+   AND NOT EXISTS (
+    SELECT 1 FROM (VALUES (p.indirizzo,NEW.indirizzo),(p.civico,NEW.civico),(p.cap,NEW.cap),
+     (p.comune,NEW.comune),(p.provincia_residenza,NEW.provincia_residenza),(p.stato_residenza,NEW.stato_residenza)
+    ) AS parte(archivio,domanda)
+    WHERE nullif(btrim(archivio),'') IS NOT NULL
+      AND upper(btrim(archivio)) IS DISTINCT FROM upper(btrim(domanda))
+   );
+ END IF;
  UPDATE public.persone SET
-  civico=case when NEW.stato_residenza is not null then NEW.civico else civico end,
-  provincia_residenza=case when NEW.stato_residenza is not null then NEW.provincia_residenza else provincia_residenza end,
-  stato_residenza=coalesce(NEW.stato_residenza,stato_residenza),
   provincia_nascita=coalesce(provincia_nascita,NEW.provincia_nascita),
   stato_nascita=coalesce(stato_nascita,NEW.stato_nascita),
   sesso_cf=coalesce(sesso_cf,NEW.sesso_cf),
@@ -59,6 +80,15 @@ begin
  ('public.salva_domanda(text,text,date,text,text,text,text,text,text,text,text,text,boolean,boolean)',
   $$length(btrim(coalesce(p_cap,''))) < 4$$,
   $$(coalesce(nullif(current_setting('sesto.stato_residenza',true),''),'ITALIA') in ('ITALIA','IT') and length(btrim(coalesce(p_cap,''))) < 4)$$),
+ -- Creazione o aggiornamento della scheda provvisoria della stessa pratica.
+ ('public.valuta_domanda(uuid,text,text,text,boolean)',
+  'indirizzo,cap,comune,email,telefono)','indirizzo,civico,cap,comune,provincia_residenza,stato_residenza,email,telefono)'),
+ ('public.valuta_domanda(uuid,text,text,text,boolean)',
+  'v_r.indirizzo,v_r.cap,v_r.comune,case when not v_minore then v_email end,v_r.telefono)',
+  'v_r.indirizzo,v_r.civico,v_r.cap,v_r.comune,v_r.provincia_residenza,v_r.stato_residenza,case when not v_minore then v_email end,v_r.telefono)'),
+ ('public.valuta_domanda(uuid,text,text,text,boolean)',
+  'indirizzo=v_r.indirizzo,cap=v_r.cap,comune=v_r.comune,telefono=v_r.telefono',
+  'indirizzo=v_r.indirizzo,civico=v_r.civico,cap=v_r.cap,comune=v_r.comune,provincia_residenza=v_r.provincia_residenza,stato_residenza=v_r.stato_residenza,telefono=v_r.telefono'),
  ('public.assegna_allievo_didattica(uuid,uuid,uuid,text,text,text)',
   'indirizzo,cap,comune,telefono)','indirizzo,civico,cap,comune,provincia_residenza,stato_residenza,telefono)'),
  ('public.assegna_allievo_didattica(uuid,uuid,uuid,text,text,text)',

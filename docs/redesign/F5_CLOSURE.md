@@ -85,4 +85,14 @@ La migrazione `20261126172500_serializza_prenotazioni_guidate.sql` aggiorna escl
 
 ### Residenza e domanda associativa del 29 dicembre 2026
 
+Le migrazioni intermedie da conservare nell'ordine originale sono le seguenti.
+
+- `20261210120000_enti_appartenenza.sql` conserva la struttura degli enti storici.
+- `20261210130000_preiscrizione_corso_domanda.sql` collega alla domanda la scelta del corso.
+- `20261211120000_modelli_corsi_fipsas.sql` introduce i modelli di corso FIPSAS.
+- `20261215140000_flusso_iscrizioni.sql` aggiorna il flusso di adesione e iscrizione.
+- `20261215161000_stati_fipsas_elenco_allievi.sql` espone gli stati FIPSAS nell'elenco degli allievi.
+
 Applicare `20261229001500_anagrafiche_residenza.sql` prima del client aggiornato. Richiede il flusso iscrizioni del 15 dicembre e le funzioni CdA delle ammissioni. La transazione si interrompe se le definizioni attese sono cambiate. Aggiunge civico e dati di residenza mancanti, amplia lo Stato e introduce `salva_domanda_v21`. Conserva gli enti pregressi e la v20 per il ritorno al client precedente. Nessuna riscrittura delle anagrafiche. In caso di ritorno alla versione precedente conservare le colonne aggiunte.
+
+Quando si collega una scheda storica, l'approvazione conserva la residenza in archivio se anche un solo elemento già valorizzato è in conflitto con la domanda. Completa i dati mancanti soltanto se quelli presenti coincidono. Verificare su database locale sintetico con `scripts/qa-residenza-approvazione.sql` in una transazione annullata.

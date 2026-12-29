@@ -12,13 +12,15 @@ test('view con sicurezza invoker e senza privilegi anon',()=>{
 });
 test('l’elenco soci usa ricerca, filtri e paginazione server',()=>{
  const source=file('app/gestionale/soci/page.tsx');
- for(const token of ['schede_soci','count:\'exact\'','range(','codice_fiscale.ilike','stagione_id'])assert.ok(source.includes(token),token);
+ for(const token of ['schede_soci','count:\'exact\'','range(','matchesLocalSearch([row.nome,row.cognome,row.codice_fiscale','subset.slice((desiredPage-1)*perPage','matching.filter(row=>row.stato===stato)','stagione_id'])assert.ok(source.includes(token),token);
 });
 test('schede protette da requireStaff e navigabili per UUID',()=>{
  const source=file('app/gestionale/soci/[id]/page.tsx');
  assert.match(source,/requireStaff\(\)/);
+ assert.ok(source.includes("requireStaffForRender as requireStaff"));
+ assert.ok(source.includes("from('gest_elenco_documenti').select('id,nome,categoria,caricato_il'"));
  assert.match(source,/uuid\.test\(id\)/);
- for(const table of ['adesioni','saldi_quote','pagamenti','iscrizioni_corsi','stato_certificati','brevetti_allievi','documenti','relazioni_tutori'])
+ for(const table of ['adesioni','saldi_quote','pagamenti','iscrizioni_corsi','stato_certificati','brevetti_allievi','gest_elenco_documenti','relazioni_tutori'])
   assert.ok(source.includes(`.from('${table}')`),table);
 });
 test('la modifica del socio è limitata allo staff e ai campi autorizzati',()=>{

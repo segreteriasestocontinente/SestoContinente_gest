@@ -6,10 +6,12 @@ import {markFormSaved} from '@/lib/dirty-navigation';
 import {decideApplicationAction} from '@/app/actions';
 import {decisionValidation,type ReviewCheck} from '@/lib/application-review';
 
-export type ExistingPersonMatch={id:string;nome:string;cognome:string;data_nascita:string|null;codice_fiscale:string|null;luogo_nascita:string|null};
+export type ExistingPersonMatch={id:string;nome:string;cognome:string;data_nascita:string|null;codice_fiscale:string|null;luogo_nascita:string|null;
+ indirizzo:string|null;civico:string|null;cap:string|null;comune:string|null;provincia_residenza:string|null;stato_residenza:string|null;residenzaDomanda:string};
 
 export default function ApplicationReviewForm({id,expectedState,expectedModified,testMode,checks,existingPerson}:{id:string;expectedState:string;expectedModified:string;testMode:boolean;checks:ReviewCheck[];existingPerson?:ExistingPersonMatch}){
  const router=useRouter();
+ const residenza=existingPerson&&[existingPerson.indirizzo,existingPerson.civico,existingPerson.cap,existingPerson.comune,existingPerson.provincia_residenza,existingPerson.stato_residenza].filter(Boolean).join(' · ');
  const [confirmed,setConfirmed]=useState(false);
  const [message,setMessage]=useState('');
  const [note,setNote]=useState('');
@@ -58,7 +60,10 @@ export default function ApplicationReviewForm({id,expectedState,expectedModified
      <div><dt>Data di nascita</dt><dd style={{margin:0}}>{existingPerson.data_nascita?.split('-').reverse().join('/')||'Non disponibile'}</dd></div>
      <div><dt>Luogo di nascita</dt><dd style={{margin:0}}>{existingPerson.luogo_nascita||'Non disponibile'}</dd></div>
      <div><dt>Codice fiscale</dt><dd style={{margin:0}}>{existingPerson.codice_fiscale||'Non disponibile'}</dd></div>
+     <div><dt>Residenza in archivio</dt><dd style={{margin:0}}>{residenza||'Non registrata'}</dd></div>
+     <div><dt>Residenza nella domanda</dt><dd style={{margin:0}}>{existingPerson.residenzaDomanda||'Non indicata'}</dd></div>
     </dl>
+    {residenza&&residenza!==existingPerson.residenzaDomanda&&<p>Controlla i due indirizzi. Se i dati sono in conflitto, il collegamento conserva la residenza in archivio. Per aggiornarla, verifica la variazione nella scheda socio.</p>}
     <input type="hidden" name="persona_esistente" value={existingPerson.id}/>
     <label className="check-label"><input type="checkbox" name="collegamento_confermato" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={pending}/><span>{testMode?'Confermo di aver simulato le verifiche di identità, titolarità, duplicati e competenza a deliberare e autorizzo il collegamento.':'Confermo di aver effettuato le verifiche preliminari, incluse identità, titolarità dell’account, duplicati, poteri del tutore (se previsto) e competenza a deliberare, e autorizzo il collegamento a questa persona.'}</span></label>
    </section>}
