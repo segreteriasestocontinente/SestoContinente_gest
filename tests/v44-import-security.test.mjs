@@ -54,7 +54,7 @@ test('Staging: una sola RPC atomica per lotto e tutte le righe, esito non confer
    if(name==='crea_anteprima_importazione'){writes.push(payload);return {data:batch,error:rpcError};}
    throw Error('unexpected RPC '+name);
   },from(){throw Error('staging must not write tables separately');}};
-  const deps={'next/navigation':{redirect:where=>{throw Error('REDIRECT '+where);}},'next/cache':{revalidatePath:()=>{}},'@/lib/import-file':{parseHistoricalFile:async()=>({rows:parsed,error:null})},'@/lib/security':{requireStaff:async()=>({supabase,user:{id:'staff'}})},'@/lib/importazione':{headings:()=>columns,normalizzaRiga:r=>r,erroriRiga:()=>[]}};
+  const deps={'@/lib/verifica-importazione':{verificaRigaSocio:async()=>[]},'@/lib/pagine':{},'next/navigation':{redirect:where=>{throw Error('REDIRECT '+where);}},'next/cache':{revalidatePath:()=>{}},'@/lib/import-file':{parseHistoricalFile:async()=>({rows:parsed,error:null})},'@/lib/security':{requireStaff:async()=>({supabase,user:{id:'staff'}})},'@/lib/importazione':{headings:()=>columns,normalizzaRiga:r=>r,erroriRiga:()=>[]}};
   const exported={};new Function('exports','require',code)(exported,id=>deps[id]??require(id));
   const form=new FormData();form.set('tipo','soci');form.set('file',new File(['test'],'test.csv'));
   return {writes,run:()=>exported.stageImport(form)};
@@ -94,7 +94,7 @@ test('Importazione corsi: lookup in blocchi, nessuna query UUID invalida',async(
   assert.equal(table,'edizioni_corsi');
   return {select:()=>({eq:(field,value)=>{assert.equal(field,'stato');assert.equal(value,'concluso');return {lte:(f,day)=>{assert.equal(f,'fine');assert.match(day,/^\d{4}-\d{2}-\d{2}$/);return {in:async(field,values)=>{assert.equal(field,'id');reads.push(values);return {data:values.map(id=>({id}))};}};}};}})};
  }};
- const deps={'next/navigation':{redirect:where=>{throw Error('REDIRECT '+where);}},'next/cache':{revalidatePath:()=>{}},'@/lib/import-file':{parseHistoricalFile:async()=>({rows:parsed,error:null})},'@/lib/security':{requireStaff:async()=>({supabase})},'@/lib/importazione':{headings:()=>columns,normalizzaRiga:r=>r,erroriRiga:()=>[],IMPORT_EDITION_UUID:/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i}};
+ const deps={'@/lib/verifica-importazione':{verificaRigaSocio:async()=>[]},'@/lib/pagine':{},'next/navigation':{redirect:where=>{throw Error('REDIRECT '+where);}},'next/cache':{revalidatePath:()=>{}},'@/lib/import-file':{parseHistoricalFile:async()=>({rows:parsed,error:null})},'@/lib/security':{requireStaff:async()=>({supabase})},'@/lib/importazione':{headings:()=>columns,normalizzaRiga:r=>r,erroriRiga:()=>[],IMPORT_EDITION_UUID:/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i}};
  const exported={};new Function('exports','require',code)(exported,id=>deps[id]??require(id));
  const form=new FormData();form.set('tipo','corsi');form.set('file',new File(['test'],'test.csv'));
  await assert.rejects(exported.stageImport(form),/REDIRECT \/gestionale\/importazione\?batch=/);
@@ -112,7 +112,7 @@ test('Conferma importazione: successo solo con lotto importato e ogni riga regis
    assert.equal(table,'importazioni_righe');
    return {select:()=>({eq:()=>({then:resolve=>Promise.resolve({count:total,error:countError}).then(resolve),is:async()=>({count:remaining,error:countError})})})};
   }};
-  const deps={'next/navigation':{redirect:where=>{throw Error('REDIRECT '+where);}},'next/cache':{revalidatePath:()=>{}},'@/lib/import-file':{},'@/lib/security':{requireStaff:async()=>({supabase})},'@/lib/importazione':{}};
+  const deps={'@/lib/verifica-importazione':{verificaRigaSocio:async()=>[]},'@/lib/pagine':{},'next/navigation':{redirect:where=>{throw Error('REDIRECT '+where);}},'next/cache':{revalidatePath:()=>{}},'@/lib/import-file':{},'@/lib/security':{requireStaff:async()=>({supabase})},'@/lib/importazione':{}};
   const exported={};new Function('exports','require',code)(exported,id=>deps[id]??require(id));
   const form=new FormData();form.set('batch',batch);form.set('conferma','on');return ()=>exported.commitImport(form);
  };
@@ -128,4 +128,22 @@ test('Anteprima importazione: filtro locale e paginazione non restringono il con
  assert.match(source,/batch\?\.stato==='importato'/);
  assert.match(source,/every\(row=>Boolean\(row\.importato_id\)\)/);
  assert.doesNotMatch(source,/p\.n\?\?/);
+});
+
+test('Un lotto storico già preparato viene ricontrollato prima della scrittura',async()=>{
+ const code=ts.transpileModule(readFileSync(new URL('../app/gestionale/importazione/actions.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+ const batch='00000000-0000-4000-8000-000000000001';
+ const form=new FormData();form.set('batch',batch);form.set('conferma','on');
+ for(const nome of ['Test','ERRATO']){
+  const supabase={from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{tipo:'soci',stato:'anteprima'}})})})}),rpc:()=>assert.fail('Lotto non verificato inviato al database')};
+  const deps={
+   '@/lib/verifica-importazione':{verificaRigaSocio:async r=>r.nome==='ERRATO'?['CF incoerente']:[]},
+   '@/lib/pagine':{tutteLePagine:async()=>({data:[{dati:{nome}}]})},
+   'next/navigation':{redirect:where=>{throw Error('REDIRECT '+where);}},'next/cache':{},
+   '@/lib/import-file':{},'@/lib/security':{requireStaff:async()=>({supabase})},
+   '@/lib/importazione':{normalizzaRiga:r=>({nome:r.nome.toUpperCase()}),erroriRiga:()=>[]}
+  };
+  const exported={};new Function('exports','require',code)(exported,id=>deps[id]??require(id));
+  await assert.rejects(exported.commitImport(form),/REDIRECT .*msg=ricarica$/);
+ }
 });

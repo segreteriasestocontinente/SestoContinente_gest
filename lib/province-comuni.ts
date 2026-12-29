@@ -76,3 +76,18 @@ export async function verificaComune(form:FormData,tipo:TipoComune,previous?:Rec
   if(!country)form.set(f.stato,'ITALIA');
  }catch{return {field:f.comune,error:'Archivio dei comuni non disponibile. Riprova tra poco.'};}
 }
+
+// Il modello storico contiene la provincia di residenza ma non il comune.
+const siglePerData=new Map<string,Set<string>>();
+export function siglaValida(sigla:string,stato:string,tipo:TipoComune,nascita=''){
+ if(!sigla)return true;
+ if(!italiano(stato))return sigla==='EE';
+ const data=day(tipo,nascita);
+ const cache=tipo==='residenza'||!data;
+ let sigle=cache?siglePerData.get(data):undefined;
+ if(!sigle){
+  sigle=new Set(rows.filter(([da,a])=>!data||(da<=data&&data<=a)).map(r=>r[2]));
+  if(cache)siglePerData.set(data,sigle);
+ }
+ return sigla!=='EE'&&sigle.has(sigla);
+}

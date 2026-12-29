@@ -12,14 +12,26 @@ test('CONT-004: valid cards match register effective state and optional number p
   assert.equal(api.tesseraValida({...base,...delta},today),expected,JSON.stringify(delta));
  }
 });
-test('CONT-004: course roster and selector share validity, exact adhesion link and existing authority',()=>{
- const s=read('app/gestionale/corsi/[id]/page.tsx');
- assert.match(s,/numero_tessera,numero_obbligatorio_snapshot,adesioni!inner/);
- assert.match(s,/\.filter\(c=>tesseraValida\(c,today\)\)/);
- assert.match(s,/hasValidCard:Boolean\(membership&&validCard.has\(membership.id\)\)/);
- assert.match(s,/gest_soci_iscrivibili/);
- assert.match(s,/\/gestionale\/moduli\/tesseramenti\?persona=.+?&adesione='\+membership.id/);
+test('CONT-004: elenco allievi, validità FIPSAS, adesione della stessa persona e stagione e autorizzazioni',()=>{
+ const ui=read('app/gestionale/corsi/[id]/page.tsx');
+ const sql=read('supabase/migrations/20261215161000_stati_fipsas_elenco_allievi.sql');
+ assert.match(ui,/rpc\('stati_allievi_iscrizione',\{p_edizione:id\}\)/);
+ assert.ok(ui.includes('<FipsasStatus status={association?.stato_fipsas}/>'));
+ assert.ok(ui.includes('<CourseFipsasForm course={id} row={association}/>'));
+ for(const expected of [
+  'a.persona_id=p.id and a.stagione_id=e.stagione_id',
+  't.adesione_id=a.id and t.ente_id=f.id',
+  "lower(btrim(f.nome)) in ('fipsas','federazione italiana pesca sportiva e attività subacquee')",
+  "t.stato='sospesa' then 'sospesa'",
+  "t.scade_il<(now() at time zone 'Europe/Rome')::date then 'scaduta'",
+  "t.stato='attiva' and t.emessa_il<=(now() at time zone 'Europe/Rome')::date and nullif(btrim(t.numero_tessera),'') is not null then 'valida'",
+  'case when public.is_staff() then t.numero_tessera end',
+  'public.is_staff() or (public.is_instructor() and public.insegna_edizione(p_edizione))'
+ ])assert.ok(sql.includes(expected),expected);
+ const action=read('app/istruttore/corsi/actions.ts').split('export async function saveCourseFipsas(')[1].split('export async function')[0];
+ assert.match(action,/await requireStaff\(\)[\s\S]*rpc\('salva_fipsas_allievo'/);
  assert.match(read('app/gestionale/moduli/tesseramenti/page.tsx'),/targetSeason=x.data.stagione_id/);
+ assert.ok(read('lib/course-reservation.ts').includes('card.numero_obbligatorio_snapshot===false||Boolean(card.numero_tessera?.trim())'));
 });
 test('CONT-005: cancellation is distinct from historical enrollment state in personal screens',()=>{
  for(const p of ['app/area-personale/corsi/page.tsx','app/area-personale/page.tsx']){

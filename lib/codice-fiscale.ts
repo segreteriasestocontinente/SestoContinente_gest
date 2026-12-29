@@ -29,12 +29,28 @@ export function generaCF(d:DatiCF){
  const base=surname(d.cognome)+firstname(d.nome)+String(date.getUTCFullYear()).slice(-2)+mesi[m]+String(day).padStart(2,'0')+d.codice_catastale_nascita.toUpperCase();
  return base+controlloCF(base);
 }
+function baseCF(clean:string){
+ return Array.from(clean.slice(0,15)).map((c,i)=>posOmocodia.includes(i)?(omocodia[c]??c):c).join('');
+}
+// Le righe storiche non riportano il sesso. Confronta solo gli attributi forniti,
+// senza ricostruire o memorizzare informazioni mancanti a partire dal documento.
+export function verificaCFStorico(cf:string,nome:string,cognome:string,data:string,luogo:string|null){
+ if(!validaCF(cf))return 'CF non valido';
+ const base=baseCF(cf);
+ if(!letters(nome)||!letters(cognome)||base.slice(0,6)!==surname(cognome)+firstname(nome))return 'CF incoerente con nome o cognome';
+ if(data){
+  const giorno=Number(data.slice(8));
+  if(base.slice(6,9)!==data.slice(2,4)+mesi[Number(data.slice(5,7))-1]||![giorno,giorno+40].includes(Number(base.slice(9,11))))return 'CF incoerente con la data di nascita';
+ }
+ if(luogo&&base.slice(11)!==luogo)return 'CF incoerente con il luogo di nascita';
+ if(base!==cf.slice(0,15))return 'Omocodia da verificare individualmente con il documento';
+}
 export function confrontaCF(cf:string,d:DatiCF){
  if(!validaCF(cf))return 'Codice fiscale con formato o carattere di controllo non valido';
  try{
   const expected=generaCF(d);
   const clean=cf.toUpperCase().trim();
-  const norm=Array.from(clean.slice(0,15)).map((c,i)=>posOmocodia.includes(i)?(omocodia[c]??c):c).join('');
+  const norm=baseCF(clean);
   return norm===expected.slice(0,15)?(clean.slice(0,15)===expected.slice(0,15)?'':'Omocodia: confermare la verifica con documentazione'):'Il CF non coincide con i dati anagrafici.';
  }catch{return 'Dati anagrafici incompleti: impossibile verificare il CF';}
 }

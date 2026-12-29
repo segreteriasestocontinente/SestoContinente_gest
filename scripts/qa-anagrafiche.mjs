@@ -35,6 +35,32 @@ const logout=async()=>{
  await button('Esci dal gestionale').first().click();
  await page.waitForURL(u=>['/','/accedi'].includes(u.pathname));
 };
+async function excel(){
+ const {default:xl}=await import('exceljs/dist/exceljs.js');
+ const {default:fs}=await import('node:fs');
+ await login('amministratore');await page.goto('/gestionale/importazione');
+ const get=async what=>{
+  const [dl]=await Promise.all([page.waitForEvent('download'),page.getByText('Modello '+what+' Excel',{exact:true}).click()]);
+  const book=new xl.Workbook();await book.xlsx.load(fs.readFileSync(await dl.path()));assert.equal(book.worksheets.length,1);const h=book.worksheets[0].getRow(1).values.slice(1);
+  assert.equal(h[0],'codice_fiscale');assert.equal(h.length,what==='soci'?11:4);
+  console.log('PASS download',dl.suggestedFilename(),fs.statSync(await dl.path()).size,h.length);return book;
+ }
+ await get('corsi');const book=await get('soci');
+ const sheet=book.worksheets[0];
+ sheet.addRow(['rsscrl80a01d612z','carlo','rossi','1980-01-01','firenze','fi','italia','mo','italia','Mixed.Case@example.test','000000000']);
+ sheet.addRow(['rssmra80a01d612y','mario','rossi','1980-01-01','fi','fi','italia','xx','italia','','']);
+ sheet.addRow(['rssntn80a01z110v','antonio','rossi','1980-01-01','roma','rm','italia','bo','italia','','']);
+ await input('file').setInputFiles({name:'qa.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
+ await button('Carica e visualizza anteprima').click();await page.waitForURL(u=>u.searchParams.has('batch'));
+ const row=name=>page.locator('tr').filter({hasText:name});
+ await expect(row('ROSSI CARLO')).toContainText('Valida');
+ await expect(row('ROSSI MARIO')).toContainText('Provincia di residenza non valida');
+ await expect(row('ROSSI MARIO')).toContainText('Comune non valido');
+ await expect(row('ROSSI ANTONIO')).toContainText('CF incoerente con il luogo di nascita');
+ await button('Conferma importazione definitiva').click();
+ await expect(button('Importa definitivamente')).toBeDisabled();
+ pass('QA-12 e QA-24 modelli Excel e quarantena');
+}
 async function member(){
  await login('socio');await profile();await checkWidth();
  await expect(input('provincia_residenza')).toBeVisible();pass('T04');
@@ -204,6 +230,7 @@ async function back(){
 try{
  const mode=process.argv[2];
  if(mode==='member')await member();
+ else if(mode==='excel')await excel();
  else if(mode==='extra')await extra();
  else if(mode==='visual')await visual();
  else if(mode==='back')await back();

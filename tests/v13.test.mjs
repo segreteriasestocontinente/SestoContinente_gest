@@ -72,3 +72,14 @@ test('Firenze/FI: distinguere comune mancante, checksum e incoerenza',async()=>{
  const overseas={...d,stato_nascita:'FRANCIA',luogo_nascita:'PARIGI',provincia_nascita:'',codice_fiscale:cf.generaCF({...d,codice_catastale_nascita:'Z110'})};
  assert.equal((await verify.verificaAnagrafica(overseas)).status,'ok');
 });
+test('Anteprima soci storici: maiuscole, sigle, data e luogo coerenti con il CF',async()=>{
+ const {verificaRigaSocio}=load('lib/verifica-importazione.ts',{'./codice-fiscale':cf,'./province-comuni':towns});
+ const row={...identity,stato_nascita:'ITALIA',luogo_nascita:'ROMA',provincia_nascita:'',provincia_residenza:'BO',stato_residenza:'ITALIA'};
+ assert.deepEqual(await verificaRigaSocio(row),[]);assert.equal(row.provincia_nascita,'RM');
+ for(const bad of [{provincia_residenza:'XX'},{luogo_nascita:'FI',provincia_nascita:'FI'},{luogo_nascita:'FIRENZE',provincia_nascita:'FI'},{nome:'ANNA'},{data_nascita:'1980-02-01'},{provincia_nascita:'FI'}]){
+  assert.ok((await verificaRigaSocio({...row,...bad})).length,JSON.stringify(bad));
+ }
+ const estero={...row,stato_nascita:'FRANCIA',provincia_nascita:'EE',luogo_nascita:'PARIGI',codice_fiscale:cf.generaCF({...identity,codice_catastale_nascita:'Z110'})};
+ assert.deepEqual(await verificaRigaSocio(estero),[]);
+ assert.deepEqual(await verificaRigaSocio({...row,luogo_nascita:'',provincia_nascita:'',data_nascita:''}),[]);
+});

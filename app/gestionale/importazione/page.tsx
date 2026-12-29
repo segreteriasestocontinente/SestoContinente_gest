@@ -10,6 +10,7 @@ import {commitImport,stageImport} from './actions';
 const messages:Record<string,string>={tipo:'Tipo non valido',file:'File CSV/XLSX non valido o oltre 2 MB',
  formato:'Impossibile interpretare il documento',righe:'Numero righe non valido (1–1000)',
  intestazioni:'Le intestazioni non corrispondono al modello',database:'Errore di sicurezza o database',
+ ricarica:'Il lotto contiene dati da ricontrollare. Ricarica il file per vedere gli errori prima di confermare.',
  quarantena:'Non è possibile confermare: righe da correggere o duplicati presenti',batch:'Lotto non valido',importato:'Importazione conclusa correttamente',esito:'Esito non confermato. Verifica lo stato del lotto prima di riprovare.'};
 export default async function Importazione({searchParams}:{searchParams:Promise<{batch?:string;msg?:string;n?:string;p?:string;anomalie?:string}>}){
  const {supabase}=await requireStaff();const p=await searchParams;
