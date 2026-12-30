@@ -104,3 +104,26 @@ Quando si collega una scheda storica, l'approvazione conserva la residenza in ar
 3. Applicare una sola volta `supabase/migrations/20261229001500_anagrafiche_residenza.sql` con transazione atomica. Il limite per l’attesa dei lock è quattro secondi. I due script SQL nella cartella scripts appartengono esclusivamente al laboratorio locale. Dopo la migrazione verificare le quattro colonne, la disponibilità della v20 e la v21 riservata al ruolo authenticated. Se la transazione fallisce controllare lo stato prima di un nuovo tentativo.
 4. Pubblicare il solo commit verificato. Controllare che il dominio risolva al suo SHA e che la pagina pubblica di iscrizione, l’informativa, lo statuto e l’accesso rispondano. Sul solo profilo sintetico verificare provincia, salvataggio, persistenza, accesso della segreteria e blocco dei campi riservati. Verificare i log per errori applicativi senza riportare dati personali o credenziali.
 5. Se l’applicazione nuova non supera i controlli, riassegnare al dominio il deployment precedente con rollback Vercel. Verificare nuovamente accesso, lettura della scheda e disponibilità della v20. Conservare le nuove colonne e le pratiche salvate. Evitare le modifiche della residenza con il vecchio client se non espone tutti i campi. In caso di incompatibilità SQL fermare il flusso interessato e predisporre una migrazione correttiva verificata su copia isolata. Nessuna cancellazione di colonne o ripristino massivo dei dati.
+
+## Ammissioni e sedute CdA
+
+Applicare una volta `20261229145155_cda_ammissioni_guidate.sql` dopo la migrazione della residenza e i sette script V14. Prima del rilascio verificare sul target che alias, progetto, statuto, definizioni SQL e interruttori strutturali OFF/OFF coincidano con il collaudo. Il controllo delle definizioni interrompe la transazione in caso di divergenza. Nessun aggiornamento dello storico. Il limite di 100 riguarda l’intera agenda e la generazione del documento. Le pagine da 25 sono una scelta di visualizzazione.
+
+Su un database sintetico vuoto con Auth e PostgREST locali, configurare le variabili controllate dagli script e avviare il server di produzione locale. Eseguire prima `node scripts/qa-cda-guidata.mjs seed` e poi i casi di `scripts/qa-cda-browser.mjs`, uno alla volta. Usare solo una cartella temporanea privata esterna al progetto per le sessioni. Nessun invio esterno.
+
+Per il ripristino conservare prima le definizioni delle cinque funzioni elencate nella migrazione. Sospendere la preparazione e le scritture sulle sedute in caso di incoerenza. Ripristinare il deployment Vercel precedente verificato, mantenendo i dati. Il vecchio client non gestisce l’agenda estesa e non deve operare su sedute con oltre 25 elementi. Per un problema SQL ripristinare in transazione le definizioni salvate dopo verifica delle impronte, ricaricare lo schema PostgREST e controllare RLS, dati, qualifiche e versioni documentali. Conservare prenotazioni ed esiti e riconciliare le bozze prima di riaprire le scritture. Mai ripetere una deliberazione per rigenerare un PDF.
+
+Il modello 4 usa il marchio ufficiale e riduce i dati anagrafici stampati al nominativo e alla data di domanda. Conservare il precedente modello per le versioni già prenotate. La variabile sensibile CDA_V14_GUIDED_RENDER_KEY ha precedenza su CDA_V14_RENDER_KEY. In caso di ripristino conservare entrambe le configurazioni e le versioni in archivio. Verificare la corrispondenza del generatore prima di creare ulteriori documenti.
+
+Sequenza del collaudo dopo il seed, con una sola sessione alla volta e un database sintetico dedicato. Usare PostgreSQL sulla porta 54322 del loopback, database sesto_test_cda, API locale 54321, Next 3314, invii simulati e QA_ISOLATED_ENV=true. Il test annuale cambia stagione esclusivamente nel database sintetico e va eseguito per ultimo.
+
+```sh
+set -e
+for step in first reserve board applicant agenda vote close cancel roles results; do
+  node scripts/qa-cda-browser.mjs "$step"
+done
+node scripts/qa-cda-guidata.mjs integrity
+for step in interruption regression annual; do
+  node scripts/qa-cda-browser.mjs "$step"
+done
+```

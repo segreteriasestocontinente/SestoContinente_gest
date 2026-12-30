@@ -65,3 +65,10 @@
 .sc-review-list dd{margin:0;overflow-wrap:anywhere}
 .sc-application-review .sc-form-actions{margin-top:16px}
 @media(max-width:600px){.sc-application{padding:16px}.sc-application .form-grid{grid-template-columns:minmax(0,1fr)}.sc-application .span-2{grid-column:auto}.sc-application-progress>*{flex:1 1 45%}.sc-review-list>div{grid-template-columns:1fr}.sc-application .form-actions>*{flex:1 1 100%}}
+
+/* Registrazione unificata, anche su telefono in orizzontale. */
+.sc-register-shell .sc-application .sc-form-section input[name="email"] {
+  min-height: 44px;
+  min-width: 0;
+  font-size: 16px;
+}

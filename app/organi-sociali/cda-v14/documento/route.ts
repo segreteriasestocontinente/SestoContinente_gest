@@ -9,6 +9,6 @@ export async function GET(request:Request){
   const agenda=u.searchParams.get('tipo')==='agenda';
   const source=await call(agenda?'fonte_agenda':'fonte',{id}),m=agenda?buildAgendaModel(source):buildCdaModel(source,{kind:'bozza'});
   const data=format==='pdf'?await renderCdaPdf(m):renderCdaDocx(m);
-  return new Response(new Uint8Array(data),{headers:{'Content-Type':format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','Content-Disposition':'attachment; filename="CDA-'+(agenda?'agenda-preparatoria':'bozza')+'.'+format+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+  return new Response(new Uint8Array(data),{headers:{'Content-Type':format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','Content-Disposition':(format==='pdf'&&u.searchParams.get('inline')==='1'?'inline':'attachment')+'; filename="CDA-'+(agenda?'agenda-preparatoria':'bozza')+'.'+format+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
  }catch{return new Response('Documento non disponibile o non autorizzato',{status:403,headers:{'Cache-Control':'no-store'}})}
 }

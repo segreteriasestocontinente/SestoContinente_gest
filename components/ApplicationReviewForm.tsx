@@ -21,7 +21,7 @@ export default function ApplicationReviewForm({id,expectedState,expectedModified
  const request=useRef<string|null>(null);
  const blockingChecks=checks.filter(c=>c.status!=='ok');
  const blocked=blockingChecks.length>0;
- const approveLabel=existingPerson?'Collega anagrafica e approva':testMode?'Approva (collaudo)':'Approva';
+ const approveLabel=existingPerson?'Collega anagrafica e conferma verifica':testMode?'Approva (collaudo)':'Conferma verifica';
  const noteField=<label>Motivazione interna (solo in caso di rifiuto)<textarea name="motivo_interno" rows={3} value={note} onChange={e=>setNote(e.target.value)} disabled={pending} placeholder="Visibile soltanto alla segreteria"/></label>;
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(submitting.current)return;

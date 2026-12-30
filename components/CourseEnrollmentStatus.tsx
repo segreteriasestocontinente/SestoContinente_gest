@@ -11,7 +11,7 @@ export type CourseEnrollmentStatus={
 };
 
 const memberLabels:Record<string,string>={
- socio_attivo:'Socio attivo',in_attesa_ratifica:'In attesa di ratifica CdA',respinta:'Domanda respinta',cessata:'Qualifica cessata',
+ socio_attivo:'Socio attivo',qualifica_corrente:'Qualifica associativa attiva',in_attesa_ratifica:'In attesa di approvazione CdA',in_seduta:'Inserita in seduta',rinviata:'Rinviata',verifica_amministrativa:'Verifica amministrativa in corso',respinta:'Domanda respinta',cessata:'Qualifica cessata',
 };
 export function AssociationStatus({status}:{status?:string|null}){
  return <StatusBadge tone={status==='socio_attivo'?'success':status==='in_attesa_ratifica'?'warning':status==='respinta'?'danger':'neutral'}>

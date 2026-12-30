@@ -35,4 +35,4 @@ export async function cdaDocumentClient():Promise<Call>{
   return record(data);
  };
 }
-export const rendererConfigured=()=>/^[a-f0-9]{64}$/.test(process.env.CDA_V14_RENDER_KEY??'');
+export const rendererConfigured=()=>/^[a-f0-9]{64}$/.test(process.env.CDA_V14_GUIDED_RENDER_KEY??process.env.CDA_V14_RENDER_KEY??'');

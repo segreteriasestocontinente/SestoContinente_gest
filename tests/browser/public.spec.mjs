@@ -270,7 +270,7 @@ test('F6: pannelli di accesso e registrazione distinti, identità informativa e 
  await expect(page.getByText('Password dimenticata?',{exact:true})).toBeVisible();
  await expect(page.getByText('Non hai ricevuto l’email di verifica?',{exact:true})).toBeVisible();
  await page.goto('/registrati');
- await expect(page.getByRole('heading',{level:1,name:'Crea il tuo account'})).toBeVisible();
+ await expect(page.getByRole('heading',{level:1,name:'Registrati e presenta la domanda'})).toBeVisible();
  await expect(page.locator('.sc-registration-steps li')).toHaveCount(4);
  const consent=page.locator('input[name="immagini"]');await expect(consent).not.toBeChecked();
  await page.setViewportSize({width:320,height:568});
@@ -281,11 +281,12 @@ test('F6: pannelli di accesso e registrazione distinti, identità informativa e 
 test('ERR-001B public statute links and Marine Premium reflow',async({page})=>{
  test.skip(process.env.QA_ERR001B!=='true','dedicated synthetic configuration only');
  await page.goto('/registrati');
- const view=page.getByRole('link',{name:'Consulta lo Statuto (PDF)',exact:true});
- const download=page.getByRole('link',{name:'Scarica lo Statuto',exact:true});
+ const view=page.getByRole('link',{name:'Statuto associativo',exact:true});
+ const download=page.getByRole('link',{name:'Scarica lo Statuto (PDF)',exact:true});
  await expect(view).toHaveAttribute('href','https://www.sestocontinente.it/wp-content/uploads/2024/05/statuto_2024.pdf');
  await expect(download).toHaveAttribute('href','/statuto/download?versione=2024');
  await expect(page.locator('.sc-auth-shell.sc-marine-preview')).toBeVisible();
- await expect(page.locator('input[name=presa_visione]')).not.toBeChecked();
+ await expect(page.locator('input[name=flag_statuto]')).not.toBeChecked();
+ await expect(page.locator('input[name=flag_privacy]')).not.toBeChecked();
  for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});await expect(view).toBeVisible();await expect(download).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);}
 });

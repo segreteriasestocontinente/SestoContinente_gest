@@ -1,9 +1,15 @@
+import {register} from '@/lib/admissions-server';
+import {NextStep} from '@/components/cda-beta/NextStep';
 import EditForm from '@/components/EditForm';
 import CancelEditButton from '@/components/CancelEditButton';
 import {guidedAdhesionAction} from '@/app/gestionale/soci/adesioni-actions';
 import type {GuidedChoice} from '@/lib/adhesion-workflow';
-export default function AdhesionQuickAction({choice,persona}:{choice:GuidedChoice;persona:string}){
+export default async function AdhesionQuickAction({choice,persona}:{choice:GuidedChoice;persona:string}){
  const transition=choice.kind==='attiva'||choice.kind==='riattiva';
+ if(transition&&process.env.CDA_V14_BETA==='1'){
+  const row=(await register())?.posizioni.find(a=>a.id===choice.membership?.id&&a.persona_id===persona)
+  if(row?.stato!=='annuale'&&!(row?.stato==='storico'&&choice.membership?.verbale_cda_id))return <NextStep row={row}/>
+ }
  // A changed operation/revision is a new transaction: reset uncontrolled inputs,
  // details visibility and the EditForm idempotency request ID by remounting only this subtree.
  const operationKey=JSON.stringify([persona,choice.season.id,choice.kind,choice.membership?.id??null,choice.membership?.revisione_sempl??null]);

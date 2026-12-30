@@ -1,0 +1,125 @@
+.cda-flow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cda-flow :is(form, fieldset, section, article, .sc-row-actions, label, select, input) {
+  min-width: 0;
+  max-width: 100%;
+}
+.cda-flow .sc-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: end;
+}
+.cda-flow .sc-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  min-height: 42px;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  line-height: 1.28;
+  padding: 0.65rem 0.95rem;
+}
+.cda-flow .check-label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+}
+.cda-flow input[type='checkbox'] {
+  width: 1.2rem;
+  height: 1.2rem;
+  flex: none;
+  margin: 0;
+}
+.cda-flow summary {
+  cursor: pointer;
+  padding: 0.75rem 0;
+  color: #155a69;
+  font-weight: 650;
+}
+.cda-flow table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+.cda-flow :is(td, th) {
+  white-space: normal;
+  text-align: left;
+  padding: 0.8rem 0.5rem;
+  border-bottom: 1px solid #d5e4ec;
+}
+.cda-flow td a {
+  display: inline-block;
+  margin: 0.35rem 0 0 1.75rem;
+  text-decoration: underline;
+}
+.cda-flow :is(h2, h3, section) {
+  scroll-margin-top: 6rem;
+}
+.cda-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 1rem;
+}
+.cda-facts div {
+  background: #edf7f8;
+  border-radius: 12px;
+  padding: 1rem;
+  color: #124a5b;
+}
+.cda-facts strong {
+  display: block;
+  font-size: 1.65rem;
+}
+@media (max-width: 950px) {
+  .cda-flow table,
+  .cda-flow tbody,
+  .cda-flow tr,
+  .cda-flow td {
+    display: block;
+    width: 100%;
+  }
+  .cda-flow thead {
+    display: none;
+  }
+  .cda-flow tr {
+    border: 1px solid #cee2eb;
+    border-radius: 12px;
+    padding: 0.6rem;
+    margin-bottom: 0.75rem;
+  }
+  .cda-flow td {
+    border: 0;
+    padding: 0.3rem;
+  }
+  .cda-flow td[data-field] {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+  .cda-flow td[data-field]::before {
+    content: attr(data-field);
+    color: #516876;
+  }
+}
+
+.cda-flow.stack,
+.cda-flow .stack {
+  gap: 1rem;
+}
+.cda-flow :is(h2, h3, p) {
+  margin-block: 0.35rem;
+}
+.cda-flow .sc-card {
+  min-width: 0;
+}
+.cda-flow .sc-button:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}

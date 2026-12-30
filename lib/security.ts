@@ -6,7 +6,7 @@ import {structuralRpc,readAccountSnapshot,markStructuralRpcUsed,structuralQaEnab
 export type Stato = 'bozza'|'inviata'|'in_verifica'|'integrazione_richiesta'|'approvata'|'respinta';
 export const statoLabel: Record<Stato,string> = {
   bozza:'Bozza', inviata:'Da verificare', in_verifica:'In verifica',
-  integrazione_richiesta:'Integrazione richiesta', approvata:'Approvata', respinta:'Respinta',
+  integrazione_richiesta:'Integrazione richiesta', approvata:'Verificata dalla segreteria', respinta:'Respinta',
 };
 export function formatDate(value: string | null | undefined) {
   if (!value) return '—';
@@ -41,7 +41,7 @@ export function queryMessage(search?: string) {
     inviata:'Domanda inviata correttamente alla segreteria.',
     salvata:'Bozza salvata.',
     presa:'Domanda presa in carico.',
-    approvata:'Domanda approvata e anagrafica collegata.',
+    approvata:'Domanda verificata e anagrafica collegata. Controlla lo stato associativo.',
     integrazione:'Richiesta di integrazione registrata.',
     respinta:'Domanda respinta.',
     recupero:'Se l’account esiste, riceverai un messaggio per recuperare la password.',

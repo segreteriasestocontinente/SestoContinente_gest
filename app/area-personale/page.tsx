@@ -1,3 +1,4 @@
+import {formatDate} from '@/lib/security';
 import {tesseraLabel,tesseraTone,statoTessera,oggiTessere} from '@/lib/tesseramenti-validita';
 import {PageHeader,ButtonLink,StatusBadge,Alert,SectionHeader} from '@/components/ui/Primitives';
 import {Icon} from '@/components/ui/Icon';
@@ -74,7 +75,13 @@ export default async function PersonalArea({searchParams}:{searchParams:Promise<
  const latestCertificates=latestMedicalDocuments(certs??[]);
  const membershipKnown=!peopleError&&!membershipError&&!seasonError&&Boolean(season);
  const ownActive=membershipKnown&&own.some(p=>memberships?.some(m=>m.persona_id===p.id&&m.stato==='attiva'));
+ const decision=request?.stato==='approvata'?(await supabase.rpc('stati_ratifica_domande',{p_domande:[request.id]})).data?.[0]:null;
+ const titles:Record<string,string>={socio_attivo:'Ammissione deliberata dal CdA',qualifica_corrente:'Qualifica associativa attiva',in_seduta:'Domanda inserita in seduta',rinviata:'Domanda rinviata dal CdA',respinta:'Domanda respinta dal CdA',cessata:'Qualifica cessata',in_attesa_ratifica:'In attesa di approvazione CdA'};
  const adhesionEntry=personalAdhesionEntry(request?.stato,ownActive);
+ if(request?.stato==='approvata'){
+  adhesionEntry.title=titles[decision?.stato_associativo]??'Domanda verificata dalla segreteria'
+  adhesionEntry.description=decision?.data_ratifica?'Deliberazione del '+formatDate(decision.data_ratifica)+'. Consulta il dettaglio della domanda.':'Consulta la domanda per seguire i prossimi passaggi.'
+ }
  const lessonFirst=adaptiveLessonFirst(Boolean(nextLesson),request?.stato,ownActive,own.length===0&&represented.length>0);
  const severalProfiles=(people??[]).length>1;
  const personalCard=(p:NonNullable<typeof people>[number],representedPerson:boolean)=>{
