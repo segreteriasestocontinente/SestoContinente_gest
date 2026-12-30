@@ -59,11 +59,15 @@ export function PeriodFields() {
 export function Queue({
   board,
   sid = '',
+  trialAction,
+  trialUrl,
   focus = '',
   query = '',
 }: {
   board: Register;
   sid?: string;
+  trialAction?: (data: FormData) => Promise<void>;
+  trialUrl?: string;
   focus?: string;
   query?: string;
 }) {
@@ -115,7 +119,12 @@ export function Queue({
                   <input type="checkbox" checked={checked(a)} onChange={(e) => setGroup([a], e.target.checked)} />
                   <strong>{name(a)}</strong>
                 </label>
-                <Link target="_blank" href={'/gestionale/richieste/' + a.richiesta_id}>
+                <Link
+                  target="_blank"
+                  href={
+                    trialUrl ? trialUrl + '&pratica=' + a.id + '#pratica' : '/gestionale/richieste/' + a.richiesta_id
+                  }
+                >
                   Apri pratica
                 </Link>
               </td>
@@ -242,14 +251,22 @@ export function Queue({
             {items.map((a) => (
               <p key={a.id}>
                 <strong>{name(a)}</strong> · {day(a.presentata_il)} · {a.stagione} ·{' '}
-                {key === 'excluded' ? reason(a, s) : ''}{' '}
+                {key === 'excluded'
+                  ? trialUrl && !a.verificata_il
+                    ? a.id === 'qa-3'
+                      ? 'Domanda incompleta. Manca la dichiarazione di presa visione.'
+                      : 'Verifica di segreteria da ripetere.'
+                    : reason(a, s)
+                  : ''}{' '}
                 <Link
                   href={
-                    a.seduta_id
-                      ? root + '?tab=sedute&id=' + a.seduta_id
-                      : a.richiesta_id
-                        ? '/gestionale/richieste/' + a.richiesta_id
-                        : root + '?tab=pratiche&q=' + encodeURIComponent(a.cognome)
+                    trialUrl
+                      ? trialUrl + '&pratica=' + a.id + '#pratica'
+                      : a.seduta_id
+                        ? root + '?tab=sedute&id=' + a.seduta_id
+                        : a.richiesta_id
+                          ? '/gestionale/richieste/' + a.richiesta_id
+                          : root + '?tab=pratiche&q=' + encodeURIComponent(a.cognome)
                   }
                 >
                   {a.seduta_id ? 'Apri seduta' : 'Apri pratica'}
@@ -259,13 +276,14 @@ export function Queue({
           </details>
         ) : null;
       })}
-      <form action={cdaAction} className="stack">
+      <form action={trialAction ?? cdaAction} className="stack">
         <input type="hidden" name="op" value="riserva_ammissioni" />
         <input type="hidden" name="seduta_id" value={meeting} />
         <input type="hidden" name="conferma" value="1" />
         <p aria-live="polite">
           <strong>
-            {eligible.length} disponibili · {selected.length} selezionate
+            {eligible.length} {eligible.length === 1 ? 'disponibile' : 'disponibili'} · {selected.length}{' '}
+            {selected.length === 1 ? 'selezionata' : 'selezionate'}
           </strong>{' '}
           · {reserved.length} già in seduta
         </p>

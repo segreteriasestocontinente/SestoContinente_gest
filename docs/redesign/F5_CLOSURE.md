@@ -127,3 +127,7 @@ for step in interruption regression annual; do
   node scripts/qa-cda-browser.mjs "$step"
 done
 ```
+
+### Simulazioni riservate del 30 dicembre 2026
+
+`20261230102000_cda_simulazioni.sql` istituisce il solo archivio delle prove. Dipende da `is_admin()` e non ha collegamenti ai registri operativi. Lettura RLS riservata all'amministratore autore, scrittura tramite azione server dopo verifica amministratore, proprietario e revisione. Nel modulo CdA usare **Simula ammissioni** per una prova con anagrafiche sintetiche, compresa la verifica del recupero PDF. **Termina la prova** e **Archivia la prova** conservano l'evidenza e liberano la simulazione corrente. Nessun trasferimento verso i registri ordinari. Per il ripristino riassegnare LIME a `dpl_HmHzqor93wGDu7CVYi1FURgs3M5k` e conservare la tabella e la sua RLS. Nessuna modifica alle procedure di voto ordinarie.

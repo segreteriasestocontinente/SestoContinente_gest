@@ -1,3 +1,4 @@
+import {requireUser} from '@/lib/security';
 import {register,fullPage} from '@/lib/admissions-server';
 import {Queue} from '@/components/cda-beta/Queue';
 import {Board,Setup} from '@/components/cda-beta/Board';
@@ -12,6 +13,7 @@ export default async function CdaBeta({searchParams}:{searchParams:Promise<{tab?
  const call=await cdaClient();let s;try{s=await call('scope')}catch{return <Alert tone="warning">Modulo CdA non disponibile. Il gestionale precedente resta operativo.</Alert>}
  if(s.board!==true)redirect('/?msg=permessi');
  const staff=s.staff===true,params=await searchParams,p=pageNo(params.p),q=typeof params.q==='string'?params.q.slice(0,100):'';
+ const admin=staff&&(await (await requireUser()).supabase.rpc('is_admin')).data===true;
  const back=params.ritorno&&UUID.test(params.ritorno)?params.ritorno:undefined;
  const tabs=[...(staff?[['panoramica','Panoramica'],['ammissioni','Domande da approvare']]:[]),['sedute','Sedute e verbali'],['mandati','Mandati e cariche'],['morosita','Avvisi'],['conferme','Archivio delibere'],...(staff?[['pratiche','Adesioni da perfezionare'],['libro','Libro soci'],['ricorsi','Ricorsi']]:[])];
  const tab=tabs.some(x=>x[0]===params.tab)?params.tab!:staff?'panoramica':'sedute';
@@ -46,5 +48,5 @@ export default async function CdaBeta({searchParams}:{searchParams:Promise<{tab?
   else if(tab==='ricorsi'){const data=await cdaPage(call,'ricorsi_staff',p),written=await cdaPage(call,'rigetti_staff',p);content=<><Appeals data={data} written={written}/><Pager data={{...data,more:data.more||written.more}} base={base}/></>}
   else{const dc=await cdaDocumentClient(),data=await cdaPage(dc,'candidature',p);content=<><ConfirmationList data={data} personal={false}/><Pager data={data} base={base}/></>}
  }catch{content=<Alert tone="warning">Dati CdA non disponibili. Verifica i permessi o riprova.</Alert>}
- return <><PageHeader area="secretariat" icon="users" marine eyebrow="Organi sociali" title="Consiglio Direttivo" description="Sedute, deliberazioni e gestione associativa." actions={<><ButtonLink href="/organi-sociali" variant="secondary">Altre funzioni CdA</ButtonLink><ButtonLink href={PERSONAL} variant="secondary">Area personale</ButtonLink></>}/><Msg msg={params.msg}/><nav className="sc-operation-tabs sc-event-tabs" aria-label="Sezioni CdA">{tabs.map(([k,label])=><ButtonLink key={k} href={ROOT+'?tab='+k} variant={tab===k?'primary':'secondary'}>{label}</ButtonLink>)}</nav>{content}</>;
+ return <><PageHeader area="secretariat" icon="users" marine eyebrow="Organi sociali" title="Consiglio Direttivo" description="Sedute, deliberazioni e gestione associativa." actions={<>{admin&&<ButtonLink variant="secondary" href={ROOT+'/collaudo'}>Simula ammissioni</ButtonLink>}<ButtonLink href="/organi-sociali"  variant="secondary">Altre funzioni CdA</ButtonLink><ButtonLink href={PERSONAL} variant="secondary">Area personale</ButtonLink></>}/><Msg msg={params.msg}/><nav className="sc-operation-tabs sc-event-tabs" aria-label="Sezioni CdA">{tabs.map(([k,label])=><ButtonLink key={k} href={ROOT+'?tab='+k} variant={tab===k?'primary':'secondary'}>{label}</ButtonLink>)}</nav>{content}</>;
 }

@@ -4,11 +4,11 @@ import { useFormStatus } from 'react-dom';
 import { cdaAction } from './actions';
 type Person = { id: string; name: string };
 const choices = ['favorevole', 'contrario', 'astenuto'];
-function Confirm() {
+function Confirm({ qa }: { qa: boolean }) {
   const { pending } = useFormStatus();
   return (
     <button className="sc-button sc-button-primary" disabled={pending}>
-      {pending ? 'Verifica in corso…' : 'Registra deliberazioni effettive'}
+      {pending ? 'Verifica in corso…' : qa ? 'Registra deliberazioni simulate' : 'Registra deliberazioni effettive'}
     </button>
   );
 }
@@ -17,11 +17,13 @@ export function Ballot({
   operation,
   people,
   voters,
+  trialAction,
 }: {
   sid: string;
   operation: string;
   people: Person[];
   voters: Person[];
+  trialAction?: (data: FormData) => Promise<void>;
 }) {
   const [selected, select] = useState<string[]>([]),
     [joint, setJoint] = useState(false);
@@ -30,7 +32,7 @@ export function Ballot({
       <label key={v.id}>
         {v.name}
         <select name={'voto_' + id + '_' + v.id} required defaultValue="">
-          <option value="">Voto effettivo</option>
+          <option value="">{trialAction ? 'Voto simulato' : 'Voto effettivo'}</option>
           {choices.map((x) => (
             <option key={x}>{x}</option>
           ))}
@@ -38,7 +40,7 @@ export function Ballot({
       </label>
     ));
   return (
-    <form action={cdaAction} className="stack">
+    <form action={trialAction ?? cdaAction} className="stack">
       <input type="hidden" name="op" value="delibera" />
       <input type="hidden" name="id" value={sid} />
       <input type="hidden" name="operazione_id" value={operation} />
@@ -114,24 +116,34 @@ export function Ballot({
               .map((x) => x.name)
               .join(', ')}
           </p>
-          <label>
-            Modalità di registrazione
-            <select name="modo" required defaultValue="">
-              <option value="">Seleziona</option>
-              <option value="in_seduta">Esiti espressi nella seduta in corso</option>
-              <option value="seduta_gia_avvenuta">Delibera già avvenuta da verbalizzare</option>
-            </select>
-          </label>
-          <label>
-            Riferimento documentale della seduta / delibera effettiva
-            <input name="atto_ref" required maxLength={500} />
-          </label>
+          {trialAction ? (
+            <>
+              <input type="hidden" name="modo" value="in_seduta" />
+              <input type="hidden" name="atto_ref" value="COLLAUDO" />
+            </>
+          ) : (
+            <>
+              <label>
+                Modalità di registrazione
+                <select name="modo" required defaultValue="">
+                  <option value="">Seleziona</option>
+                  <option value="in_seduta">Esiti espressi nella seduta in corso</option>
+                  <option value="seduta_gia_avvenuta">Delibera già avvenuta da verbalizzare</option>
+                </select>
+              </label>
+              <label>
+                Riferimento documentale della seduta / delibera effettiva
+                <input name="atto_ref" required maxLength={500} />
+              </label>
+            </>
+          )}
           <label className="check-label">
             <input type="checkbox" name="conferma" value="1" required />
-            Confermo gli esiti e i voti effettivamente espressi. Le ammissioni aggiornano subito il libro soci e le
-            adesioni.
+            {trialAction
+              ? 'Confermo gli esiti e i voti della simulazione. Nessuna modifica ai registri ufficiali.'
+              : 'Confermo gli esiti e i voti effettivamente espressi. Le ammissioni aggiornano subito il libro soci e le adesioni.'}
           </label>
-          <Confirm />
+          <Confirm qa={!!trialAction} />
         </>
       )}
     </form>

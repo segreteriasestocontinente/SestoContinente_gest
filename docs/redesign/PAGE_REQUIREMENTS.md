@@ -304,6 +304,8 @@ Il censimento documenta le route presenti nel codice. Le verifiche funzionali so
 | `app/gestionale/modelli-corsi/[id]/route.ts` | `/gestionale/modelli-corsi/[id]` | Staff, risorsa modello corso | NV/NV/NV/NV |
 | `app/gestionale/modelli-corsi/page.tsx` | `/gestionale/modelli-corsi` | Staff, modelli FIPSAS | NV/NV/NV/NV |
 | `app/istruttore/corsi/nuovo/page.tsx` | `/istruttore/corsi/nuovo` | Istruttore, creazione corso | NV/NV/NV/NV |
+| `app/organi-sociali/cda-v14/collaudo/page.tsx` | `/organi-sociali/cda-v14/collaudo` | Esercitazione riservata all’amministratore | NV/NV/NV/NV |
+| `app/organi-sociali/cda-v14/collaudo/documento/route.ts` | `/organi-sociali/cda-v14/collaudo/documento` | Download del solo documento di prova dell’autore | NV/NV/NV/NV |
 | `app/organi-sociali/cda-v14/documento/route.ts` | `/organi-sociali/cda-v14/documento` | CdA, documento riservato | NV/NV/NV/NV |
 | `app/organi-sociali/cda-v14/page.tsx` | `/organi-sociali/cda-v14` | CdA, pratiche e verbali | NV/NV/NV/NV |
 | `app/pwa-icon/[size]/route.ts` | `/pwa-icon/[size]` | Icone pubbliche | NV/NV/NV/NV |
